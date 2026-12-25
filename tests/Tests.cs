@@ -1,0 +1,144 @@
+using System;
+using System.IO;
+using System.Linq;
+using Debrief.Core;
+
+static class Tests
+{
+    static int failed, passed;
+    static void Check(bool ok, string what) { if (ok) passed++; else { failed++; Console.WriteLine("FAIL  " + what); } }
+    static void Near(double a, double b, double tol, string what) => Check(Math.Abs(a - b) <= tol, what + $" (got {a:0.####}, wanted {b:0.####})");
+
+    static Quat Euler(double pitchUp, double heading, double rollRight)
+    {
+        // Same order as Unity's Quaternion.Euler(-pitchUp, heading, -rollRight): roll, then pitch, then heading.
+        Quat Axis(double x, double y, double z, double deg) { double r = deg * Math.PI / 360; return new Quat((float)(x * Math.Sin(r)), (float)(y * Math.Sin(r)), (float)(z * Math.Sin(r)), (float)Math.Cos(r)); }
+        Quat Mul(Quat a, Quat b) => new Quat(a.W * b.X + a.X * b.W + a.Y * b.Z - a.Z * b.Y, a.W * b.Y - a.X * b.Z + a.Y * b.W + a.Z * b.X,
+            a.W * b.Z + a.X * b.Y - a.Y * b.X + a.Z * b.W, a.W * b.W - a.X * b.X - a.Y * b.Y - a.Z * b.Z);
+        return Mul(Mul(Axis(0, 1, 0, heading), Axis(1, 0, 0, -pitchUp)), Axis(0, 0, 1, -rollRight));
+    }
+
+    // Two jets, a parked truck and a building. Jet A shoots B down with one missile and misses with another.
+    static MemoryStream Fight(out long bytes, bool close = true)
+    {
+        var ms = new MemoryStream();
+        var w = new ReplayWriter(ms, "Heartland", "Test, fight", "", "test", new DateTime(2026, 12, 25, 6, 0, 0, DateTimeKind.Utc));
+        w.SetClock(0);
+        int a = w.AddTrack(11, UnitKind.Aircraft, 15, "A-1", "Compass", "CI-22", "compass", "Boscali", "Pilot");
+        int b = w.AddTrack(12, UnitKind.Aircraft, 15, "B-1", "Vortex", "FS-20", "vortex", "Primeva", "");
+        int truck = w.AddTrack(13, UnitKind.Vehicle, 6, "Truck", "Truck", "", "truck", "Primeva", "");
+        int m1 = -1, m2 = -1;
+        for (int i = 0; i <= 1200; i++)
+        {
+            float t = i * 0.05f;
+            w.SetClock(t);
+            var pa = new Vec3(200 * t, 3000, 0);
+            var pb = new Vec3(8000 + 150 * t, 3000, 500);
+            w.AddSample(a, pa, Euler(0, 90, 0), i < 100 ? SampleFlags.GearDown : 0);
+            if (t <= 32) w.AddSample(b, pb, Euler(0, 90, 0), t >= 30 ? SampleFlags.Disabled : 0);
+            if (i == 600) w.MarkDestroyed(b);
+            if (i == 641) w.MarkRemoved(b);
+            if (i == 40) w.SetLocalPlayer("Pilot");
+            w.AddSample(truck, i < 1000 ? new Vec3(1, 10, 1) : new Vec3(1 + (t - 50) * 10, 10, 1), Quat.Identity, 0);
+            if (i == 200) { m1 = w.AddTrack(20, UnitKind.Missile, 3, "", "AAM", "AAM", "aam", "Boscali", ""); w.SetLinks(m1, a, b); }
+            if (i >= 200 && i < 600) { float u = (t - 10) / 20; var from = new Vec3(2000, 2995, 0); var to = new Vec3(8000 + 150 * 30, 3000, 505); w.AddSample(m1, from + (to - from) * u, Euler(0, 90, 0), 0); }
+            if (i == 600) w.MarkRemoved(m1);
+            if (i == 300) { m2 = w.AddTrack(21, UnitKind.Missile, 3, "", "AAM", "AAM", "aam", "Boscali", ""); w.SetLinks(m2, a, b); w.SetLinks(m2, -1, -1); }
+            if (i >= 300 && i < 500) w.AddSample(m2, new Vec3(3000 + (t - 15) * 100, 2500, -4000), Euler(0, 90, 0), 0);
+            if (i == 500) w.MarkRemoved(m2);
+        }
+        bytes = ms.Length;
+        if (close) { w.Dispose(); bytes = ms.ToArray().Length; }
+        return new MemoryStream(ms.ToArray());
+    }
+
+    static int Main()
+    {
+        // Attitude signs match Tacview's (nose up +, right roll +, clockwise heading).
+        Euler(20, 270, 0).ToAttitude(out var p, out var r, out var h); Near(p, 20, .01, "pitch"); Near(r, 0, .01, "roll"); Near(h, 270, .01, "heading");
+        Euler(10, 45, 60).ToAttitude(out p, out r, out h); Near(p, 10, .01, "pitch 2"); Near(r, 60, .01, "roll right"); Near(h, 45, .01, "heading 2");
+        Check(Euler(20, 0, 0).Rotate(new Vec3(0, 0, 1)).Y > 0.3f, "nose up points up");
+
+        // Rotation packing.
+        var rnd = new Random(4); double worst = 0;
+        for (int i = 0; i < 20000; i++)
+        {
+            var q = new Quat((float)rnd.NextDouble() - .5f, (float)rnd.NextDouble() - .5f, (float)rnd.NextDouble() - .5f, (float)rnd.NextDouble() - .5f).Normalized;
+            ReplayFile.PackRotation(q, out var which, out var x, out var y, out var z);
+            var u = ReplayFile.UnpackRotation(which, x, y, z);
+            var d = Vec3.Distance(q.Rotate(new Vec3(0, 0, 1)), u.Rotate(new Vec3(0, 0, 1))); worst = Math.Max(worst, d);
+        }
+        Check(worst < 0.0005, "rotation survives packing, worst " + worst);
+
+        var rec = ReplayFile.Load(Fight(out _));
+        Check(rec.Complete, "complete"); Check(rec.Map == "Heartland" && rec.LocalPlayer == "Pilot", "header");
+        Check(rec.Tracks.Count == 5, "tracks"); Near(rec.Duration, 60, .01, "duration");
+        var A = rec.Tracks[0]; var B = rec.Tracks[1]; var truck = rec.Tracks[2]; var M1 = rec.Tracks[3]; var M2 = rec.Tracks[4];
+        Near(A.At(12.345f).Pos.X, 200 * 12.345, .2, "interpolated position"); Near(A.At(12.345f).Vel.X, 200, 1, "speed");
+        Check(A.At(2).Flags.HasFlag(SampleFlags.GearDown) && !A.At(10).Flags.HasFlag(SampleFlags.GearDown), "gear");
+        Near(A.LoadFactor(20), 1, .05, "level flight is 1 G");
+        // Random order lookups agree with a plain search (the lookup remembers its last answer).
+        bool same = true;
+        for (int i = 0; i < 5000; i++) { float t = (float)rnd.NextDouble() * 62 - 1; int want = A.Samples.FindLastIndex(s => s.T <= t); same &= A.IndexAt(t) == Math.Max(0, want); }
+        Check(same, "sample lookup when jumping around");
+        // Standing still, then moving: no early creep.
+        Check(truck.Samples.Count < 220, "parked units cost almost nothing, samples " + truck.Samples.Count);
+        Near(truck.At(49).Pos.X, 1, .01, "truck still parked at 49 s"); Near(truck.At(55).Pos.X, 51, .2, "truck driving at 55 s");
+        Near(B.DestroyedAt, 30, .06, "destroyed time"); Check(B.ExistsAt(31) && !B.AliveAt(31) && !B.ExistsAt(33), "wreck stays then goes");
+        Check(M1.Owner == 0 && M1.Target == 1 && M2.Owner == 0 && M2.Target == 1, "links kept after losing lock");
+
+        // Turning flight: smooth curve and a sensible G.
+        var turn = new Track { Kind = UnitKind.Aircraft };
+        double R = 1000, V = 200;
+        for (int i = 0; i <= 400; i++) { double t = i * .05, th = V * t / R; turn.Samples.Add(new Sample { T = (float)t, Pos = new Vec3((float)(R * Math.Sin(th)), 1000, (float)(R * Math.Cos(th))), Rot = Euler(0, 90 + th * 180 / Math.PI, Math.Atan(V * V / R / 9.81) * 180 / Math.PI) }); }
+        Near(turn.LoadFactor(10), Math.Sqrt(1 + Math.Pow(V * V / R / 9.81, 2)), .05, "turning G");
+        double off = 0; for (float t = 5; t < 15; t += .007f) off = Math.Max(off, Math.Abs(new Vec3(turn.At(t).Pos.X, 0, turn.At(t).Pos.Z).Length - R)); Check(off < .02, "curve stays on the circle, off by " + off);
+
+        // Shot analysis.
+        var an = Analysis.Of(rec); Check(an.Shots.Count == 2, "two shots");
+        var s1 = an.Shots.First(s => s.Weapon == M1); var s2 = an.Shots.First(s => s.Weapon == M2);
+        Check(s1.Result == ShotResult.Kill, "first shot is the kill"); Check(s2.Result == ShotResult.Miss, "second shot missed: " + s2.Result);
+        Near(s1.RangeAtLaunch, Vec3.Distance(new Vec3(2000, 2995, 0), new Vec3(9500, 3000, 500)), 2, "launch range"); Check(s1.ClosestApproach < 30, "closest approach " + s1.ClosestApproach);
+        Near(s1.ShooterSpeed, 200, 1, "shooter speed");
+        Check(an.Events.Count(e => e.Kind == EventKind.Kill) == 1 && an.Events.Single(e => e.Kind == EventKind.Kill).Other == A, "one kill, credited to A");
+
+        // Automatic director: covers the whole replay, no overlaps, subjects exist.
+        var cuts = Director.Plan(rec, an);
+        Near(cuts[0].Start, 0, .01, "director starts at 0"); Near(cuts.Last().End, rec.Duration, .02, "director reaches the end");
+        for (int i = 1; i < cuts.Count; i++) Check(Math.Abs(cuts[i].Start - cuts[i - 1].End) < .01, "no gap at cut " + i);
+        Check(cuts.All(c => c.End > c.Start && c.Subject.ExistsAt(c.Start)), "every cut has a subject"); Check(cuts.Any(c => c.Subject == M1), "director rides the missile that hit");
+
+        // Crash: cut the file anywhere, everything before the cut still loads.
+        var full = Fight(out var openBytes, close: false).ToArray(); Check(openBytes > 1000, "data reaches the disk during recording");
+        foreach (var keep in new[] { full.Length, full.Length * 3 / 4, full.Length / 2 })
+        { var part = ReplayFile.Load(new MemoryStream(full, 0, keep)); Check(!part.Complete && part.Duration > 60.0 * keep / full.Length * .5 - 4, $"cut file keeps {part.Duration:0} s"); }
+        var bad = (byte[])full.Clone(); bad[full.Length / 2] ^= 0xFF; Check(ReplayFile.Load(new MemoryStream(bad)).Duration > 5, "damaged file plays up to the damage");
+        try { ReplayFile.Load(new MemoryStream(new byte[100])); Check(false, "junk refused"); } catch (InvalidDataException) { Check(true, ""); }
+
+        // Empty recording must not break anything.
+        var none = new MemoryStream(); new ReplayWriter(none, "", "", "", "", DateTime.UtcNow).Dispose();
+        var empty = ReplayFile.Load(new MemoryStream(none.ToArray())); Check(empty.Complete && Director.Plan(empty, Analysis.Of(empty)).Count == 0, "empty recording");
+
+        // Tacview export.
+        var acmi = new MemoryStream(); AcmiExport.Write(rec, acmi);
+        var lines = System.Text.Encoding.UTF8.GetString(acmi.ToArray()).TrimStart('\uFEFF').Split('\n');
+        Check(lines[0] == "FileType=text/acmi/tacview" && lines[1] == "FileVersion=2.2", "Tacview header"); Check(lines.Any(l => l == "0,Title=Test\\, fight"), "commas escaped");
+        Check(lines.Any(l => l == "0,Event=Destroyed|2|") && lines.Contains("-2"), "destroyed and removed"); Check(lines.First(l => l.StartsWith("1,T=")).Contains("|90.0|0.0|0.0|90.0,Type=Air+FixedWing"), "Tacview position line: " + lines.First(l => l.StartsWith("1,T=")));
+
+        // Big battle: 150 movers and 600 parked units for 5 minutes. Size and speed.
+        var big = new MemoryStream(); var clock = System.Diagnostics.Stopwatch.StartNew();
+        using (var w = new ReplayWriter(big, "m", "", "", "", DateTime.UtcNow))
+        {
+            w.SetClock(0); for (int i = 0; i < 750; i++) w.AddTrack((uint)i, i < 150 ? UnitKind.Aircraft : UnitKind.Vehicle, 10, "u" + i, "", "", "", i % 2 == 0 ? "a" : "b", "");
+            for (int f = 0; f < 6000; f++) { float t = f * .05f; w.SetClock(t); for (int i = 0; i < (f % 5 == 0 ? 750 : 150); i++) { double th = i < 150 ? t * .1 + i : 0; w.AddSample(i, new Vec3((float)Math.Sin(th) * 5000 + i, 1000 + i, (float)Math.Cos(th) * 5000), Euler(i < 150 ? Math.Sin(t + i) * 10 : 0, th * 57.3, 30), 0); } }
+        }
+        double write = clock.Elapsed.TotalMilliseconds / 6000, mb = big.ToArray().Length / 1e6; clock.Restart();
+        var bigRec = ReplayFile.Load(new MemoryStream(big.ToArray())); double load = clock.Elapsed.TotalSeconds; clock.Restart();
+        for (int f = 0; f < 600; f++) foreach (var t in bigRec.Tracks) t.At(f * .1f); double play = clock.Elapsed.TotalMilliseconds / 600;
+        Console.WriteLine($"big battle: {mb:0.0} MB for 5 min, {write:0.00} ms per recorded frame, loads in {load:0.00} s, {play:0.00} ms per played frame");
+        Check(bigRec.Duration > 299, "big battle loads");
+
+        Console.WriteLine($"{passed} checks passed, {failed} failed");
+        return failed == 0 ? 0 : 1;
+    }
+}

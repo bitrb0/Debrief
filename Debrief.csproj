@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Builds Debrief.dll without needing the game installed. The mod finds the game's own classes by name at run time
+       (src/Mod/GameBridge.cs), so only Unity and BepInEx reference files are needed. Run fetch-libs.sh once first. -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AssemblyName>Debrief</AssemblyName>
+    <RootNamespace>Debrief</RootNamespace>
+    <Version>0.1.0</Version>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DebugType>embedded</DebugType>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="src/**/*.cs" />
+    <Reference Include="lib/unity/*.dll" Private="false" />
+    <Reference Include="lib/bepinex/*.dll" Private="false" />
+  </ItemGroup>
+</Project>

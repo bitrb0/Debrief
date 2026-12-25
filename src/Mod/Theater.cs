@@ -1,0 +1,247 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using Debrief.Core;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace Debrief
+{
+    /// <summary>Runs a replay: the clock, the keys, and the order things happen in each frame. The drawing of panels is in Theater.Screen.cs.</summary>
+    internal sealed partial class Theater : MonoBehaviour
+    {
+        public Recorder Recorder;
+        private sealed class FileRow { public string Path, Title, Detail, Map; }
+
+        private static readonly float[] speeds = { 0.1f, 0.25f, 0.5f, 1f, 2f, 4f, 8f, 16f };
+        private bool picker;
+        private List<FileRow> files = new List<FileRow>();
+        private string message = "";
+        private Task<(Recording, Analysis, List<Cut>)> loading; private FileRow loadingRow;
+        private Task<string> exporting;
+
+        private Recording rec; private Analysis analysis; private List<Cut> cuts;
+        private Stage stage; private Puppets puppets; private Effects effects;
+        private readonly CameraRig rig = new CameraRig();
+        private float time; private int speed = 3; private bool playing, reverse, director, panels = true, labels = true, map, dragging;
+
+        public bool Active => stage != null;
+
+        private void OnEnable() => RenderPipelineManager.beginContextRendering += BeforeDrawing;
+        private void OnDisable() { RenderPipelineManager.beginContextRendering -= BeforeDrawing; Close(); }
+
+        private void Update()
+        {
+            try
+            {
+                if (Plugin.OpenKey.Value.IsDown()) { if (Active) Close(); else { picker = !picker; message = ""; if (picker) ListFiles(); else GameBridge.RefreshCursor(); } }
+                if (loading != null && loading.IsCompleted) Loaded();
+                if (exporting != null && exporting.IsCompleted) { message = exporting.IsFaulted ? "Export failed: " + exporting.Exception.GetBaseException().Message : exporting.Result; exporting = null; }
+                if (Active) Keys();
+            }
+            catch (Exception e) { Fail(e); }
+        }
+
+        private void LateUpdate()
+        {
+            if (picker || Active && !dragging) { Cursor.lockState = CursorLockMode.None; Cursor.visible = true; }
+            if (!Active) return;
+            try
+            {
+                if (stage.Broken) { Plugin.Log.LogInfo("The map was unloaded, so the replay closed."); Close(); return; }
+                stage.Hold();
+                if (playing)
+                {
+                    time += Mathf.Min(Time.unscaledDeltaTime, 0.1f) * speeds[speed] * (reverse ? -1 : 1);
+                    if (time >= rec.Duration || time <= 0) playing = false;
+                    time = Mathf.Clamp(time, 0, rec.Duration);
+                }
+                if (director) Direct();
+                var origin = GameBridge.Origin;
+                rig.Input(Mathf.Min(Time.unscaledDeltaTime, 0.1f), !MouseOnPanel, dragging);
+                rig.Place(time, origin);
+                stage.Aim(rig.Position + origin, rig.Rotation, rig.Lens);
+                puppets.Show(rec, time, origin, null);
+                effects.Show(rec, time, origin, stage.Camera);
+            }
+            catch (Exception e) { Fail(e); }
+        }
+
+        // The game may move its camera after us. The last word before drawing is ours.
+        private void BeforeDrawing(ScriptableRenderContext context, List<Camera> cameras)
+        {
+            if (Active && !stage.Broken) stage.Aim(rig.Position + GameBridge.Origin, rig.Rotation, rig.Lens);
+        }
+
+        private void Fail(Exception e)
+        {
+            Plugin.Log.LogError("Replay problem: " + e);
+            Close();
+            picker = true; ListFiles();
+            message = "The replay stopped because of an error. Details are in BepInEx/LogOutput.log.";
+        }
+
+        private void Direct()
+        {
+            foreach (var c in cuts)
+                if (time >= c.Start && time < c.End)
+                {
+                    if (rig.Subject != c.Subject || rig.Kind != c.Camera) { rig.Subject = c.Subject; rig.Kind = c.Camera; rig.ResetView(); }
+                    return;
+                }
+        }
+
+        // ---- opening and closing ----
+
+        private void ListFiles()
+        {
+            files = new List<FileRow>();
+            if (!Directory.Exists(Plugin.Folder)) return;
+            foreach (var f in new DirectoryInfo(Plugin.Folder).GetFiles("*" + ReplayFile.Extension).OrderByDescending(f => f.LastWriteTimeUtc).Take(200))
+            {
+                if (Recorder.Recording && f.FullName == Path.GetFullPath(Recorder.CurrentFile)) continue;
+                var row = new FileRow { Path = f.FullName, Title = Path.GetFileNameWithoutExtension(f.Name) };
+                try { var h = ReplayFile.LoadHeader(f.FullName); row.Map = h.Map; row.Detail = "Map: " + ShortMap(h.Map) + "   " + (f.Length / 1048576f).ToString("0.0") + " MB"; }
+                catch (Exception e) { row.Detail = e.Message; }
+                files.Add(row);
+            }
+        }
+
+        private static string ShortMap(string map) => string.IsNullOrEmpty(map) ? "unknown" : Path.GetFileNameWithoutExtension(map.TrimEnd('/', '\\'));
+
+        private bool CanWatch(out string why)
+        {
+            why = "";
+            if (GameBridge.IsMultiplayer) why = "Replays freeze time, so they only open in single player. Leave this match, start any single player mission on the same map, then press " + Plugin.OpenKey.Value + ".";
+            else if (!GameBridge.MissionRunning || GameBridge.MainCamera == null) why = "Start any single player mission on the replay's map first, then press " + Plugin.OpenKey.Value + ".";
+            return why == "";
+        }
+
+        private void Watch(FileRow row)
+        {
+            if (loading != null) return;
+            if (!CanWatch(out message)) return;
+            loadingRow = row; message = "Loading " + row.Title + "...";
+            string path = row.Path;
+            loading = Task.Run(() => { var r = ReplayFile.Load(path); var a = Analysis.Of(r); return (r, a, Director.Plan(r, a)); });
+        }
+
+        private void WatchCurrent()
+        {
+            if (!CanWatch(out message)) return;
+            string path = Recorder.CurrentFile;
+            Recorder.Stop();
+            Watch(new FileRow { Path = path, Title = "this match", Map = GameBridge.MapName });
+        }
+
+        private void Export(FileRow row)
+        {
+            if (exporting != null) return;
+            message = "Exporting for Tacview...";
+            exporting = Task.Run(() =>
+            {
+                string to = Path.ChangeExtension(row.Path, ".txt.acmi");
+                using (var f = File.Create(to)) AcmiExport.Write(ReplayFile.Load(row.Path), f);
+                return "Saved " + Path.GetFileName(to) + " in the Debrief Replays folder.";
+            });
+        }
+
+        private void Loaded()
+        {
+            var done = loading; loading = null;
+            if (done.IsFaulted) { message = "Could not open it: " + done.Exception.GetBaseException().Message; return; }
+            if (!CanWatch(out message)) return;
+            (rec, analysis, cuts) = done.Result;
+            if (rec.Duration < 1f || rec.Tracks.Count == 0) { message = "That recording is empty."; return; }
+            Recorder.Paused = true; Recorder.Stop();
+            Palette.Reset(rec.Tracks.Where(k => k.Player != "" && k.Player == rec.LocalPlayer).Select(k => k.Side).FirstOrDefault(s => s != ""));
+            foreach (var k in rec.Tracks) Palette.Of(k.Side);
+            stage = new Stage(GameBridge.MainCamera);
+            stage.Open();
+            puppets = new Puppets();
+            effects = new Effects(rec);
+            picker = false; time = 0; playing = true; reverse = false; speed = 3; map = false; panels = true;
+            rig.Subject = rec.Tracks.Where(k => k.IsFlyer && k.Samples.Count > 1).OrderByDescending(k => k.Player != "" && k.Player == rec.LocalPlayer).ThenByDescending(k => k.Player != "").FirstOrDefault()
+                ?? rec.Tracks.FirstOrDefault(k => k.Samples.Count > 0);
+            rig.Kind = CameraKind.Chase; rig.ResetView(); director = cuts.Count > 0;
+            if (rig.Subject != null) time = Mathf.Max(0, rig.Subject.Start);
+            FitMap();
+            message = "";
+            if (!string.Equals(ShortMap(rec.Map), ShortMap(GameBridge.MapName), StringComparison.OrdinalIgnoreCase))
+                message = "This was recorded on " + ShortMap(rec.Map) + ", but " + ShortMap(GameBridge.MapName) + " is loaded, so the ground will not match.";
+            Plugin.Log.LogInfo("Replay open: " + rec.Tracks.Count + " units, " + rec.Duration.ToString("0") + " s, " + analysis.Shots.Count + " shots, " + (rec.Complete ? "complete" : "cut short") + ".");
+        }
+
+        private void Close()
+        {
+            dragging = false;
+            if (stage != null) Plugin.Log.LogInfo("Replay closed. Units shown as plain shapes: " + (puppets != null ? puppets.StandIns : 0) + ".");
+            // Each step on its own: whatever else goes wrong, the game must get its camera and clock back.
+            try { effects?.Destroy(); } catch (Exception e) { Plugin.Log.LogError(e); }
+            try { puppets?.Destroy(); } catch (Exception e) { Plugin.Log.LogError(e); }
+            try { stage?.Close(); } catch (Exception e) { Plugin.Log.LogError(e); Time.timeScale = 1f; }
+            effects = null; puppets = null; stage = null; rec = null; analysis = null; cuts = null;
+            if (Recorder != null) Recorder.Paused = false;
+        }
+
+        // ---- controls ----
+
+        private void Keys()
+        {
+            if (Input.GetMouseButtonDown(1) && !MouseOnPanel) dragging = true;
+            if (!Input.GetMouseButton(1)) dragging = false;
+            if (dragging) { Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false; }
+
+            if (Input.GetKeyDown(KeyCode.Space)) TogglePlay();
+            if (Input.GetKeyDown(KeyCode.LeftArrow)) Jump(time - Step);
+            if (Input.GetKeyDown(KeyCode.RightArrow)) Jump(time + Step);
+            if (Input.GetKeyDown(KeyCode.DownArrow)) speed = Mathf.Max(0, speed - 1);
+            if (Input.GetKeyDown(KeyCode.UpArrow)) speed = Mathf.Min(speeds.Length - 1, speed + 1);
+            if (Input.GetKeyDown(KeyCode.R)) { reverse = !reverse; playing = true; }
+            if (Input.GetKeyDown(KeyCode.N)) NextEvent();
+            if (Input.GetKeyDown(KeyCode.Tab)) NextUnit(Input.GetKey(KeyCode.LeftShift) ? -1 : 1);
+            if (Input.GetKeyDown(KeyCode.H)) panels = !panels;
+            if (Input.GetKeyDown(KeyCode.L)) labels = !labels;
+            if (Input.GetKeyDown(KeyCode.T)) effects.Trails = !effects.Trails;
+            if (Input.GetKeyDown(KeyCode.M)) map = !map;
+            if (Input.GetKeyDown(KeyCode.Alpha1)) Use(CameraKind.Chase);
+            if (Input.GetKeyDown(KeyCode.Alpha2)) Use(CameraKind.Orbit);
+            if (Input.GetKeyDown(KeyCode.Alpha3)) Use(CameraKind.Nose);
+            if (Input.GetKeyDown(KeyCode.Alpha4)) Use(CameraKind.Flyby);
+            if (Input.GetKeyDown(KeyCode.Alpha5)) Use(CameraKind.Free);
+            if (Input.GetKeyDown(KeyCode.Alpha6)) director = !director;
+        }
+
+        private static float Step => Input.GetKey(KeyCode.LeftShift) ? 1f : 10f;
+        private void TogglePlay()
+        {
+            if (!playing && !reverse && time >= rec.Duration) time = 0;
+            if (!playing && reverse && time <= 0) reverse = false;
+            playing = !playing;
+        }
+        private void Jump(float to) => time = Mathf.Clamp(to, 0, rec.Duration);
+        private void Use(CameraKind kind) { director = false; if (kind == CameraKind.Free) rig.StartFree(); else { rig.Kind = kind; rig.ResetView(); } }
+
+        private void Follow(Track k)
+        {
+            director = false; rig.Subject = k; rig.ResetView();
+            if (rig.Kind == CameraKind.Free) rig.Kind = CameraKind.Chase;
+        }
+
+        private void NextEvent()
+        {
+            var e = analysis.Events.FirstOrDefault(x => x.Kind != EventKind.Launch && x.T - 5f > time + 0.5f);
+            if (e != null) Jump(e.T - 5f);
+        }
+
+        private void NextUnit(int way)
+        {
+            var list = rec.Tracks.Where(k => k.IsFlyer && k.AliveAt(time)).ToList();
+            if (list.Count == 0) return;
+            int i = list.IndexOf(rig.Subject);
+            Follow(list[i < 0 ? 0 : (i + way + list.Count) % list.Count]);
+        }
+    }
+}

@@ -1,0 +1,134 @@
+using System.Collections.Generic;
+using Debrief.Core;
+using UnityEngine;
+
+namespace Debrief
+{
+    /// <summary>
+    /// Smoke, flight trails and explosions. They are drawn from the recording for the exact moment on screen instead of
+    /// being played like normal game effects, which is why they also run backwards.
+    /// </summary>
+    internal sealed class Effects
+    {
+        private sealed class Blast { public float T, Size; public Vector3 At; public GameObject Fire, Smoke; public Material FireLook, SmokeLook; public Light Light; }
+
+        private const int Points = 48;
+        private readonly GameObject root = new GameObject("Debrief effects");
+        private readonly Dictionary<Track, LineRenderer> lines = new Dictionary<Track, LineRenderer>();
+        private readonly List<Blast> blasts = new List<Blast>();
+        private readonly Vector3[] buffer = new Vector3[Points];
+        private readonly Material lineLook;
+        private readonly Texture2D glow;
+        private readonly Mesh quad;
+        public bool Trails = true;
+
+        public Effects(Recording rec)
+        {
+            lineLook = new Material(U.FlatShader);
+            glow = new Texture2D(64, 64, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+            for (int y = 0; y < 64; y++)
+                for (int x = 0; x < 64; x++)
+                {
+                    float r = Mathf.Clamp01(1f - new Vector2(x - 31.5f, y - 31.5f).magnitude / 31.5f);
+                    glow.SetPixel(x, y, new Color(1, 1, 1, r * r * (3 - 2 * r)));
+                }
+            glow.Apply();
+            quad = new Mesh
+            {
+                vertices = new[] { new Vector3(-1, -1), new Vector3(1, -1), new Vector3(-1, 1), new Vector3(1, 1) },
+                uv = new[] { new Vector2(0, 0), new Vector2(1, 0), new Vector2(0, 1), new Vector2(1, 1) },
+                colors = new[] { Color.white, Color.white, Color.white, Color.white }, triangles = new[] { 0, 2, 1, 2, 3, 1 }
+            };
+            quad.RecalculateBounds();
+            foreach (var k in rec.Tracks)
+            {
+                if (k.Samples.Count == 0) continue;
+                float t = k.DestroyedAt;
+                if (k.Kind == UnitKind.Missile) { if (float.IsNaN(t)) t = k.RemovedAt; }
+                if (float.IsNaN(t)) continue;
+                blasts.Add(new Blast { T = t, At = U.V(k.At(Mathf.Min(t, k.LastSample)).Pos), Size = k.Kind == UnitKind.Missile ? 9f : Mathf.Clamp(k.Size * 1.3f, 8f, 90f) });
+            }
+        }
+
+        public void Destroy()
+        {
+            Object.Destroy(root); Object.Destroy(glow); Object.Destroy(quad); Object.Destroy(lineLook);
+            foreach (var b in blasts) { if (b.FireLook != null) Object.Destroy(b.FireLook); if (b.SmokeLook != null) Object.Destroy(b.SmokeLook); }
+        }
+
+        public void Show(Recording rec, float t, Vector3 origin, Camera cam)
+        {
+            foreach (var k in rec.Tracks)
+            {
+                bool missile = k.Kind == UnitKind.Missile;
+                if (!missile && !k.IsFlyer) continue;
+                bool wreck = !missile && t >= k.DestroyedAt;
+                // Missile smoke hangs in the air for a while after the missile is gone.
+                float linger = missile ? 7f : 0f, length = missile ? 7f : wreck ? 10f : 25f;
+                float end = Mathf.Min(k.End, k.LastSample);
+                bool on = t > k.Start && t < end + linger + 0.1f && (missile || wreck || Trails);
+                if (!lines.TryGetValue(k, out var line))
+                {
+                    if (!on) continue;
+                    lines[k] = line = NewLine(k);
+                }
+                if (line.gameObject.activeSelf != on) line.gameObject.SetActive(on);
+                if (!on) continue;
+                float newest = Mathf.Min(t, end), oldest = Mathf.Max(k.Start, t - length);
+                if (newest <= oldest) { line.positionCount = 0; continue; }
+                for (int i = 0; i < Points; i++) buffer[i] = U.V(k.At(Mathf.Lerp(newest, oldest, i / (Points - 1f))).Pos) + origin;
+                line.positionCount = Points; line.SetPositions(buffer);
+                float fresh = missile ? Mathf.Clamp01(1f - (t - newest) / linger) : 1f;
+                Color c = missile ? new Color(0.92f, 0.92f, 0.92f, 0.75f * fresh) : wreck ? new Color(0.12f, 0.11f, 0.1f, 0.85f) : Palette.Of(k.Side);
+                if (!missile && !wreck) c.a = 0.55f;
+                line.startColor = c; c.a = 0; line.endColor = c;
+                // Thin lines vanish at a distance, so trails widen a little with it.
+                float far = cam != null ? Vector3.Distance(cam.transform.position, buffer[0]) * 0.0012f : 0f;
+                line.startWidth = Mathf.Max(missile ? 0.8f : wreck ? 3f : 0.25f, Mathf.Min(far, 12f)); line.endWidth = missile ? line.startWidth * 4f : line.startWidth;
+            }
+            foreach (var b in blasts) Draw(b, t, origin, cam);
+        }
+
+        private LineRenderer NewLine(Track k)
+        {
+            var g = new GameObject("Trail " + k.Label); g.transform.SetParent(root.transform);
+            var l = g.AddComponent<LineRenderer>();
+            l.sharedMaterial = lineLook; l.useWorldSpace = true; l.numCapVertices = 0;
+            l.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; l.receiveShadows = false;
+            return l;
+        }
+
+        private void Draw(Blast b, float t, Vector3 origin, Camera cam)
+        {
+            float age = t - b.T;
+            bool on = age >= 0 && age < 9f && cam != null;
+            if (b.Fire == null)
+            {
+                if (!on) return;
+                b.Smoke = Billboard(out b.SmokeLook, 3000); b.Fire = Billboard(out b.FireLook, 3001);
+                b.Light = b.Fire.AddComponent<Light>(); b.Light.type = LightType.Point; b.Light.color = new Color(1f, 0.65f, 0.3f);
+            }
+            if (b.Fire.activeSelf != on) { b.Fire.SetActive(on); b.Smoke.SetActive(on); }
+            if (!on) return;
+            float burn = Mathf.Clamp01(1f - age / 1.4f), grow = 1f - Mathf.Exp(-age * 5f), fade = Mathf.Clamp01(1f - age / 9f);
+            Vector3 at = b.At + origin; var face = cam.transform.rotation;
+            b.Fire.transform.SetPositionAndRotation(at, face);
+            b.Fire.transform.localScale = Vector3.one * b.Size * (0.3f + 0.8f * grow);
+            b.FireLook.color = new Color(5f, 2.2f + burn * 1.5f, 0.5f + burn, burn * burn);
+            b.Light.range = b.Size * 12f; b.Light.intensity = burn * burn * 8f;
+            b.Smoke.transform.SetPositionAndRotation(at + Vector3.up * age * b.Size * 0.12f, face);
+            b.Smoke.transform.localScale = Vector3.one * b.Size * (0.4f + 0.9f * grow + age * 0.12f);
+            b.SmokeLook.color = new Color(0.13f, 0.12f, 0.11f, 0.8f * fade * grow);
+        }
+
+        private GameObject Billboard(out Material look, int queue)
+        {
+            var g = new GameObject("Blast"); g.transform.SetParent(root.transform);
+            g.AddComponent<MeshFilter>().sharedMesh = quad;
+            var r = g.AddComponent<MeshRenderer>();
+            r.sharedMaterial = look = new Material(U.FlatShader) { mainTexture = glow, renderQueue = queue };
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; r.receiveShadows = false;
+            return g;
+        }
+    }
+}

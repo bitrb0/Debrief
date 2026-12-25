@@ -1,0 +1,16 @@
+# Build output
+bin/
+obj/
+
+# Unity, BepInEx and game files: downloaded or owned by others, never committed
+lib/
+tmp/
+*.dll
+*.pdb
+
+# Packaged releases
+*.zip
+
+# Local tool settings
+.vs/
+.claude/
