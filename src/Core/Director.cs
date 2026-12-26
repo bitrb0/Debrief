@@ -11,6 +11,8 @@ namespace Debrief.Core
         /// <summary>Choose what to look at: targets, incoming missiles and enemies close by.</summary>
         public bool Aims = true;
         public float ShotLength = 9f;
+        /// <summary>Choose the length of each shot by what happens in it, instead of ShotLength.</summary>
+        public bool Dynamic;
         /// <summary>Stay with this unit and what it fires. Nothing: the whole battle.</summary>
         public Track Star;
         /// <summary>The wished angle if it is allowed, otherwise any allowed one.</summary>
@@ -54,7 +56,8 @@ namespace Debrief.Core
                 bool own = o.Star == null || Star(s.Shooter);
                 if (!own && !Star(e.Subject)) continue;
                 float impact = Math.Min(s.End, e.T);
-                float ride = Math.Max(s.Launch, impact - 7f);
+                // Without a fixed length a long flight gets a longer look than a short one.
+                float ride = Math.Max(s.Launch, impact - (o.Dynamic ? Math.Max(4f, Math.Min(9f, (impact - s.Launch) * 0.35f)) : 7f));
                 float open = s.Launch < ride - 0.5f || s.Shooter == null ? ride : Math.Max(0, s.Launch - 3f);
                 // The camera behind the missile would fly through whoever fired it, so stay with them until there is room.
                 bool roomy = Math.Max(ride, s.Clear) < impact - 2f;
@@ -67,7 +70,7 @@ namespace Debrief.Core
                 float cutToVictim = Math.Max(ride, impact - (o.Impact ? Strike.Lead : 1.5f));
                 // The missile's own shot always chases it: the other angles are made for aircraft.
                 if (cutToVictim > ride && o.Missiles) cuts.Add(new Cut { Start = ride, End = cutToVictim, Camera = CameraKind.Chase, Subject = s.Weapon, Look = o.Aims ? e.Subject : null });
-                float close = Math.Min(rec.Duration, Math.Max(impact, e.T) + (o.Impact ? 6f : 4f));
+                float close = Math.Min(rec.Duration, Math.Max(impact, e.T) + (o.Impact ? 6f : o.Dynamic && e.Subject.IsFlyer ? Falls(e.Subject, e.T) : 4f));
                 // A camera right behind a vehicle sees nothing but fire, so those are watched from the side of the road.
                 var angle = o.Impact ? CameraKind.Impact : e.Subject.IsFlyer ? o.Pick(CameraKind.Chase) : CameraKind.Flyby;
                 if (o.Kills) cuts.Add(new Cut { Start = cutToVictim, End = close, Camera = angle, Subject = e.Subject, Shot = s });
@@ -75,6 +78,13 @@ namespace Debrief.Core
             }
             if (!o.Flying && o.Star == null) return cuts;
             return FillGaps(rec, analysis, cuts, o, o.Star != null ? rec.Tracks.Where(k => Star(k) && k.Samples.Count > 0).OrderBy(k => k.Start).ToList() : null);
+        }
+
+        /// <summary>How long to stay with an aircraft that was hit: until just after it comes down, if that is soon.</summary>
+        private static float Falls(Track k, float hit)
+        {
+            for (float t = hit + 1f; t < hit + 9f; t += 0.25f) if (!k.ExistsAt(t) || t > k.LastSample || k.At(t).Vel.Length < 8f) return Math.Max(4f, t - hit + 2f);
+            return 5f;
         }
 
         private static int Interest(ReplayEvent e) =>
@@ -171,9 +181,19 @@ namespace Debrief.Core
                 if (until - at < 1.5f && all.Count > 0) { var before = all[all.Count - 1]; before.End = Math.Max(before.End, until); all[all.Count - 1] = before; at = Math.Max(at, until); return; }
                 while (until - at > 0.01f)
                 {
-                    float end = until - at < length * 1.55f ? until : at + length, mid = (at + end) / 2;
+                    float wish = length, end, mid; Track who;
                     // Never leave the star: before it is there show where it will be, after it is gone where it ended.
-                    var who = own != null ? own.LastOrDefault(t => t.Start <= mid) ?? own[0] : Cast(end);
+                    Track Who() => own != null ? own.LastOrDefault(t => t.Start <= mid) ?? own[0] : Cast(end);
+                    if (o.Dynamic)
+                    {
+                        // Quick cuts in a fight, long looks at a quiet flight, and never twice exactly the same.
+                        end = Math.Min(until, at + 6f); mid = (at + end) / 2; who = Who();
+                        float busy = who != null ? Action(rec, analysis, who, at, end) : 0f;
+                        wish = Math.Max(4.5f, Math.Min(14f, 15f - 1.7f * busy)) * (1f + 0.1f * (all.Count % 3 - 1));
+                        // An aircraft that passes by is gone after a while.
+                        if (angles[turn % angles.Length] == CameraKind.Flyby) wish = Math.Min(wish, 8f);
+                    }
+                    end = until - at < wish * 1.55f ? until : at + wish; mid = (at + end) / 2; who = Who();
                     if (who != null)
                     {
                         var cut = new Cut { Start = at, End = end, Camera = angles[turn++ % angles.Length], Subject = who };

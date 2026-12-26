@@ -36,9 +36,36 @@ namespace Debrief
 
         public void Destroy()
         {
+            pilots?.Destroy();
             if (root != null) Object.Destroy(root);
             if (air != null) Object.Destroy(air.gameObject);
             if (shelf != null) Object.Destroy(shelf);
+        }
+
+        private Pilots pilots; private readonly Dictionary<Track, GameObject> hulks = new Dictionary<Track, GameObject>();
+        /// <summary>Gets the pilots ready who leave their aircraft in this recording.</summary>
+        public void Prepare(Recording rec)
+        {
+            try { pilots = new Pilots(rec, this); if (pilots.Count > 0) Plugin.Log.LogInfo("Pilots outside their aircraft: " + pilots.Count + "."); }
+            catch (System.Exception e) { pilots = null; Plugin.Log.LogWarning("Pilots show without parachutes: " + e); }
+        }
+
+        /// <summary>The burnt-out hulk of a vehicle. False when the game has none for it.</summary>
+        private bool Hulk(Track track, bool on, Vector3 origin)
+        {
+            if (!hulks.TryGetValue(track, out var g))
+            {
+                if (!on) return true;
+                var source = models.TryGetValue(track.ModelKey, out var model) ? GameBridge.WreckOf(model) : null;
+                if (source != null)
+                    try { g = Object.Instantiate(source, shelf.transform); Shell.Strip(g); Shell.Quiet(g); g.transform.SetParent(root.transform, false); g.name = "Wreck of " + track.Label; g.SetActive(true); }
+                    catch (System.Exception e) { if (g != null) Object.Destroy(g); g = null; Plugin.Log.LogWarning("No wreck for " + track.Label + ": " + e.Message); }
+                hulks[track] = g;
+            }
+            if (g == null) return false;
+            if (g.activeSelf != on) g.SetActive(on);
+            if (on) { var p = track.At(track.LastSample); g.transform.SetPositionAndRotation(U.V(p.Pos) + origin, U.Q(p.Rot)); }
+            return true;
         }
 
         private readonly HashSet<Track> absent = new HashSet<Track>();
@@ -63,8 +90,15 @@ namespace Debrief
             foreach (var track in rec.Tracks)
             {
                 if (track.Kind == UnitKind.Building && !absent.Contains(track)) continue;   // the map's own buildings stay in place
+                if (pilots != null && pilots.Has(track)) continue;
                 bool visible = track.ExistsAt(t) && !(track.Kind == UnitKind.Building && t >= track.DestroyedAt);
-                if (track.Kind == UnitKind.Missile && t > Mathf.Min(track.LastSample + 0.1f, float.IsNaN(track.DestroyedAt) ? float.MaxValue : track.DestroyedAt)) visible = false;
+                if (track.Kind == UnitKind.Missile && t > Mathf.Min(track.LastSample + 0.1f, float.IsNaN(track.DestroyedAt) || Fell(track) ? float.MaxValue : track.DestroyedAt)) visible = false;
+                if (track.Kind == UnitKind.Vehicle && track.DestroyedAt <= t)
+                {
+                    bool burnt = t >= track.WreckAt(rec.Duration);
+                    if (Hulk(track, burnt, origin)) visible &= !burnt;
+                }
+                else if (hulks.Count > 0 && hulks.ContainsKey(track)) Hulk(track, false, origin);
                 if (!made.TryGetValue(track, out var g))
                 {
                     // Build at most a few milliseconds' worth per frame, so a big battle does not freeze on opening.
@@ -84,7 +118,11 @@ namespace Debrief
                 // Flaps and wheels cannot be seen from far away, so those are kept up to date less often.
                 if (rig != null && (far < 1.6e7f || (track.Index + frame) % 8 == 0 || track.Pieces.Count > 0)) rig.Pose(track, t, origin);
             }
+            if (pilots != null) try { pilots.Show(t, origin, eye); } catch (System.Exception e) { pilots.Destroy(); pilots = null; Plugin.Log.LogWarning("Pilots are off for this replay: " + e); }
         }
+
+        private readonly Dictionary<Track, bool> fell = new Dictionary<Track, bool>();
+        private bool Fell(Track k) => fell.TryGetValue(k, out bool yes) ? yes : fell[k] = k.FellUnexploded;
 
         /// <summary>Whether the game's own model of it is known, and with that whether it smokes. A bomb does not.</summary>
         public bool Knows(Track track) => Models.ContainsKey(track.ModelKey);

@@ -233,6 +233,45 @@ static class Tests
         var none = new MemoryStream(); new ReplayWriter(none, "", "", "", "", DateTime.UtcNow).Dispose();
         var empty = ReplayFile.Load(new MemoryStream(none.ToArray())); Check(empty.Complete && Director.Plan(empty, Analysis.Of(empty)).Count == 0, "empty recording");
 
+        // Flares: recorded by their start, then falling on their own.
+        {
+            var ms = new MemoryStream();
+            using (var w = new ReplayWriter(ms, "m", "", "", "", DateTime.UtcNow))
+            {
+                w.SetClock(0); w.AddTrack(1, UnitKind.Aircraft, 15, "A", "", "", "a", "x", "");
+                for (int i = 0; i < 200; i++) { w.SetClock(i * .05f); w.AddSample(0, new Vec3(i * 10, 500, 0), Quat.Identity, 0); if (i == 40 || i == 44) w.AddFlare(0, new Vec3(i * 10, 499, 0), new Vec3(200, -10, 0)); }
+                w.AddFlare(0, new Vec3(float.NaN, 0, 0), new Vec3(0, 0, 0));
+            }
+            var f = ReplayFile.Load(new MemoryStream(ms.ToArray())); Check(f.Complete && f.Flares.Count == 2, "both flares are there, the broken one is not"); Near(f.Flares[0].T, 2, .06, "when it was thrown"); Near(f.Flares[1].From.X, 440, .1, "where"); Check(f.Flares[0].Unit == 0, "by whom");
+            var one = f.Flares[0]; one.Fall(5, 0.02f, new Vec3(0, 0, 0), (x, y) => null, x => -1000);
+            Near(one.At(one.T).Pos.Y, 499, .01, "starts where it was thrown"); Check(one.At(one.T + 1).Vel.Length < 60, "the air slows it"); Check(one.At(one.T + 4).Pos.Y < 460 && float.IsNaN(one.LandsAt), "it falls " + one.At(one.T + 4).Pos.Y + " " + one.LandsAt); Near(one.OutAt - one.T, 5, .01, "and burns out");
+            float leap = 0; for (float t = one.T; t < one.T + 5; t += .01f) leap = Math.Max(leap, Vec3.Distance(one.At(t).Pos, one.At(t + .01f).Pos)); Check(leap < 2.5f, "without jumps " + leap);
+            one.Fall(30, 0.02f, new Vec3(0, 0, 0), (x, y) => y.Y < 450 ? new Vec3(y.X, 450, y.Z) : (Vec3?)null, x => -1000); Check(one.LandsAt > one.T + 1, "lands"); Near(one.At(one.T + 25).Pos.Y, 450, .01, "stays on the ground");
+            one.Fall(30, 0.02f, new Vec3(0, 0, 0), (x, y) => null, x => 450); Check(one.OutAt < one.T + 10, "water puts it out");
+        }
+
+        // A pilot: thrown up, falling, under the parachute, on the ground.
+        {
+            var ms = new MemoryStream();
+            using (var w = new ReplayWriter(ms, "m", "", "", "", DateTime.UtcNow))
+            {
+                w.SetClock(0); w.AddTrack(1, UnitKind.Other, 2, "Pilot", "", "", "p", "x", ""); float y = 300;
+                for (int i = 0; i < 1200; i++) { float t = i * .05f, vy = t < 1.5f ? 30 - 20 * t : t < 4 ? -12 : -6; w.SetClock(t); if (y > 0) y = Math.Max(0, y + vy * .05f); w.AddSample(0, new Vec3(t < 4 ? t * 20 : 80, y, 0), Quat.Identity, 0); }
+            }
+            var k = ReplayFile.Load(new MemoryStream(ms.ToArray())).Tracks[0]; var d = new Descent(k, p => p.Y);
+            Check(!d.OnFoot, "ejected"); Check(d.Opens > 1 && d.Opens < 3, "opens on the way down " + d.Opens); Check(d.SeatGone >= 2 && d.SeatGone < 4, "seat " + d.SeatGone); Check(d.Lands > 30 && d.Lands < 59, "lands " + d.Lands + " last " + k.LastSample + " vy " + k.At(55).Vel.Y + " y " + k.At(55).Pos.Y);
+            Near(d.Open(d.Opens, .5f), 0, .001, "packed"); Check(d.Open(d.Opens + 8, .5f) > .9f, "open"); Check(!d.Shows(d.Lands + 6) && d.Shows(d.Lands + 1), "then taken away");
+        }
+
+        // The director chooses the length itself.
+        foreach (bool all in new[] { false, true })
+        {
+            var free = Director.Plan(rec, an, new DirectorOptions { Dynamic = true, Star = all ? null : rec.Tracks[0] });
+            Check(free.Count > 1 && free[0].Start < .5f && Math.Abs(free[free.Count - 1].End - rec.Duration) < .5f, "dynamic covers everything");
+            for (int i = 1; i < free.Count; i++) Near(free[i].Start, free[i - 1].End, .02, "dynamic without gaps");
+            Check(free.All(c => c.End - c.Start > 1.5f && c.End - c.Start < 24f), "dynamic lengths " + string.Join(" ", free.Select(c => (c.End - c.Start).ToString("0.0"))));
+        }
+
         // Tacview export.
         var acmi = new MemoryStream(); AcmiExport.Write(rec, acmi);
         var lines = System.Text.Encoding.UTF8.GetString(acmi.ToArray()).TrimStart('\uFEFF').Split('\n');

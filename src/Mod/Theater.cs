@@ -400,7 +400,7 @@ namespace Debrief
             // Pipelines, cranes and tunnels stand on the map already, so they need no look-alike. Older recordings do not say so.
             foreach (var k in rec.Tracks) if (k.Kind == UnitKind.Other && puppets.Models.TryGetValue(k.ModelKey, out var m) && GameBridge.KindOf(m) == UnitKind.Building) k.Kind = UnitKind.Building;
             int absent = puppets.FindAbsent(rec); if (absent > 0) Plugin.Log.LogInfo(absent + " recorded buildings are not on the map now, so they get look-alikes.");
-            effects = new Effects(rec, puppets);
+            puppets.Prepare(rec); effects = new Effects(rec, puppets);
             look = new Look(GameBridge.LookLayer);
             try { sounds = new Sounds(rec, puppets, effects); } catch (Exception e) { Plugin.Log.LogError("This replay has no sound: " + e); }
             Array.Clear(spent, 0, spent.Length); Array.Clear(frames, 0, 2); Array.Clear(frameTime, 0, 2); Array.Clear(slowest, 0, 2); Array.Clear(trouble, 0, 2); looking = 0; chosen = null; strikes.Clear(); chosenPlaces.Clear(); showing = lastShot = null; anchor = ridesFor = null; lookOpen = false; PrepareMap(); opened.Clear(); rowsAt = -1f; following = false;

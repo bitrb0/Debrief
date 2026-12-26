@@ -10,7 +10,7 @@ namespace Debrief
     /// </summary>
     internal sealed class Effects
     {
-        private sealed class Blast { public float T, Size; public Vector3 At; public GameObject Fire, Smoke; public Material FireLook, SmokeLook; public Light Light; public string ModelKey; public Explosion Real, Spray; public GameObject Effect, Water; public Vector3 Spot, Surface, Way; public Quaternion Facing; public bool Tried; }
+        private sealed class Blast { public float T, Size; public Vector3 At; public GameObject Fire, Smoke; public Material FireLook, SmokeLook; public Light Light; public string ModelKey; public Explosion Real, Spray; public GameObject Effect, Water; public Vector3 Spot, Surface, Way; public Quaternion Facing; public bool Tried, Dud; }
 
         private const int Points = 48;
         private readonly GameObject root = new GameObject("Debrief effects");
@@ -26,7 +26,7 @@ namespace Debrief
         private readonly Puppets puppets;
         private readonly Recording rec;
         private readonly Fires fires;
-        private readonly Splashes splashes;
+        private readonly Splashes splashes; private readonly Flares flares;
         /// <summary>Units whose damage was recorded, so that nothing has to be made up for them.</summary>
         private readonly HashSet<int> told = new HashSet<int>();
         private Vector3 lastEye; private float lastTime = -1;
@@ -52,6 +52,7 @@ namespace Debrief
             quad.RecalculateBounds();
             guns = new Gunfire(rec, quad, glow); fires = new Fires(rec, puppets, world);
             try { splashes = new Splashes(rec, puppets, world); if (splashes.Count > 0) Plugin.Log.LogInfo("Water splashes: " + splashes.Count + "."); } catch (System.Exception e) { Plugin.Log.LogWarning("No water splashes: " + e); }
+            try { flares = new Flares(rec, puppets, world); if (flares.Count > 0) Plugin.Log.LogInfo("Flares: " + flares.Count + "."); } catch (System.Exception e) { Plugin.Log.LogWarning("No flares: " + e); }
             foreach (var b in rec.Fires) told.Add(b.Unit);
             foreach (var k in rec.Tracks)
             {
@@ -61,14 +62,14 @@ namespace Debrief
                 if (float.IsNaN(t)) continue;
                 // Newer recordings hold every effect the game made when something was destroyed, so nothing is made up on top of that.
                 if (k.Kind != UnitKind.Missile && (told.Contains(k.Index) || rec.Fires.Count > 0)) continue;
-                blasts.Add(new Blast { T = t, At = U.V(k.At(Mathf.Min(t, k.LastSample)).Pos), Size = k.Kind == UnitKind.Missile ? 9f : Mathf.Clamp(k.Size * 1.3f, 8f, 90f), ModelKey = k.Kind == UnitKind.Missile ? k.ModelKey : "", Way = k.Kind == UnitKind.Missile ? U.V(k.At(Mathf.Max(k.Start, Mathf.Min(t, k.LastSample) - 0.15f)).Vel) : Vector3.zero });
+                blasts.Add(new Blast { T = t, At = U.V(k.At(Mathf.Min(t, k.LastSample)).Pos), Size = k.Kind == UnitKind.Missile ? 9f : Mathf.Clamp(k.Size * 1.3f, 8f, 90f), ModelKey = k.Kind == UnitKind.Missile ? k.ModelKey : "", Dud = k.FellUnexploded, Way = k.Kind == UnitKind.Missile ? U.V(k.At(Mathf.Max(k.Start, Mathf.Min(t, k.LastSample) - 0.15f)).Vel) : Vector3.zero });
             }
         }
 
         public void Destroy()
         {
             foreach (var b in blasts) { b.Real?.Destroy(); b.Spray?.Destroy(); }
-            guns.Destroy(); fires.Destroy(); splashes?.Destroy(); Object.Destroy(world.gameObject);
+            guns.Destroy(); fires.Destroy(); splashes?.Destroy(); flares?.Destroy(); Object.Destroy(world.gameObject);
             Object.Destroy(root); Object.Destroy(glow); Object.Destroy(quad); Object.Destroy(lineLook);
             foreach (var b in blasts) { if (b.FireLook != null) Object.Destroy(b.FireLook); if (b.SmokeLook != null) Object.Destroy(b.SmokeLook); }
         }
@@ -80,7 +81,7 @@ namespace Debrief
             Vector3 pace = gone > 0.001f && gone < 0.2f ? (eye - lastEye) / (t - lastTime) : Vector3.zero;
             lastEye = eye; lastTime = t;
             guns.Show(rec, t, origin, cam, pace.sqrMagnitude < 4e6f ? pace : Vector3.zero);
-            fires.Show(t, eye); splashes?.Show(t, eye);
+            fires.Show(t, eye); splashes?.Show(t, eye); flares?.Show(t, eye);
             foreach (var k in rec.Tracks)
             {
                 bool missile = k.Kind == UnitKind.Missile;
@@ -137,6 +138,7 @@ namespace Debrief
             {
                 bool real = Real(b, t, eye);
                 if (!real) { b.Real?.Show(-1f); b.Spray?.Show(-1f); }
+                if (b.Dud) continue;
                 Draw(b, real ? -1f : t, origin, cam);
             }
         }
@@ -164,6 +166,8 @@ namespace Debrief
             var from = b.ModelKey != "" && puppets.Models.TryGetValue(b.ModelKey, out var own) ? own : null;
             // Vehicles and aircraft have no single explosion of their own, so they borrow one from a missile of a fitting size.
             if (b.ModelKey == "") from = Borrowed(b.Size);
+            // Shot down before the warhead was armed: the missile only breaks, and that has a small effect of its own.
+            if (b.Dud) { b.Effect = GameBridge.Blast(from, "fizzleEffect"); b.Spot = b.At; b.Facing = b.Way.sqrMagnitude > 1f ? Quaternion.LookRotation(b.Way) : Quaternion.identity; return b.Effect != null; }
             Vector3 at = b.At + world.position; Vector3 up = Vector3.up;
             bool ground = Physics.Raycast(at + Vector3.up * 25f, Vector3.down, out var hit, 40f, ~0, QueryTriggerInteraction.Ignore) && hit.rigidbody == null && hit.point.y > world.position.y + 0.5f;
             bool low = ground && at.y - hit.point.y < 8f; float water = GameBridge.Water(at) - world.position.y, over = b.At.y - water;

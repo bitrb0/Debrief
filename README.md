@@ -1,8 +1,8 @@
-# Debrief 0.7.4
+# Debrief 0.7.5
 
 An in-game replay mode for Nuclear Option with two modes: **Cinematic** (a clean picture with film cameras) and **Tactical** (labels, numbers and lists).
 
-New in 0.7.4: the weather and time of day of the recording, a director that cuts around the whole battle and looks at targets, correct air bursts over water, and a darker interface. All of this was checked outside the game and has not been seen in the game yet.
+New in 0.7.5: flares, ejection seats and parachutes, burning vehicles that leave wrecks, a wing camera that stays on its side, shot lengths chosen by the director, a camera that works in underground hangars, and Tactical panels that fold away. All of this was checked outside the game and has not been seen in the game yet.
 
 ## Install
 1. You need BepInEx 5, the mod loader that Nuclear Option mods use. If other mods already work, you have it.
@@ -12,14 +12,14 @@ New in 0.7.4: the weather and time of day of the recording, a director that cuts
 To remove it, delete `BepInEx/plugins/Debrief`. Recordings are in `Debrief Replays` in the game folder and are yours to delete.
 
 ## What to look at in this version
-1. Weather: record a new mission and watch it from the main menu or another mission on the same map. Time of day, clouds and wind should be those of the recording. Older recordings do not hold the weather, so they use what the mission itself sets, if the game still finds that mission.
-2. Missiles shot down over water: the ring should be gone or face along the missile's path, and low bursts should throw up spray.
-3. Bombs without an engine should have no smoke trail in Cinematic.
-4. Director, "Whole battle": it should move between aircraft, missiles and ground units on both sides.
-5. Director: in chase and wing shots it should turn towards the target when there is one, and use more varied angles otherwise. "Look at targets" switches this off.
-6. Hits on ground vehicles are filmed from the roadside. The impact view stands further back for them.
-7. In Cinematic the mouse pointer disappears together with the controls. Moving the mouse brings both back.
-8. The panels should be darker.
+1. Cruise Missile Interception, 2:29: missiles shot down before they were armed only fizzle and fall into the sea. No dust cloud.
+2. Convoy Attack, 1:04: destroyed fuel trucks explode, burn, turn black and end as wrecks.
+3. Wing camera with a target selected: it stays on one wing and glides around the aircraft to keep the target in view.
+4. Camera & director, "Dynamic shot length": on, the director chooses. Off, the slider counts.
+5. Palace Arrest from the start: the camera stays in the underground hangar with the aircraft.
+6. Tactical: the small arrow in the corner of each panel folds it away. The choice is remembered.
+7. Flares: they need a new recording, because older ones do not contain them.
+8. Ejections: seat, parachute and landing, also in older recordings.
 
 ## Watching a recording
 Press F9 in the main menu or in any single player mission on the same map, and pick a file. Replays freeze time, so they do not open in multiplayer.
@@ -55,9 +55,9 @@ Current targets are only recorded from 0.5.0 on. For older files the replay goes
 
 "Lock" moves a recording to **Saved Recordings** and protects it. Recordings that are not locked are deleted when they are older than 30 days. This happens when the game starts, and the log names each file. The button at the bottom of the list changes the number of days or turns it off. Tacview files are never deleted.
 
-Recordings made with 0.7.4 or newer do not open in older versions. Older recordings still open.
+Recordings made with 0.7.5 or newer do not open in older versions. Older recordings still open.
 
-## Known gaps in 0.7.4
+## Known gaps in 0.7.5
 - Swing wings, tilting engines, weapon bay doors and gun turrets do not move.
 - Nuclear explosions miss their shock wave.
 - Sound: no voices. An aircraft with several kinds of guns uses the sound of the first.

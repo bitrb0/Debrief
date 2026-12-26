@@ -43,8 +43,13 @@ namespace Debrief
         /// <param name="attached">True for flames that stay with the aircraft, false for smoke that stays behind in the air.</param>
         /// <param name="carried">Smoke that leaves with the speed of the missile and is then slowed by the air.</param>
         public Plume(ParticleSystem source, Transform nozzle, Transform body, Transform air, Track track, float rate, bool attached, bool carried, Func<float, float, Puff> emit)
+            : this(source, nozzle, body, air, track.At, track.Start, Mathf.Min(track.LastSample, track.End), track.Index, rate, attached, carried, emit) { }
+
+        /// <param name="path">Where the thing that smokes is at any moment.</param>
+        /// <param name="salt">Any number of its own, so that no two plumes look the same.</param>
+        public Plume(ParticleSystem source, Transform nozzle, Transform body, Transform air, Func<float, Core.Pose> path, float from, float until, int salt, float rate, bool attached, bool carried, Func<float, float, Puff> emit)
         {
-            path = track.At; from = track.Start; until = Mathf.Min(track.LastSample, track.End); salt = track.Index; this.emit = emit; this.attached = attached; this.carried = carried;
+            this.path = path; this.from = from; this.until = until; this.salt = salt; this.emit = emit; this.attached = attached; this.carried = carried;
             offset = body.InverseTransformPoint(nozzle.position); direction = body.InverseTransformDirection(source.transform.forward);
             source.transform.SetParent(air, true);
             system = source;
@@ -64,6 +69,8 @@ namespace Debrief
             system.gameObject.SetActive(true);
             system.Play(false); system.Pause(false);
         }
+
+        public void Destroy() { if (system != null) UnityEngine.Object.Destroy(system.gameObject); }
 
         public void Hide()
         {

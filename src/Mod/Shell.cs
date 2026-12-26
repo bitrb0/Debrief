@@ -17,7 +17,8 @@ namespace Debrief
         private static bool Visible(Component c) =>
             c is Transform || c is Renderer || c is MeshFilter || c is LODGroup || c is ParticleSystem || c is Light || c.GetType().Name == "UniversalAdditionalLightData";
 
-        public static void Strip(GameObject shell)
+        /// <param name="keep">One part that has to stay, such as the thing that plays animations.</param>
+        public static void Strip(GameObject shell, Component keep = null)
         {
             foreach (var screen in shell.GetComponentsInChildren<Canvas>(true))
                 if (screen != null && screen.gameObject != shell) Object.DestroyImmediate(screen.gameObject);
@@ -31,7 +32,7 @@ namespace Debrief
                     for (int i = 0; i < parts.Length; i++)
                     {
                         var c = parts[i];
-                        if (c == null || Visible(c)) continue;
+                        if (c == null || Visible(c) || c == keep) continue;
                         bool needed = false;
                         for (int k = 0; k < parts.Length && !needed; k++)
                             if (k != i && parts[k] != null) foreach (var n in Needs(parts[k].GetType())) needed |= n.IsInstanceOfType(c);

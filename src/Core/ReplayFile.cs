@@ -10,12 +10,12 @@ namespace Debrief.Core
     //   "DBRF", format version (int32), header block, then any number of data blocks.
     //   Block = compressed length (int32), checksum of the compressed bytes (uint32), compressed bytes.
     // Each block stands alone, so a crash can only lose the last couple of seconds.
-    internal enum Op : byte { Track = 1, Sample = 2, Destroyed = 3, Removed = 4, Links = 5, Clock = 6, End = 7, Identity = 8, LocalPlayer = 9, Controls = 10, Loadout = 11, Spent = 12, Tracer = 13, Piece = 14, PieceState = 15, PieceSample = 16, Burning = 17, Aim = 18, Step = 19, PieceStep = 20, Sky = 21 }
+    internal enum Op : byte { Track = 1, Sample = 2, Destroyed = 3, Removed = 4, Links = 5, Clock = 6, End = 7, Identity = 8, LocalPlayer = 9, Controls = 10, Loadout = 11, Spent = 12, Tracer = 13, Piece = 14, PieceState = 15, PieceSample = 16, Burning = 17, Aim = 18, Step = 19, PieceStep = 20, Sky = 21, Flare = 22 }
 
     public static class ReplayFile
     {
         public const string Extension = ".debrief";
-        public const int FormatVersion = 6;
+        public const int FormatVersion = 7;
         internal static readonly byte[] Magic = { (byte)'D', (byte)'B', (byte)'R', (byte)'F' };
         private const int MaxBlock = 64 * 1024 * 1024;
 
@@ -158,6 +158,7 @@ namespace Debrief.Core
                     case Op.Sky:
                         rec.Skies.Add(new Sky { T = clock, Hour = r.ReadSingle(), Clouds = r.ReadSingle(), CloudHeight = r.ReadSingle(), CloudX = r.ReadSingle(), CloudZ = r.ReadSingle(), Turbulence = r.ReadSingle(), Moon = r.ReadSingle(), Wind = ReadVec(r) });
                         break;
+                    case Op.Flare: rec.Flares.Add(new Flare { T = clock, Unit = r.ReadInt32(), From = ReadVec(r), Velocity = ReadVec(r) }); break;
                     case Op.End: rec.Complete = true; return;
                     default: throw new InvalidDataException("Unknown entry in the recording (" + (byte)op + ").");
                 }
@@ -359,6 +360,13 @@ namespace Debrief.Core
         public void AddSky(Sky s)
         {
             w.Write((byte)Op.Sky); w.Write(s.Hour); w.Write(s.Clouds); w.Write(s.CloudHeight); w.Write(s.CloudX); w.Write(s.CloudZ); w.Write(s.Turbulence); w.Write(s.Moon); w.Write(s.Wind.X); w.Write(s.Wind.Y); w.Write(s.Wind.Z);
+        }
+
+        /// <param name="track">The aircraft it came from, or -1.</param>
+        public void AddFlare(int track, Vec3 from, Vec3 velocity)
+        {
+            if (!from.IsFinite || !velocity.IsFinite) return;
+            w.Write((byte)Op.Flare); w.Write(track); w.Write(from.X); w.Write(from.Y); w.Write(from.Z); w.Write(velocity.X); w.Write(velocity.Y); w.Write(velocity.Z);
         }
 
         /// <summary>Whom the pilot has selected, -1 for nobody.</summary>

@@ -8,7 +8,7 @@ namespace Debrief
     /// <summary>Everything the player can change in the replay itself. Kept in the mod's settings file between games.</summary>
     internal static class Settings
     {
-        public static ConfigEntry<bool> Cinematic, SlowHits, ImpactView, RideMissiles, FollowTarget, Launches, Missiles, Kills, Flying, PlayersOnly, WholeBattle, Aims;
+        public static ConfigEntry<bool> Cinematic, SlowHits, ImpactView, RideMissiles, FollowTarget, Launches, Missiles, Kills, Flying, PlayersOnly, WholeBattle, Aims, DynamicShots, FoldTools, FoldUnits, FoldNumbers, FoldLists, FoldZoom, FoldBar;
         public static ConfigEntry<float> Distance, Height, Side, Lens, Delay, Shake, MotionBlur, Focus, Detail, Volume, ShotLength, TrailWidth;
         public static ConfigEntry<ChaseStyle> Chase;
         public static ConfigEntry<int> KeepDays;
@@ -42,6 +42,9 @@ namespace Debrief
             WholeBattle = f.Bind("Director", "WholeBattle", false, "Off: the director stays with the selected aircraft and what it fires. On: it cuts to fights anywhere on the map.");
             PlayersOnly = f.Bind("Director", "PlayersOnly", false, "With WholeBattle on: only show fights that involve a player.");
             Aims = f.Bind("Director", "LookAtTargets", true, "The director turns the camera to targets, incoming missiles and enemies close by, and varies its angles.");
+            DynamicShots = f.Bind("Director", "DynamicShots", true, "The director chooses how long each shot lasts: short in a fight, long in quiet flight. Off: ShotLength counts.");
+            FoldTools = f.Bind("Tactical", "FoldTools", false, "The buttons at the top are folded away."); FoldUnits = f.Bind("Tactical", "FoldUnits", false, "The list of units is folded away."); FoldNumbers = f.Bind("Tactical", "FoldNumbers", false, "The numbers of the followed unit are folded away.");
+            FoldLists = f.Bind("Tactical", "FoldLists", false, "The list of shots and kills is folded away."); FoldZoom = f.Bind("Tactical", "FoldZoom", false, "The zoom slider is folded away."); FoldBar = f.Bind("Tactical", "FoldBar", false, "Only the timeline is left of the bar at the bottom.");
             ShotLength = Range("Director", "ShotLength", 9f, 3f, 25f, "Seconds between camera changes while flying.");
             foreach (var k in new[] { CameraKind.Chase, CameraKind.Nose, CameraKind.Flyby, CameraKind.Wing, CameraKind.Front }) Angles[k] = f.Bind("Director", "Use" + k, k != CameraKind.Nose, "Let the director use the " + k + " camera.");
         }
@@ -49,7 +52,7 @@ namespace Debrief
         /// <param name="star">The selected unit.</param>
         public static DirectorOptions ForDirector(Track star = null)
         {
-            var o = new DirectorOptions { Launches = Launches.Value, Missiles = Missiles.Value, Kills = Kills.Value, Flying = Flying.Value, PlayersOnly = PlayersOnly.Value, Impact = ImpactView.Value, Aims = Aims.Value, Star = WholeBattle.Value ? null : star, ShotLength = ShotLength.Value };
+            var o = new DirectorOptions { Launches = Launches.Value, Missiles = Missiles.Value, Kills = Kills.Value, Flying = Flying.Value, PlayersOnly = PlayersOnly.Value, Impact = ImpactView.Value, Aims = Aims.Value, Dynamic = DynamicShots.Value, Star = WholeBattle.Value ? null : star, ShotLength = ShotLength.Value };
             o.Angles.Clear();
             foreach (var a in Angles) if (a.Value.Value) o.Angles.Add(a.Key);
             return o;

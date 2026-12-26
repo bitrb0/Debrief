@@ -57,7 +57,7 @@ namespace Debrief
                     }
                     if (message != "")
                     {
-                        float wide = text.CalcSize(new GUIContent(message)).x + 32; var note = new Rect(W / 2 - wide / 2, viewH - 172, wide, 34);
+                        float wide = text.CalcSize(new GUIContent(message)).x + 32; var note = new Rect(W / 2 - wide / 2, viewH - 64 - barHigh, wide, 34);
                         Shape(note, Skin.Panel); GUI.Label(note, message, Skin.Middle);
                     }
                 }
@@ -158,7 +158,9 @@ namespace Debrief
         private void DrawZoom()
         {
             if (map || setup) return;
-            var r = new Rect(Film ? W - 56 : 1492, viewH / 2 - 180, 40, 360); Panel(r);
+            var r = new Rect(Film ? W - 56 : 1492, viewH / 2 - 180, 40, 360);
+            if (!Film && Settings.FoldZoom.Value) { r = new Rect(r.x, viewH / 2 - 20, 40, 40); Panel(r); if (Press(r, "", Skin.None)) Settings.FoldZoom.Value = false; Sign(r, "plus", 14, accent); return; }
+            Panel(r); if (!Film) { var ear = new Rect(r.x, r.yMax + 4, 40, 28); Panel(ear); if (FoldButton(ear, Settings.FoldZoom)) return; }
             float near = Mathf.Log(rig.Closest, 2f), far = Mathf.Log(rig.Widest, 2f), now = Mathf.Log(rig.Zoom, 2f);
             if (SignButton(new Rect(r.x + 5, r.y + 5, 30, 30), "plus")) rig.Zoom /= 1.5f;
             if (SignButton(new Rect(r.x + 5, r.yMax - 35, 30, 30), "minus")) rig.Zoom *= 1.5f;
@@ -171,11 +173,34 @@ namespace Debrief
             if (Mathf.Abs(to - now) > 0.002f) rig.Zoom = Mathf.Pow(2f, Mathf.Abs(to) < 0.15f ? 0f : to);
         }
 
+        // ---- folding panels away, in Tactical ----
+
+        private static float barHigh => !Settings.Cinematic.Value && Settings.FoldBar.Value ? 44f : 108f;
+
+        /// <summary>The small arrow in the corner of a panel.</summary>
+        private static bool FoldButton(Rect r, BepInEx.Configuration.ConfigEntry<bool> folded)
+        {
+            bool hit = Press(r, "", Skin.Tab); Sign(r, folded.Value ? "closed" : "open", 14, r.Contains(Event.current.mousePosition) ? Color.white : Skin.Muted);
+            if (hit) folded.Value = !folded.Value;
+            return hit;
+        }
+
+        /// <summary>What is left of a panel that is folded away: its name. A click anywhere on it brings the panel back.</summary>
+        private bool Folded(Rect r, string name, BepInEx.Configuration.ConfigEntry<bool> folded)
+        {
+            if (Film || !folded.Value) return false;
+            Panel(r); if (Press(r, "", Skin.None)) folded.Value = false;
+            Write(new Rect(r.x + 14, r.y + (r.height - 24) / 2, r.width - 44, 24), name, text, Skin.Muted); Sign(new Rect(r.xMax - 34, r.y, 24, r.height), "closed", 14, accent);
+            return true;
+        }
+
         // ---- mode, camera and director ----
 
         private void DrawModes()
         {
-            float wide = Film ? 1394 : 1060; var r = new Rect(Film && !following ? W / 2 - wide / 2 : 432, 16, wide, 52); Panel(r);
+            if (Folded(new Rect(432, 16, 230, 44), "Tactical tools", Settings.FoldTools)) { setup = lookOpen = false; return; }
+            float wide = Film ? 1394 : 1096; var r = new Rect(Film && !following ? W / 2 - wide / 2 : 432, 16, wide, 52); Panel(r);
+            if (!Film && FoldButton(new Rect(r.xMax - 40, r.y + 8, 32, 36), Settings.FoldTools)) return;
             float x = r.x + 8; Rect Next(float w) { var at = new Rect(x, r.y + 8, w, 36); x += w + 6; return at; }
             int mode = Tabs(Next(204), Film ? 0 : 1, "Cinematic", "Tactical"); if (mode != (Film ? 0 : 1)) Settings.Cinematic.Value = mode == 0;
             x += 6;
@@ -270,9 +295,10 @@ namespace Debrief
             changed |= Tick("Hits", Settings.Kills, 0); changed |= Tick("Flying", Settings.Flying, 214); y += 38;
             Tick("Slow motion on hits", Settings.SlowHits, 0); changed |= Tick("Look at targets", Settings.Aims, 214); y += 54; Head("Director follows");
             bool all = Settings.WholeBattle.Value; int scope = Tabs(new Rect(x, y, 420, 34), all ? 1 : 0, "Selected aircraft", "Whole battle"); if ((scope == 1) != all) { Settings.WholeBattle.Value = !all; changed = true; } y += 42;
-            if (all) { changed |= Tick("Only players' fights", Settings.PlayersOnly, 0); y += 42; }
+            changed |= Tick("Dynamic shot length", Settings.DynamicShots, 0); if (all) changed |= Tick("Only players' fights", Settings.PlayersOnly, 214); y += 42;
             narrow = 52; float before = Settings.ShotLength.Value;
-            Slide("Shot length", Settings.ShotLength, 3f, 25f, Settings.ShotLength.Value.ToString("0") + " s");
+            if (Settings.DynamicShots.Value) { Write(new Rect(x, y, 170, 24), "Shot length", text, Skin.Muted); Write(new Rect(x + 168, y, 252, 24), "the director decides", right, Skin.Muted); y += 34; }
+            else Slide("Shot length", Settings.ShotLength, 3f, 25f, Settings.ShotLength.Value.ToString("0") + " s");
             changed |= before != Settings.ShotLength.Value;
             y += 16; Head("When a missile arrives");
             if (Check(new Rect(x, y, 420, 32), "Show the hit and the wreck from the side", Settings.ImpactView.Value)) ToggleImpact();
@@ -400,11 +426,12 @@ namespace Debrief
 
         private void DrawBar()
         {
-            var bar = new Rect(16, viewH - 124, W - 32, 108); Panel(bar);
+            bool slim = barHigh < 100f; var bar = new Rect(16, viewH - 16 - barHigh, W - 32, barHigh); Panel(bar);
             // The time, the length, and the line between them.
+            float shift = slim ? -4 : 0; if (!Film && FoldButton(new Rect(bar.xMax - 34, bar.y + 8 + (slim ? 0 : 4), 26, 28), Settings.FoldBar)) return;
             string now = Clock(time) + (playing ? "" : (Mathf.Floor(time % 1f * 100f) / 100f).ToString(".00", System.Globalization.CultureInfo.InvariantCulture));
-            Write(new Rect(bar.x + 18, bar.y + 12, 90, 28), now, title, Color.white); Write(new Rect(bar.xMax - 88, bar.y + 14, 70, 24), Clock(rec.Duration), right, Skin.Muted);
-            var line = new Rect(bar.x + 112, bar.y + 22, bar.width - 112 - 90, 8); float head = line.x + line.width * time / rec.Duration;
+            Write(new Rect(bar.x + 18, bar.y + 12 + shift, 90, 28), now, title, Color.white); Write(new Rect(bar.xMax - (Film ? 88 : 108), bar.y + 14 + shift, 70, 24), Clock(rec.Duration), right, Skin.Muted);
+            var line = new Rect(bar.x + 112, bar.y + 22 + shift, bar.width - 112 - (Film ? 90 : 110), 8); float head = line.x + line.width * time / rec.Duration;
             Shape(line, Skin.Track, Skin.Edge);
             if (head - line.x > 6) Shape(new Rect(line.x, line.y, head - line.x, line.height), Skin.Track, Skin.ChosenEdge);
             foreach (var e in analysis.Events)
@@ -425,6 +452,7 @@ namespace Debrief
                 Shape(box, Skin.Panel); GUI.Label(box, tip, Skin.Middle);
             }
 
+            if (slim) return;
             float x = bar.x + 12, y = bar.yMax - 48;
             Rect At(float w, float gap = 6) { var at = new Rect(x, y, w, 36); x += w + gap; return at; }
             void Step(string sign, int way)
@@ -480,8 +508,10 @@ namespace Debrief
         {
             if (Time.unscaledTime - rowsAt > 1f || rowsFor != unitFilter) ListRows();
             // Only as tall as the list needs, so that it hides less of the picture.
-            var r = new Rect(16, 16, 400, Mathf.Clamp(rows.Count * 30 + 66, 100, viewH - 156)); Panel(r);
-            unitFilter = Tabs(new Rect(r.x + 10, r.y + 10, r.width - 20, 34), unitFilter, unitFilters);
+            var r = new Rect(16, 16, 400, Mathf.Clamp(rows.Count * 30 + 66, 100, viewH - 48 - barHigh));
+            if (Folded(new Rect(16, 16, 230, 44), "Units (" + rows.Count + ")", Settings.FoldUnits)) return;
+            Panel(r); if (!Film && FoldButton(new Rect(r.xMax - 38, r.y + 10, 30, 34), Settings.FoldUnits)) return;
+            unitFilter = Tabs(new Rect(r.x + 10, r.y + 10, r.width - (Film ? 20 : 52), 34), unitFilter, unitFilters);
             var area = new Rect(r.x + 10, r.y + 52, r.width - 20, r.height - 62); bool rolls = rows.Count * 30 > area.height + 1; float wide = area.width - (rolls ? 14 : 0);
             unitScroll = GUI.BeginScrollView(area, unitScroll, new Rect(0, 0, wide, rows.Count * 30));
             int from = Mathf.Max(0, (int)(unitScroll.y / 30)), to = Mathf.Min(rows.Count, from + (int)(area.height / 30) + 2);
@@ -551,9 +581,10 @@ namespace Debrief
         {
             var k = rig.Subject;
             if (k == null) return;
+            if (Folded(new Rect(W - 376, 16, 360, 44), k.Label, Settings.FoldNumbers)) return;
             var r = new Rect(W - 376, 16, 360, 300);
-            Panel(r);
-            Shape(new Rect(r.x + 14, r.y + 15, 4, 20), Skin.Track, Palette.Of(k.Side)); Write(new Rect(r.x + 26, r.y + 11, r.width - 40, 28), k.Label, title, Color.white);
+            Panel(r); if (FoldButton(new Rect(r.xMax - 38, r.y + 8, 30, 32), Settings.FoldNumbers)) return;
+            Shape(new Rect(r.x + 14, r.y + 15, 4, 20), Skin.Track, Palette.Of(k.Side)); Write(new Rect(r.x + 26, r.y + 11, r.width - 68, 28), k.Label, title, Color.white);
             if (!k.ExistsAt(time)) { Write(new Rect(r.x + 26, r.y + 44, 320, 26), time < k.Start ? "Not here yet" : "Gone", text, Skin.Muted); return; }
             var p = k.At(time); p.Rot.ToAttitude(out float pitch, out float roll, out float heading);
             float half = (r.width - 28 - 8) / 2, third = (r.width - 28 - 16) / 3, x = r.x + 14, y = r.y + 46;
@@ -591,9 +622,10 @@ namespace Debrief
 
         private void DrawLists()
         {
-            var r = new Rect(W - 376, 326, 360, viewH - 326 - 140);
-            Panel(r);
-            listTab = Tabs(new Rect(r.x + 10, r.y + 10, r.width - 20, 34), listTab, "Shots", "Kills");
+            float top = Settings.FoldNumbers.Value ? 70 : 326; var r = new Rect(W - 376, top, 360, viewH - top - 32 - barHigh);
+            if (Folded(new Rect(r.x, r.y, r.width, 44), "Shots and kills", Settings.FoldLists)) return;
+            Panel(r); if (FoldButton(new Rect(r.xMax - 38, r.y + 10, 30, 34), Settings.FoldLists)) return;
+            listTab = Tabs(new Rect(r.x + 10, r.y + 10, r.width - 52, 34), listTab, "Shots", "Kills");
             var area = new Rect(r.x + 10, r.y + 52, r.width - 20, r.height - 62);
             if (listTab == 0) DrawShots(area); else DrawKills(area);
         }

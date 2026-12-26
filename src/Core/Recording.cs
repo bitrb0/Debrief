@@ -129,6 +129,20 @@ namespace Debrief.Core
         public bool ExistsAt(float t) => Samples.Count > 0 && t >= Start && t <= End;
         public bool AliveAt(float t) => ExistsAt(t) && !(t >= DestroyedAt);
 
+        /// <summary>
+        /// A missile that was shot down before its warhead was ready does not explode: what is left of it flies on and falls. One
+        /// that did explode is not seen moving again.
+        /// </summary>
+        public bool FellUnexploded => Kind == UnitKind.Missile && LastSample > DestroyedAt + 0.3f && Vec3.Distance(At(DestroyedAt).Pos, At(LastSample).Pos) > 5f;
+
+        /// <summary>When the game puts a burnt-out hulk in the place of a destroyed vehicle: five seconds before it takes the vehicle itself away. NaN when it did not get that far.</summary>
+        public float WreckAt(float duration)
+        {
+            if (Kind != UnitKind.Vehicle || float.IsNaN(DestroyedAt)) return float.NaN;
+            float at = !float.IsNaN(RemovedAt) ? RemovedAt - 5f : DestroyedAt + 6f;
+            return at > duration ? float.NaN : Math.Max(at, DestroyedAt + 1f);
+        }
+
         /// <summary>Last sample at or before t (0 when t is before the first).</summary>
         public int IndexAt(float t)
         {
@@ -269,6 +283,8 @@ namespace Debrief.Core
         /// <summary>In order of time.</summary>
         public readonly List<Tracer> Tracers = new List<Tracer>();
         public readonly List<Burning> Fires = new List<Burning>();
+        /// <summary>In order of time. Empty for recordings from before 0.7.5.</summary>
+        public readonly List<Flare> Flares = new List<Flare>();
         /// <summary>In order of time. Empty for recordings from before 0.7.4.</summary>
         public readonly List<Sky> Skies = new List<Sky>();
         public Sky SkyAt(float t)

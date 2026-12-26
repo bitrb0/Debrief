@@ -21,7 +21,7 @@ namespace Debrief
         private static readonly Dictionary<string, Type> types = new Dictionary<string, Type>();
         private static readonly Dictionary<(Type, string), MemberInfo> members = new Dictionary<(Type, string), MemberInfo>();
         private static readonly List<string> report = new List<string>();
-        private static Type unit, registry, aircraft, missile, ship, vehicle, building, scenery, rotor, definition, cameras, missions, game, datum, cursor, exposure, level, part, fire, mapSettings, sound, rewired, hardpoint, weapon, mount, encyclopedia, assets, bullets, probes, network, loader;
+        private static Type unit, registry, aircraft, missile, ship, vehicle, building, scenery, rotor, definition, cameras, missions, game, datum, cursor, exposure, level, part, fire, mapSettings, sound, rewired, hardpoint, weapon, mount, encyclopedia, assets, bullets, probes, network, loader, pilot;
 
         /// <summary>True when there is enough of the game to record with.</summary>
         public static bool CanRecord { get; private set; }
@@ -66,6 +66,9 @@ namespace Debrief
             Need("WeaponManager", "hardpointSets", "targetList"); Need("HardpointSet", "hardpoints"); hardpoint = Need("Hardpoint", "mount", "spawnedPrefab", "transform"); Note("Hardpoint.ShowPylon", MethodOf("Hardpoint", "ShowPylon") != null); weapon = Need("Weapon");
             mount = Need("WeaponMount", "jsonKey", "prefab", "Cargo"); encyclopedia = Need("Encyclopedia", "WeaponLookup"); assets = Need("GameAssets", "i", "tracer", "sonicBoom", "splash_large", "rotorStrike_water"); Need("WaterManager"); Note("WaterManager.GetPositionOnWater", MethodOf("WaterManager", "GetPositionOnWater") != null); Note("WaterManager.GetWaterBlocks", MethodOf("WaterManager", "GetWaterBlocks") != null); Need("RandomSound", "source", "clips", "oneShotClips");
             bullets = Need("BulletSim", "bullets", "owner"); Note("BulletSim.AddBullet", MethodOf("BulletSim", "AddBullet") != null); probes = Need("ReflectionProbeManager", "i", "UpdateReflectionProbe");
+            Need("IRFlare", "burnTime", "drag", "flareParticles", "smokeParticles", "emitFrequency", "minSpeed", "flareLight"); Note("IRFlare.LaunchFlare", MethodOf("IRFlare", "LaunchFlare") != null); Need("FlareEjector", "flarePrefab");
+            pilot = Need("PilotDismounted", "animator"); Need("Parachute", "canopy", "lines", "maxRadius", "lineSlackLength", "openRate", "chuteScaleVertical", "chuteScaleHorizontal", "wrinkleStrength", "parachuteRenderer"); Need("EjectionSeat", "ejectParticles", "duration");
+            if (vehicle != null) Note("GroundVehicle.wreckage", Member(vehicle, "wreckage") != null); if (missile != null) Note("Warhead.fizzleEffect", missile.GetNestedType("Warhead", Any)?.GetField("fizzleEffect", Any) != null);
             rewired = Type.GetType("Rewired.ReInput, Rewired_Core"); Note("Rewired.ReInput.controllers", rewired != null && Member(rewired, "controllers") != null);
             if (unit != null) foreach (var n in new[] { "disabled", "unitName", "definition", "persistentID", "NetworkHQ" }) Note("Unit." + n, Member(unit, n) != null);
             network = Need("NetworkManagerNuclearOption", "i", "IsLoadingScene"); loader = Need("MapLoader", "i"); Need("MissionGroup", "AllGroups"); Need("MissionKey", "Name"); Need("Mission", "MapKey"); Need("MapKey", "Path"); Need("MapDetails", "JsonKey"); Need("NewMissionConfig");
@@ -497,7 +500,7 @@ namespace Debrief
         {
             var seen = new Dictionary<string, int>();
             foreach (var o in all)
-                if (o is Component c && c != null) { seen.TryGetValue(c.name, out int n); seen[c.name] = n + 1; yield return (c, c.name + "#" + n); }
+                if (o is Component c && c != null) { string name = c.name.Replace("(Clone)", "").Trim(); seen.TryGetValue(name, out int n); seen[name] = n + 1; yield return (c, name + "#" + n); }   // a copy counts as the same thing
         }
 
         /// <summary>The renderers that show damage on a part, and those that vanish when it bursts.</summary>
@@ -519,6 +522,12 @@ namespace Debrief
             if (part != null) foreach (var o in Resources.FindObjectsOfTypeAll(part)) foreach (var e in List(o, "disintegrationEffects")) Add(e as GameObject);
             return found;
         }
+
+        /// <summary>The burnt-out hulk that a destroyed vehicle of this type leaves behind.</summary>
+        public static GameObject WreckOf(GameObject model) { var v = model != null && vehicle != null ? model.GetComponent(vehicle) : null; return v != null && Read(v, "wreckage") is GameObject g && g != null ? g : null; }
+        public static bool IsPilot(GameObject model) => model != null && pilot != null && model.GetComponent(pilot) != null;
+        /// <summary>The flares an aircraft of this type throws out.</summary>
+        public static GameObject FlareOf(GameObject model) { if (model != null) foreach (var e in Find(model, "FlareEjector")) if (Read(e, "flarePrefab") is GameObject g && g != null) return g; return null; }
 
         // ---- map ----
 
@@ -693,7 +702,7 @@ namespace Debrief
             }
         }
 
-        /// <summary>The game's explosion for a warhead: "airEffect", "terrainEffect", "armorEffect", "waterSurfaceEffect" or "underwaterEffect".</summary>
+        /// <summary>The game's explosion for a warhead: "airEffect", "terrainEffect", "armorEffect", "waterSurfaceEffect", "underwaterEffect", or "fizzleEffect" when it was not armed.</summary>
         public static GameObject Blast(GameObject missileModel, string effect)
         {
             var m = missileModel != null && missile != null ? missileModel.GetComponent(missile) : null;

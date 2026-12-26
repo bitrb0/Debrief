@@ -15,7 +15,7 @@ namespace Debrief
         private struct Burner { public Renderer Flame, Glow; public Material Metal; public float From, To, FlameBright, GlowBright, Heat; }
         private struct Smoke { public ParticleSystem System; public Transform Nozzle; public Func<Track, SmokePlan> Plan; }
         private struct SmokePlan { public float Rate; public bool Attached, Carried; public Func<float, float, Plume.Puff> Emit; }
-        private struct Limb { public string Name; public Transform T; public Vector3 Pos; public Quaternion Rest; public Renderer[] Skin, Lost; public bool[] LostOn; public Piece Story; }
+        private struct Limb { public string Name; public bool Main; public Transform T; public Vector3 Pos; public Quaternion Rest; public Renderer[] Skin, Lost; public bool[] LostOn; public Piece Story; }
         private struct Glow { public Light Light; public float From, To; }
         private sealed class Gear
         {
@@ -55,7 +55,7 @@ namespace Debrief
             foreach (var (p, name) in GameBridge.PartsIn(model))
             {
                 var lost = GameBridge.LostWith(p).ToArray();
-                limbs.Add(new Limb { Name = name, T = p.transform, Pos = p.transform.localPosition, Rest = p.transform.localRotation, Skin = GameBridge.DamageShownBy(p).ToArray(), Lost = lost, LostOn = Array.ConvertAll(lost, r => r.enabled) });
+                limbs.Add(new Limb { Name = name, Main = p.transform == model.transform, T = p.transform, Pos = p.transform.localPosition, Rest = p.transform.localRotation, Skin = GameBridge.DamageShownBy(p).ToArray(), Lost = lost, LostOn = Array.ConvertAll(lost, r => r.enabled) });
             }
         }
 
@@ -234,7 +234,7 @@ namespace Debrief
                 {
                     float from = at + Mathf.Max(0, GameBridge.Value(motor, "delayTimer")), to = from + GameBridge.Value(motor, "burnTime");
                     at = to;
-                    foreach (var o in GameBridge.List(motor, "particleSystems")) if (o is ParticleSystem p) AddSteady(p, k => (k.Start + from, k.Start + to));
+                    foreach (var o in GameBridge.List(motor, "particleSystems")) if (o is ParticleSystem p) AddSteady(p, k => (k.Start + from, Mathf.Min(k.DestroyedAt, k.Start + to)));
                     foreach (var o in GameBridge.List(motor, "lights")) if (o is Light l) glows.Add(new Glow { Light = l, From = from, To = to });
                     foreach (var o in GameBridge.List(motor, "trailEmitters"))
                     {
@@ -244,7 +244,7 @@ namespace Debrief
                         smokes.Add(new Smoke { System = trail, Nozzle = GameBridge.Place(o, "emitTransform") ?? trail.transform, Plan = k => new SmokePlan
                         {
                             Rate = Mathf.Clamp(CruiseSpeed(k) / gap, 4f, 60f), Carried = true,
-                            Emit = (t, chance) => t < k.Start + wait || t > k.Start + until ? default : new Plume.Puff { Alpha = solid * (1f - solidVary * chance), Size = big * (1f - sizeVary * (chance * 7f % 1f)), Speed = float.NaN, Life = float.NaN }
+                            Emit = (t, chance) => t < k.Start + wait || t > k.Start + until || t > k.DestroyedAt ? default : new Plume.Puff { Alpha = solid * (1f - solidVary * chance), Size = big * (1f - sizeVary * (chance * 7f % 1f)), Speed = float.NaN, Life = float.NaN }
                         } });
                     }
                 }
@@ -323,9 +323,11 @@ namespace Debrief
             foreach (var l in limbs)
             {
                 var s = l.Story.StateAt(t);
-                if (l.T.gameObject.activeSelf == s.Gone) l.T.gameObject.SetActive(!s.Gone);
-                if (s.Gone) continue;
-                if (l.Story.FliesAt(t)) { var p = l.Story.Path.At(t); l.T.SetPositionAndRotation(U.V(p.Pos) + origin, U.Q(p.Rot)); }
+                // The main body is put in its place by the unit's own path.
+                if (!l.Main && l.T.gameObject.activeSelf == s.Gone) l.T.gameObject.SetActive(!s.Gone);
+                if (s.Gone && !l.Main) continue;
+                if (l.Main) { }
+                else if (l.Story.FliesAt(t)) { var p = l.Story.Path.At(t); l.T.SetPositionAndRotation(U.V(p.Pos) + origin, U.Q(p.Rot)); }
                 else { l.T.localPosition = l.Pos; l.T.localRotation = l.Rest; }
                 foreach (var r in l.Skin) if (r != null) { r.GetPropertyBlock(paint); paint.SetFloat("_HitPoints", s.Health); r.SetPropertyBlock(paint); }
                 for (int i = 0; i < l.Lost.Length; i++) if (l.Lost[i] != null) l.Lost[i].enabled = l.LostOn[i] && !s.Burst;

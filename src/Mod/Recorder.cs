@@ -9,7 +9,7 @@ namespace Debrief
     /// <summary>Watches the match and writes down where everything is. It only reads from the game, so it works as host or client.</summary>
     internal sealed class Recorder : MonoBehaviour
     {
-        private sealed class Seen { public Component Unit; public int Track; public UnitKind Kind; public bool Fast, Down, PutAway; public uint Id; public string Side, Player, Loadout = ""; public readonly List<GameObject> Weapons = new List<GameObject>(); }
+        private sealed class Seen { public Component Unit; public int Track; public UnitKind Kind; public bool Fast, Flies, Down, PutAway; public uint Id; public string Side, Player, Loadout = ""; public readonly List<GameObject> Weapons = new List<GameObject>(); }
 
         private readonly Dictionary<int, Seen> units = new Dictionary<int, Seen>();
         private readonly Dictionary<uint, int> trackById = new Dictionary<uint, int>();
@@ -136,7 +136,7 @@ namespace Debrief
                 var s = kv.Value; var u = s.Unit;
                 if (u == null) { gone.Add(kv.Key); continue; }
                 if (!s.Fast && !slow) continue;
-                if (identity && s.Fast && s.Kind != UnitKind.Missile && !s.Down)
+                if (identity && s.Flies && !s.Down)
                 {
                     string side = GameBridge.SideOf(u), player = GameBridge.PlayerOf(u);
                     // A pilot who ejects or leaves still flew this aircraft, so names are only ever filled in.
@@ -152,9 +152,9 @@ namespace Debrief
                 }
                 if (s.PutAway) continue;
                 if (s.Kind == UnitKind.Missile && !down) writer.SetLinks(s.Track, TrackOf(GameBridge.OwnerId(u)), TrackOf(GameBridge.TargetId(u)));
-                var flags = (down ? SampleFlags.Disabled : 0) | (s.Fast && s.Kind != UnitKind.Missile && GameBridge.GearDown(u) ? SampleFlags.GearDown : 0);
+                var flags = (down ? SampleFlags.Disabled : 0) | (s.Flies && GameBridge.GearDown(u) ? SampleFlags.GearDown : 0);
                 Vector3 p = u.transform.position - origin; Quaternion r = u.transform.rotation;
-                if (s.Fast && s.Kind != UnitKind.Missile && !down)
+                if (s.Flies && !down)
                 {
                     var c = GameBridge.InputsOf(u);
                     if (c != null) writer.SetControls(s.Track, GameBridge.Value(c, "pitch"), GameBridge.Value(c, "roll"), GameBridge.Value(c, "yaw"), GameBridge.Value(c, "throttle"), GameBridge.Value(c, "brake"), GameBridge.Value(c, "customAxis1"));
@@ -240,6 +240,12 @@ namespace Debrief
             writer.AddBurning(s != null ? s.Track : -1, p != null ? NumberOf(p) : -1, effect, U.V(offset), new Quat(r.x, r.y, r.z, r.w), U.V(place));
         }
 
+        public void FlareThrown(Component flare, Component from, Vector3 velocity)
+        {
+            Vector3 at = flare.transform.position - GameBridge.Origin;
+            writer.AddFlare(from != null && units.TryGetValue(from.GetInstanceID(), out var s) ? s.Track : -1, U.V(at), U.V(velocity));
+        }
+
         public void DamageTrouble(Exception e) { if (damageErrors++ < 5) Plugin.Log.LogWarning("Some damage was not recorded: " + e); }
 
         public void RoundFired(object gunfire, Vector3 muzzle, float size, Color color)
@@ -267,8 +273,9 @@ namespace Debrief
         {
             var def = GameBridge.DefinitionOf(u);
             var s = new Seen { Unit = u, Kind = GameBridge.KindOf(u), Id = GameBridge.GameId(u), Side = GameBridge.SideOf(u) };
-            s.Fast = s.Kind == UnitKind.Aircraft || s.Kind == UnitKind.Helicopter || s.Kind == UnitKind.Missile;
-            s.Player = s.Fast && s.Kind != UnitKind.Missile ? GameBridge.PlayerOf(u) : "";
+            s.Flies = s.Kind == UnitKind.Aircraft || s.Kind == UnitKind.Helicopter;
+            s.Fast = s.Flies || s.Kind == UnitKind.Missile || GameBridge.IsPilot(u.gameObject);
+            s.Player = s.Flies ? GameBridge.PlayerOf(u) : "";
             s.Track = writer.AddTrack(s.Id, s.Kind, GameBridge.SizeOf(def, u), GameBridge.NameOf(u), GameBridge.TypeName(def), GameBridge.TypeCode(def),
                 GameBridge.ModelKey(def), s.Side, s.Player);
             units[key] = s;

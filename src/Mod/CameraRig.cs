@@ -37,12 +37,14 @@ namespace Debrief
         public Track Launcher;
         // Going from one thing to look at to the next: where the camera arm and the picture were before, and since when.
         private Track lookedAt, lookedFrom; private float turnedAt = -99f, drawnAt = -99f; private Quaternion armWas, viewWas, armNow, viewNow;
+        // The same for the wing camera, which also stays on the side where it began.
+        private Track wingOf; private float wingDrawnAt = -99f, wingSide = 1f, wingShot = float.NaN, wingSlides, wingTurns; private Vector3 wingPlace, wingAim;
         private float bearing = float.NaN;   // where the unlocked camera looks, in degrees
 
         public void ResetView(bool keepZoom = false) { yaw = pitch = 0; if (!keepZoom) zoom = 1f; bearing = float.NaN; }
 
         /// <summary>For a new shot: starts with its own picture at once, without swinging over from the one before.</summary>
-        public void Snap() { turnedAt = drawnAt = -99f; }
+        public void Snap() { turnedAt = drawnAt = wingDrawnAt = -99f; }
 
         /// <summary>True for cameras that get closer when zooming. The others stay where they are and only narrow the view.</summary>
         private bool Moves => strike == null && (Kind == CameraKind.Chase || Kind == CameraKind.Wing || Kind == CameraKind.Front);
@@ -96,10 +98,34 @@ namespace Debrief
         public void Place(float t, Vector3 origin, bool film)
         {
             if (strike != null) { Witness(t, origin, film); return; }
-            if (Kind != CameraKind.Free && Subject != null && Subject.Samples.Count > 0) Follow(Mathf.Clamp(t, Subject.Start, Mathf.Min(Subject.End, Mathf.Max(Subject.LastSample, Subject.Start))));
+            bool follows = Kind != CameraKind.Free && Subject != null && Subject.Samples.Count > 0; Vector3 middle = follows ? U.V(Subject.At(t).Pos) + Vector3.up * Mathf.Clamp(Subject.Size * 0.1f, 0.5f, 3f) : Vector3.zero;
+            inside = follows && Roofed(middle, origin);
+            if (follows) Follow(Mathf.Clamp(t, Subject.Start, Mathf.Min(Subject.End, Mathf.Max(Subject.LastSample, Subject.Start))));
             if (Subject != null && Subject.Samples.Count > 0) Reach = Vector3.Distance(Position, U.V(Subject.At(t).Pos));
-            Position.y = Mathf.Max(Position.y, Ground(Position, origin) + 1.5f);
+            Settle(follows, middle, origin);
             if (film && Kind != CameraKind.Free && Settings.Shake.Value > 0.01f && Subject != null) Rotation *= Tremble(t);
+        }
+
+        private bool inside;   // the subject is in a tunnel, a hangar or under a bridge
+
+        /// <summary>Whether there is ground or a roof above a place.</summary>
+        private static bool Roofed(Vector3 at, Vector3 origin)
+        {
+            foreach (var hit in Physics.RaycastAll(at + origin + Vector3.up * 3000f, Vector3.down, 2997f, ~0, QueryTriggerInteraction.Ignore)) if (hit.rigidbody == null) return true;
+            return false;
+        }
+
+        /// <summary>Keeps the camera out of the ground, and in the same room as its subject when that is below the ground.</summary>
+        private void Settle(bool follows, Vector3 middle, Vector3 origin)
+        {
+            bool under = Kind != CameraKind.Free && Roofed(Position, origin);
+            if (!follows || !inside && !under) { if (Kind != CameraKind.Free || !Roofed(Position, origin)) Position.y = Mathf.Max(Position.y, Ground(Position, origin) + 1.5f); return; }
+            Vector3 way = Position - middle; float far = way.magnitude, wall = float.PositiveInfinity;
+            if (far > 0.1f) foreach (var hit in Physics.RaycastAll(middle + origin, way / far, far + 0.6f, ~0, QueryTriggerInteraction.Ignore)) if (hit.rigidbody == null) wall = Mathf.Min(wall, hit.distance);
+            // A hill between the two, in the open: go over it, as always.
+            if (wall < far && !inside) { Position.y = Mathf.Max(Position.y, Ground(Position, origin) + 1.5f); return; }
+            if (wall < far + 0.6f) Position = middle + way / far * Mathf.Max(0.3f, wall - 0.6f);
+            foreach (var hit in Physics.RaycastAll(Position + origin + Vector3.up * 0.2f, Vector3.down, 1f, ~0, QueryTriggerInteraction.Ignore)) if (hit.rigidbody == null) Position.y = Mathf.Max(Position.y, hit.point.y - origin.y + 0.8f);
         }
 
         /// <summary>The impact camera. Zooming only narrows its lens, so that it never ends up inside the fire. Dragging turns it around the target.</summary>
@@ -146,7 +172,7 @@ namespace Debrief
             Lens = Settings.Lens.Value;
             float zoom = this.zoom * Settings.Distance.Value, high = Settings.Height.Value, side = Settings.Side.Value;
             var kind = Kind;
-            if (kind == CameraKind.Flyby && vel.magnitude < 15f && Subject.IsFlyer) kind = CameraKind.Chase;   // nothing to fly by
+            if (kind == CameraKind.Flyby && (inside || vel.magnitude < 15f && Subject.IsFlyer)) kind = CameraKind.Chase;   // nothing to fly by
             float turned = Framing.Turn + (float.IsNaN(ShotFrom) ? 0f : Framing.Drift * (t - ShotFrom));
             switch (kind)
             {
@@ -214,17 +240,39 @@ namespace Debrief
                     break;
                 }
                 case CameraKind.Wing:
-                    zoom = Arm(zoom, 0.5f);
-                    // Bolted to the wing tip, looking along the body.
-                    Vector3 toOther = Look != null && Look != Subject && Look.ExistsAt(t) ? Quaternion.Inverse(rot) * (U.V(Look.At(t).Pos) - at).normalized : Vector3.zero;
-                    // On the wing that is away from what it looks at, so that the aircraft itself is in front of it.
-                    float wing = toOther.x > 0f ? -1f : 1f;
-                    var place = new Vector3(size * 0.62f * zoom * wing, size * (0.16f + high * 0.4f), -size * 0.55f * zoom);
-                    var aim = (new Vector3(0, size * 0.02f, size * 0.35f) - place).normalized;
-                    // Halfway between the two, and less the further it is off to the side, because the aircraft has to stay in view.
-                    aim = Vector3.Slerp(aim, toOther, 0.5f * Mathf.Clamp01(toOther.z * 2f));
+                {
+                    zoom = Arm(zoom, 0.7f);
+                    var seen = Look != null && Look != Subject && Look.ExistsAt(t) ? Look : null; float real = Time.unscaledTime;
+                    // It keeps to one wing: a new shot or another aircraft may start on the other one, nothing else.
+                    bool fresh = wingOf != Subject || real - wingDrawnAt > 0.25f || !wingShot.Equals(ShotFrom); float passed = Mathf.Clamp(real - wingDrawnAt, 0f, 0.1f);
+                    if (fresh) wingSide = seen != null && Beside(seen, t) > 0f ? -1f : 1f;
+                    wingOf = Subject; wingDrawnAt = real; wingShot = ShotFrom;
+                    // Bolted beside the wing tip, looking along the body.
+                    var place = new Vector3(size * 0.62f * zoom * wingSide, size * (0.16f + high * 0.4f), -size * 0.55f * zoom);
+                    Vector3 body = new Vector3(0, size * 0.02f, size * 0.35f), aim;
+                    if (seen == null) aim = (body - place).normalized;
+                    else
+                    {
+                        // The way to the other one as the aircraft sees it, without the jitter of every small move of the stick.
+                        Vector3 to = Vector3.zero;
+                        for (int i = 0; i < 6; i++) { float s = Mathf.Max(Subject.Start, t - i * 0.15f); var own = Subject.At(s); to += Quaternion.Inverse(U.Q(own.Rot)) * (U.V(seen.At(s).Pos) - U.V(own.Pos)).normalized; }
+                        to = to.sqrMagnitude > 0.01f ? to.normalized : Vector3.forward;
+                        // Slide around the aircraft, always at the same distance, towards the place from where both are in one line of sight.
+                        Vector3 best = (-to + Vector3.up * 0.35f).normalized, home = place.normalized; float reach = Mathf.Max(place.magnitude, size * 0.6f);
+                        float free = 110f * Mathf.SmoothStep(0f, 1f, (1f + Vector3.Dot(home, best)) / 0.15f);
+                        place = Vector3.RotateTowards(home, best, free * Mathf.Deg2Rad, 0f) * reach;
+                        aim = (body - place).normalized;
+                        // Look between the two. What is behind the camera is let go of little by little, because the aircraft has to stay in view.
+                        Vector3 there = (Quaternion.Inverse(rot) * (U.V(seen.At(t).Pos) - at) - place).normalized;
+                        aim = Vector3.Slerp(aim, there, 0.5f * Mathf.SmoothStep(0f, 1f, (130f - Vector3.Angle(aim, there)) / 70f));
+                    }
+                    // However fast the other one crosses, or when it changes to another one: the camera glides there, it never jumps.
+                    if (fresh) { wingPlace = place; wingAim = aim; wingSlides = wingTurns = 0f; }
+                    else { wingPlace = Glide(wingPlace, place, ref wingSlides, 75f, passed).normalized * place.magnitude; wingAim = Glide(wingAim, aim, ref wingTurns, 110f, passed); }
+                    place = wingPlace; aim = Vector3.RotateTowards((body - place).normalized, wingAim, 35f * Mathf.Deg2Rad, 0f);   // never let go of the aircraft
                     Position = at + rot * place; Rotation = Quaternion.LookRotation(rot * aim, rot * Vector3.up) * Quaternion.Euler(pitch, yaw, 0);
                     break;
+                }
                 case CameraKind.Front:
                 {
                     // Flying ahead of the aircraft and looking back at it.
@@ -250,6 +298,21 @@ namespace Debrief
             if (to.sqrMagnitude < 0.01f) to = Vector3.ProjectOnPlane(up, way);
             Position += to.normalized * need - beside;
             Rotation = Quaternion.LookRotation(aim - Position, up);
+        }
+
+        /// <summary>Turns one direction towards another: starts softly, no faster than so many degrees a second, and slows down before it arrives.</summary>
+        private static Vector3 Glide(Vector3 from, Vector3 to, ref float speed, float most, float seconds)
+        {
+            speed = Mathf.MoveTowards(speed, Mathf.Min(most, Vector3.Angle(from, to) * 5f), most * 3f * seconds);
+            return Vector3.RotateTowards(from.normalized, to.normalized, speed * seconds * Mathf.Deg2Rad, 0f);
+        }
+
+        /// <summary>On which side of the subject the other one mostly is during this shot: more than 0 is right.</summary>
+        private float Beside(Track other, float t)
+        {
+            float from = float.IsNaN(ShotFrom) ? t : ShotFrom, to = float.IsNaN(ShotTo) ? t + 4f : ShotTo, sum = 0f;
+            for (int i = 0; i < 5; i++) { float s = Mathf.Lerp(from, to, i / 4f); var own = Subject.At(s); sum += (Quaternion.Inverse(U.Q(own.Rot)) * (U.V(other.At(s).Pos) - U.V(own.Pos)).normalized).x; }
+            return sum;
         }
 
         /// <summary>The compass direction the subject flies in. Straight up or down has none, so then the last one counts.</summary>

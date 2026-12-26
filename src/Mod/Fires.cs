@@ -13,12 +13,13 @@ namespace Debrief
     /// </summary>
     internal sealed class Fires
     {
-        private const int Most = 12;
+        // Bursts and fires each have a limit of their own, so that a burning convoy cannot use up the room for the next hit.
+        private const int MostBursts = 40, MostBlazes = 24, Builds = 6;
         private const float Reach = 9000f;
 
         private sealed class Fire
         {
-            public Burning Source; public GameObject Effect; public Func<float, Core.Pose> Path; public float Lasts = 60f, Distance;
+            public Burning Source; public GameObject Effect; public Func<float, Core.Pose> Path; public float Lasts = 60f, Distance, Rank; public bool Burns;
             public bool Tried; public Blaze Blaze; public Explosion Burst;
         }
 
@@ -37,7 +38,7 @@ namespace Debrief
             if (rec.Fires.Count == 0) return;
             var effects = GameBridge.DamageEffects();
             foreach (var b in rec.Fires)
-                if (effects.TryGetValue(b.Effect, out var g)) { if (b.Place.Y > -0.5f || GameBridge.IsFire(g)) all.Add(new Fire { Source = b, Effect = g }); }   // under water the game shows a splash instead
+                if (effects.TryGetValue(b.Effect, out var g)) { if (b.Place.Y > -0.5f || GameBridge.IsFire(g)) all.Add(new Fire { Source = b, Effect = g, Burns = GameBridge.IsFire(g), Lasts = GameBridge.IsFire(g) ? 60f : 25f }); }   // under water the game shows a splash instead
                 else if (missing.Add(b.Effect)) Plugin.Log.LogWarning("The game's effect '" + b.Effect + "' was not found, so it will not show.");
         }
 
@@ -52,17 +53,23 @@ namespace Debrief
             foreach (var f in all)
             {
                 float age = t - f.Source.T;
-                if (age < 0 || f.Tried && age > f.Lasts || age > 900f) continue;
+                if (age < 0 || (f.Tried || !f.Burns) && age > f.Lasts || age > 900f) continue;
                 var at = f.Path != null ? U.V(f.Path(t).Pos) : U.V(f.Source.Place);
                 f.Distance = (at - eye).sqrMagnitude;
-                if (f.Distance < Reach * Reach) near.Add(f);
+                if (f.Distance > Reach * Reach) continue;
+                // What has just been hit matters more than what is a little closer.
+                f.Rank = f.Distance * (age < 6f ? 0.1f : 1f); near.Add(f);
             }
             // A burning battlefield can hold hundreds of these; the closest ones matter.
-            if (near.Count > Most) { near.Sort((a, b) => a.Distance.CompareTo(b.Distance)); near.RemoveRange(Most, near.Count - Most); }
+            if (near.Count > MostBlazes)
+            {
+                near.Sort((a, b) => a.Rank.CompareTo(b.Rank)); int bursts = 0, blazes = 0;
+                near.RemoveAll(f => f.Burns ? ++blazes > MostBlazes : ++bursts > MostBursts);
+            }
             foreach (var f in shown) if (!near.Contains(f)) Hide(f);
             shown.Clear();
-            // After a jump every fire has to be worked out again. One per frame keeps that from being felt.
-            bool spare = true; turn++;
+            // After a jump every fire has to be worked out again. A few per frame keep that from being felt.
+            int spare = 2, builds = 0; turn++;
             for (int i = 0; i < near.Count; i++)
             {
                 var f = near[(i + turn) % near.Count];
@@ -70,9 +77,10 @@ namespace Debrief
                 // One bad effect is no reason to end the whole replay.
                 try
                 {
-                    if (!f.Tried) { f.Tried = true; Build(f); }
+                    if (!f.Tried) { if (builds++ >= Builds) continue; f.Tried = true; Build(f); }
                     f.Burst?.Show(t - f.Source.T);
-                    if (f.Blaze != null && (f.Blaze.Follows(t) || spare)) { if (!f.Blaze.Follows(t)) spare = false; f.Blaze.Show(t); }
+                    // One that has only just started is quickly worked out.
+                    if (f.Blaze != null && (f.Blaze.Follows(t) || t - f.Source.T < 1f || spare > 0)) { if (!f.Blaze.Follows(t) && t - f.Source.T >= 1f) spare--; f.Blaze.Show(t); }
                 }
                 catch (Exception e)
                 {
@@ -91,7 +99,8 @@ namespace Debrief
             {
                 var at = Path(b, false)(b.T);
                 f.Path = t => new Core.Pose { Pos = b.Place, Rot = Quat.Identity };
-                f.Lasts = 25f;
+                f.Lasts = 2f;
+                foreach (var p in f.Effect.GetComponentsInChildren<ParticleSystem>(true)) { var m = p.main; f.Lasts = Mathf.Max(f.Lasts, Mathf.Min(25f, m.duration + m.startDelay.constantMax + m.startLifetime.constantMax)); }
                 f.Burst = new Explosion(f.Effect, puppets.Shelf, world, U.V(b.Place), U.Q(at.Rot), (uint)(b.T * 1000f));
                 return;
             }

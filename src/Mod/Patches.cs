@@ -27,6 +27,7 @@ namespace Debrief
             Hook(harmony, GameBridge.MethodOf("UnitPart", "UnitPart_OnParentDetach"), null, nameof(AfterBreak));
             Hook(harmony, GameBridge.MethodOf("UnitPart", "SpawnFragments"), null, nameof(AfterBurst));
             Hook(harmony, GameBridge.MethodOf("DamageParticles", "Awake"), null, nameof(AfterFire));
+            Hook(harmony, GameBridge.MethodOf("IRFlare", "LaunchFlare"), null, nameof(AfterFlare));
         }
 
         private static bool Hook(Harmony harmony, MethodInfo target, string before, string after)
@@ -46,6 +47,8 @@ namespace Debrief
         private static void AfterBreak(Component __instance) => Tell(() => Recorder.PartChanged(__instance, true, false));
         private static void AfterBurst(Component __instance) => Tell(() => Recorder.PartChanged(__instance, false, true));
         private static void AfterFire(Component __instance) => Tell(() => Recorder.FireStarted(__instance));
+
+        private static void AfterFlare(Component __instance, Component __0, Vector3 __2) => Tell(() => Recorder.FlareThrown(__instance, __0, __2));
 
         private static bool BeforeCamera() => !CameraHeld;
 
