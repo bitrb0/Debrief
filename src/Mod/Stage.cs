@@ -8,6 +8,8 @@ namespace Debrief
     {
         private static readonly HashSet<Renderer> hidden = new HashSet<Renderer>();
         private readonly List<Canvas> canvases = new List<Canvas>();
+        private readonly List<Light> lights = new List<Light>();
+        private readonly object cameraMode;
         private readonly float timeScale;
         private readonly bool audioPaused;
         private readonly Behaviour manager, cockpit;
@@ -24,30 +26,42 @@ namespace Debrief
         public Stage(Camera camera)
         {
             Camera = camera;
+            cameraMode = GameBridge.CameraMode;
             timeScale = Time.timeScale; audioPaused = AudioListener.pause;
             cursorLock = Cursor.lockState; cursorVisible = Cursor.visible;
             manager = GameBridge.CameraManager; managerOn = manager != null && manager.enabled;
             cockpit = GameBridge.CockpitCamera; cockpitOn = cockpit != null && cockpit.enabled;
             var t = camera.transform;
-            parent = t.parent; localPos = t.localPosition; localRot = t.localRotation; fov = camera.fieldOfView; near = camera.nearClipPlane;
+            parent = t.parent; localPos = parent != null ? t.localPosition : t.position - GameBridge.Origin; localRot = t.localRotation; fov = camera.fieldOfView; near = camera.nearClipPlane;
         }
 
         /// <summary>Kept apart from the constructor, so Close() can undo it even when it fails half way.</summary>
         public void Open()
         {
             hidden.Clear();
-            foreach (var u in GameBridge.Units())
+            // Not GameBridge.Units(): that list leaves out wrecks.
+            foreach (var u in GameBridge.UnitsInScene())
             {
                 if (GameBridge.KindOf(u) == Core.UnitKind.Building) continue;
-                foreach (var r in u.GetComponentsInChildren<Renderer>()) if (r.enabled) { r.enabled = false; hidden.Add(r); }
+                foreach (var piece in GameBridge.Pieces(u))
+                {
+                    foreach (var r in piece.GetComponentsInChildren<Renderer>()) Hide(r);
+                    foreach (var l in piece.GetComponentsInChildren<Light>()) if (l.enabled) { l.enabled = false; lights.Add(l); }
+                }
             }
+            // Smoke, fire and trails of the frozen match would otherwise hang in the air.
+            foreach (var r in Object.FindObjectsOfType<ParticleSystemRenderer>()) Hide(r);
+            foreach (var r in Object.FindObjectsOfType<TrailRenderer>()) Hide(r);
             foreach (var c in Object.FindObjectsOfType<Canvas>()) if (c.isRootCanvas && c.enabled) { c.enabled = false; canvases.Add(c); }
             if (manager != null) manager.enabled = false;
             if (cockpit != null) cockpit.enabled = false;
             Camera.transform.SetParent(null, true);
             Camera.nearClipPlane = 0.3f;
+            GameBridge.CameraMode = GameBridge.OutsideCameraMode;
             Hold();
         }
+
+        private static void Hide(Renderer r) { if (r.enabled) { r.enabled = false; hidden.Add(r); } }
 
         /// <summary>Called every frame, because the game's own menus also change these.</summary>
         public void Hold()
@@ -69,12 +83,14 @@ namespace Debrief
         {
             foreach (var r in hidden) if (r != null) r.enabled = true;
             hidden.Clear();
+            foreach (var l in lights) if (l != null) l.enabled = true;
+            GameBridge.CameraMode = cameraMode;
             foreach (var c in canvases) if (c != null) c.enabled = true;
             if (Camera != null)
             {
                 var t = Camera.transform;
                 t.SetParent(parent, false);
-                t.localPosition = localPos; t.localRotation = localRot;
+                t.localPosition = parent != null ? localPos : localPos + GameBridge.Origin; t.localRotation = localRot;
                 Camera.fieldOfView = fov; Camera.nearClipPlane = near;
             }
             if (cockpit != null) cockpit.enabled = cockpitOn;

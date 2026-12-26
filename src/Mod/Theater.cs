@@ -25,12 +25,12 @@ namespace Debrief
         private Recording rec; private Analysis analysis; private List<Cut> cuts;
         private Stage stage; private Puppets puppets; private Effects effects;
         private readonly CameraRig rig = new CameraRig();
-        private float time; private int speed = 3; private bool playing, reverse, director, panels = true, labels = true, map, dragging;
+        private float time; private int speed = 3; private bool playing, reverse, director, panels = true, labels = true, map, dragging, inputTaken;
 
         public bool Active => stage != null;
 
         private void OnEnable() => RenderPipelineManager.beginContextRendering += BeforeDrawing;
-        private void OnDisable() { RenderPipelineManager.beginContextRendering -= BeforeDrawing; Close(); }
+        private void OnDisable() { RenderPipelineManager.beginContextRendering -= BeforeDrawing; Close(); GameBridge.SetGameInput(true); }
 
         private void Update()
         {
@@ -46,7 +46,9 @@ namespace Debrief
 
         private void LateUpdate()
         {
-            if (picker || Active && !dragging) { Cursor.lockState = CursorLockMode.None; Cursor.visible = true; }
+            bool ours = picker || Active;
+            if (ours != inputTaken) { inputTaken = ours; GameBridge.SetGameInput(!ours); }
+            if (ours) { Cursor.lockState = CursorLockMode.None; Cursor.visible = true; }
             if (!Active) return;
             try
             {
@@ -62,6 +64,10 @@ namespace Debrief
                 var origin = GameBridge.Origin;
                 rig.Input(Mathf.Min(Time.unscaledDeltaTime, 0.1f), !MouseOnPanel, dragging);
                 rig.Place(time, origin);
+                stage.Aim(rig.Position + origin, rig.Rotation, rig.Lens);
+                GameBridge.AfterCameraMoved();
+                // The world may just have been re-centred around the camera.
+                origin = GameBridge.Origin;
                 stage.Aim(rig.Position + origin, rig.Rotation, rig.Lens);
                 puppets.Show(rec, time, origin, null);
                 effects.Show(rec, time, origin, stage.Camera);
@@ -192,7 +198,6 @@ namespace Debrief
         {
             if (Input.GetMouseButtonDown(1) && !MouseOnPanel) dragging = true;
             if (!Input.GetMouseButton(1)) dragging = false;
-            if (dragging) { Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false; }
 
             if (Input.GetKeyDown(KeyCode.Space)) TogglePlay();
             if (Input.GetKeyDown(KeyCode.LeftArrow)) Jump(time - Step);

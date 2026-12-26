@@ -12,8 +12,8 @@ namespace Debrief
     /// <summary>
     /// The only file that knows anything about Nuclear Option's own code. Every game class is looked up by name when the
     /// game starts, so the mod builds without the game and a renamed class switches off one feature instead of crashing.
-    /// Names were taken from public mods for game version 0.34 and have NOT been checked against the game by us yet;
-    /// Report() lists which ones were found.
+    /// Names were checked against the game's files on 2026-12-26 (Unity 6000.3.28). Report() lists which ones were found,
+    /// so a game update that breaks something shows up in the log.
     /// </summary>
     internal static class GameBridge
     {
@@ -21,7 +21,7 @@ namespace Debrief
         private static readonly Dictionary<string, Type> types = new Dictionary<string, Type>();
         private static readonly Dictionary<(Type, string), MemberInfo> members = new Dictionary<(Type, string), MemberInfo>();
         private static readonly List<string> report = new List<string>();
-        private static Type unit, registry, aircraft, missile, ship, vehicle, building, rotor, definition, cameras, missions, game, datum, cursor;
+        private static Type unit, registry, aircraft, missile, ship, vehicle, building, rotor, definition, cameras, missions, game, datum, cursor, exposure, level, part, landingGear, rotorShaft, swashRotor, propFan, propeller, rewired;
 
         /// <summary>True when there is enough of the game to record with.</summary>
         public static bool CanRecord { get; private set; }
@@ -41,6 +41,15 @@ namespace Debrief
             missile = Need("Missile", "ownerID", "targetID"); ship = Need("Ship"); vehicle = Need("GroundVehicle"); building = Need("Building"); rotor = Need("RotorShaft");
             definition = Need("UnitDefinition", "jsonKey", "unitName", "code", "length"); cameras = Need("CameraStateManager", "i", "mainCamera", "cockpitCamRender");
             missions = Need("MissionManager", "IsRunning", "CurrentMission"); game = Need("GameManager", "gameState"); datum = Need("Datum", "originPosition"); cursor = Need("CursorManager", "Refresh");
+            exposure = Need("ExposureController", "UpdateExposure"); level = Need("LevelInfo", "i", "sun");
+            if (cameras != null) foreach (var n in new[] { "CheckOriginShift", "cameraMode", "sunObject", "moonObject" }) Note("CameraStateManager." + n, Member(cameras, n) != null);
+            part = Need("UnitPart", "damageMaterial"); if (unit != null) foreach (var n in new[] { "partLookup", "unitState" }) Note("Unit." + n, Member(unit, n) != null);
+            if (aircraft != null) foreach (var n in new[] { "cockpitRenderers", "exteriorRenderers" }) Note("Aircraft." + n, Member(aircraft, n) != null);
+            if (definition != null) Note("UnitDefinition.unitPrefab", Member(definition, "unitPrefab") != null);
+            landingGear = Need("LandingGear", "gearHinge", "hingeFoldMotion", "hingeBaseAngles", "foldDegrees", "foldSpeed", "strutRotationTransform", "strutRotation", "unsprung", "gearDoors", "movingParts");
+            rotorShaft = rotor; if (rotor != null) foreach (var n in new[] { "hubRotator", "rotorHinges" }) Note("RotorShaft." + n, Member(rotor, n) != null);
+            swashRotor = Need("SwashRotor", "segments"); propFan = Need("PropFan", "props"); propeller = Need("ConstantSpeedProp", "hubVisible", "propDisc", "propDiscMeshes", "blades");
+            rewired = Type.GetType("Rewired.ReInput, Rewired_Core"); Note("Rewired.ReInput.controllers", rewired != null && Member(rewired, "controllers") != null);
             if (unit != null) foreach (var n in new[] { "disabled", "unitName", "definition", "persistentID", "NetworkHQ" }) Note("Unit." + n, Member(unit, n) != null);
             CanRecord = unit != null && registry != null && Member(registry, "allUnits") != null;
         }
@@ -92,6 +101,13 @@ namespace Debrief
             return null;
         }
 
+        private static void Write(Type t, object to, string name, object value)
+        {
+            var m = t == null ? null : Member(t, name);
+            if (m is FieldInfo f) f.SetValue(f.IsStatic ? null : to, value);
+            else if (m is PropertyInfo p && p.CanWrite) p.SetValue(p.GetSetMethod(true).IsStatic ? null : to, value, null);
+        }
+
         internal static object Read(object from, string name) => IsGone(from) ? null : Read(from.GetType(), from, name);
         private static bool IsGone(object o) => o == null || o is UnityEngine.Object u && u == null;
         private static string Text(object o) => o == null ? "" : o.ToString().Trim();
@@ -99,7 +115,10 @@ namespace Debrief
 
         // ---- the match ----
 
-        public static bool MissionRunning => Read(missions, null, "IsRunning") is bool b ? b : Read(missions, null, "CurrentMission") != null;
+        /// <summary>False in the menus, the mission editor and the encyclopedia, which also hold units.</summary>
+        public static bool InMatch { get { string s = Text(Read(game, null, "gameState")); return s == "SinglePlayer" || s == "Multiplayer"; } }
+        public static bool MissionRunning => InMatch && MissionIsRunning;
+        private static bool MissionIsRunning => Read(missions, null, "IsRunning") is bool b ? b : Read(missions, null, "CurrentMission") != null;
         public static object Mission => Read(missions, null, "CurrentMission");
         public static string MissionName { get { var m = Mission; return m == null ? "" : Text(Read(m, "Name") ?? Read(m, "name")); } }
         public static string MapName
@@ -138,6 +157,20 @@ namespace Debrief
         }
 
         public static bool IsDisabled(Component u) => Read(u, "disabled") is bool b && b;
+        /// <summary>Landed and put away, rather than destroyed. The game disables the aircraft in both cases.</summary>
+        public static bool IsReturned(Component u) => Text(Read(u, "unitState")) == "Returned";
+
+        /// <summary>
+        /// Every object that belongs to a unit. Aircraft close to the player are simulated as separate parts that are no longer
+        /// attached to the aircraft's own object, so looking only below that object misses them.
+        /// </summary>
+        public static IEnumerable<GameObject> Pieces(Component u)
+        {
+            yield return u.gameObject;
+            if (Read(u, "partLookup") is IEnumerable parts)
+                foreach (var p in parts) if (p is Component c && c != null && !c.transform.IsChildOf(u.transform)) yield return c.gameObject;
+        }
+
         public static bool GearDown(Component u) => Read(u, "gearDeployed") is bool b && b;
         public static string NameOf(Component u) => Text(Read(u, "unitName"));
         private static uint IdOf(object id) => id == null ? 0 : Read(id, "Id") is uint n ? n : 0;
@@ -202,7 +235,7 @@ namespace Debrief
 
         private static GameObject ModelIn(object def)
         {
-            // "unitPrefab" is our guess at the name; otherwise take any object in the definition that carries a Unit.
+            // Should the name ever change, take any object in the definition that carries a Unit.
             if (Read(def, "unitPrefab") is GameObject g && g != null) return g;
             for (var c = def.GetType(); c != null; c = c.BaseType)
                 foreach (var f in c.GetFields(Any))
@@ -223,6 +256,99 @@ namespace Debrief
             }
         }
         public static Behaviour CockpitCamera { get { var m = CameraManager; return m != null ? Read(m, "cockpitCamRender") as Behaviour : null; } }
+
+        /// <summary>What the game's camera does each frame besides moving: re-centre the world, set the exposure and carry the sun and moon along.</summary>
+        public static void AfterCameraMoved()
+        {
+            var m = CameraManager;
+            if (m == null) return;
+            Read(cameras, m, "CheckOriginShift");
+            Read(exposure, null, "UpdateExposure");
+            var world = Read(level, null, "i");
+            if (IsGone(world)) return;
+            Carry(Read(cameras, m, "sunObject") as Component, Read(world, "sun") as Component, m.transform.position);
+            Carry(Read(cameras, m, "moonObject") as Component, Read(world, "moon") as Component, m.transform.position);
+        }
+        private static void Carry(Component disc, Component light, Vector3 eye) { if (disc != null && light != null) disc.transform.position = eye - light.transform.forward * 40000f; }
+
+        public static object CameraMode { get => Read(cameras, null, "cameraMode"); set { if (value != null) Write(cameras, null, "cameraMode", value); } }
+        public static object OutsideCameraMode { get { var now = CameraMode; try { return now == null ? null : Enum.Parse(now.GetType(), "tv"); } catch (ArgumentException) { return null; } } }
+
+        private static readonly List<object> silenced = new List<object>();
+        /// <summary>Switches the game's own controls, so replay keys and clicks do not also fly the aircraft or fire.</summary>
+        public static void SetGameInput(bool on)
+        {
+            if (on)
+            {
+                foreach (var c in silenced) Write(c.GetType(), c, "enabled", true);
+                silenced.Clear();
+                return;
+            }
+            var all = Read(rewired, null, "controllers");
+            if (all == null) return;
+            var list = new List<object> { Read(all, "Keyboard"), Read(all, "Mouse") };
+            list.AddRange(List(all, "Joysticks"));
+            // Only what was on, so that a controller the player switched off stays off.
+            foreach (var c in list) if (c != null && Read(c, "enabled") is bool b && b) { Write(c.GetType(), c, "enabled", false); silenced.Add(c); }
+        }
+
+        /// <summary>Everything still standing in the scene, wrecks included.</summary>
+        public static IEnumerable<Component> UnitsInScene()
+        {
+            if (unit != null) foreach (var o in UnityEngine.Object.FindObjectsOfType(unit)) if (o is Component c) yield return c;
+        }
+
+        // ---- moving parts and paint, for the look-alikes in Puppets.cs ----
+
+        public static IEnumerable<Component> Gears(GameObject model) => Find(model, landingGear);
+        public static IEnumerable<Component> Rotors(GameObject model) => Find(model, rotorShaft);
+        public static IEnumerable<Component> RotorDiscs(GameObject model) => Find(model, swashRotor);
+        public static IEnumerable<Component> PropFans(GameObject model) => Find(model, propFan);
+        public static IEnumerable<Component> Propellers(GameObject model) => Find(model, propeller);
+        private static IEnumerable<Component> Find(GameObject model, Type t) => t == null ? new Component[0] : model.GetComponentsInChildren(t, true);
+
+        public static IEnumerable<object> List(object from, string name) { if (from != null && Read(from, name) is IEnumerable all) foreach (var o in all) if (!IsGone(o)) yield return o; }
+        public static float Value(object from, string name) => Number(Read(from, name));
+        public static Vector3 Vector(object from, string name) => Read(from, name) is Vector3 v ? v : Vector3.zero;
+        public static Transform Place(object from, string name) { var o = Read(from, name); return o is GameObject g && g != null ? g.transform : o is Component c && c != null ? c.transform : null; }
+
+        public static HashSet<Renderer> RenderersNamed(GameObject model, string list)
+        {
+            var found = new HashSet<Renderer>();
+            var u = unit != null ? model.GetComponent(unit) : null;
+            if (u != null && Member(u.GetType(), list) != null) foreach (var r in List(u, list)) if (r is Renderer x) found.Add(x);
+            return found;
+        }
+
+        /// <summary>The paint a living aircraft of this type and side wears, by the matching renderer on the original model.</summary>
+        public static Dictionary<Renderer, Material> Paint(GameObject model, string key, string side)
+        {
+            var paint = new Dictionary<Renderer, Material>();
+            if (part == null || aircraft == null) return paint;
+            Component wearer = null;
+            foreach (var u in Units())
+                if (aircraft.IsAssignableFrom(u.GetType()) && !IsDisabled(u) && ModelKey(DefinitionOf(u)) == key && (wearer == null || SideOf(u) == side)) wearer = u;
+            if (wearer == null) return paint;
+            var worn = new Dictionary<string, List<Renderer>>();
+            foreach (var p in List(wearer, "partLookup")) if (p is Component c) worn[c.name] = Painted(c);
+            foreach (var p in model.GetComponentsInChildren(part, true))
+            {
+                if (!worn.TryGetValue(p.name, out var theirs)) continue;
+                var ours = Painted(p);
+                for (int i = 0; i < ours.Count && i < theirs.Count; i++) if (ours[i] != null && theirs[i] != null) paint[ours[i]] = theirs[i].sharedMaterial;
+            }
+            return paint;
+        }
+
+        private static List<Renderer> Painted(Component p)
+        {
+            var list = new List<Renderer>();
+            var d = Read(p, "damageMaterial");
+            if (d != null && Read(d, "renderers") is IEnumerable all) foreach (var o in all) list.Add(o as Renderer);
+            if (list.Count == 0) { var own = p.GetComponent<Renderer>(); if (own != null) list.Add(own); }
+            return list;
+        }
+
         public static void RefreshCursor() => Read(cursor, null, "Refresh");
     }
 }

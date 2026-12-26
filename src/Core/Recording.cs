@@ -105,6 +105,26 @@ namespace Debrief.Core
             return p;
         }
 
+        private List<KeyValuePair<float, bool>> gear;
+
+        /// <summary>Whether the landing gear is down, and how long ago that last changed (infinity if it never did).</summary>
+        public bool GearDown(float t, out float since)
+        {
+            if (gear == null)
+            {
+                gear = new List<KeyValuePair<float, bool>>();
+                foreach (var s in Samples)
+                {
+                    bool d = (s.Flags & SampleFlags.GearDown) != 0;
+                    if (gear.Count == 0 || gear[gear.Count - 1].Value != d) gear.Add(new KeyValuePair<float, bool>(s.T, d));
+                }
+            }
+            since = float.PositiveInfinity;
+            bool down = gear.Count > 0 && gear[0].Value;
+            for (int i = 1; i < gear.Count && gear[i].Key <= t; i++) { down = gear[i].Value; since = t - gear[i].Key; }
+            return down;
+        }
+
         /// <summary>Estimated load factor (G) felt along the aircraft's up axis.</summary>
         public float LoadFactor(float t)
         {

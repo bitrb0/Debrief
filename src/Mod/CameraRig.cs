@@ -14,6 +14,7 @@ namespace Debrief
         public Track Subject;
         public Vector3 Position; public Quaternion Rotation = Quaternion.identity; public float Lens = 50f;   // map coordinates
         private float yaw, pitch, zoom = 1f, speed = 150f, freeYaw, freePitch, freeLens = 50f;
+        private Vector3 lastMouse; private bool wasLooking;
 
         public void ResetView() { yaw = pitch = 0; zoom = 1f; }
 
@@ -29,9 +30,9 @@ namespace Debrief
         {
             float wheel = mouseFree ? UnityEngine.Input.mouseScrollDelta.y : 0;
             float dx = 0, dy = 0;
-            if (looking)
-                try { dx = UnityEngine.Input.GetAxisRaw("Mouse X") * 2.5f; dy = UnityEngine.Input.GetAxisRaw("Mouse Y") * 2.5f; }
-                catch (ArgumentException) { }   // the game does not define these axes
+            Vector3 mouse = UnityEngine.Input.mousePosition;
+            if (looking && wasLooking) { dx = (mouse.x - lastMouse.x) * 0.12f; dy = (mouse.y - lastMouse.y) * 0.12f; }
+            wasLooking = looking; lastMouse = mouse;
             if (Kind != CameraKind.Free)
             {
                 yaw += dx; pitch = Mathf.Clamp(pitch - dy, -80f, 80f);

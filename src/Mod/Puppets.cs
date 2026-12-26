@@ -13,6 +13,8 @@ namespace Debrief
         private readonly GameObject root, shelf;
         private readonly Dictionary<string, GameObject> models, templates = new Dictionary<string, GameObject>();
         private readonly Dictionary<Track, GameObject> made = new Dictionary<Track, GameObject>();
+        private readonly Dictionary<string, Rig> rigs = new Dictionary<string, Rig>();
+        private readonly Dictionary<Track, Rig> moving = new Dictionary<Track, Rig>();
         private readonly HashSet<string> missing = new HashSet<string>();
         public int StandIns { get; private set; }
 
@@ -50,19 +52,27 @@ namespace Debrief
                 if (!visible) continue;
                 var p = track.At(t);
                 g.transform.SetPositionAndRotation(U.V(p.Pos) + origin, U.Q(p.Rot));
+                if (moving.TryGetValue(track, out var rig)) rig.Pose(track, t);
             }
         }
 
         private GameObject Make(Track track)
         {
-            if (!templates.TryGetValue(track.ModelKey, out var template))
+            // One template per side, because the sides wear different paint.
+            string key = track.ModelKey + (track.IsFlyer ? "|" + track.Side : "");
+            if (!templates.TryGetValue(key, out var template))
             {
-                template = models.TryGetValue(track.ModelKey, out var model) && model != null ? Copy(model) : null;
-                if (template != null) templates[track.ModelKey] = template;
+                Rig made = null;
+                template = models.TryGetValue(track.ModelKey, out var model) && model != null ? Copy(model, track, out made) : null;
+                if (template != null) { templates[key] = template; if (made != null) rigs[key] = made; }
                 else if (missing.Add(track.ModelKey)) Plugin.Log.LogWarning("No model for '" + track.ModelKey + "' (" + track.TypeLabel + "), using a plain shape.");
             }
             GameObject g;
-            if (template != null) g = Object.Instantiate(template, root.transform);
+            if (template != null)
+            {
+                g = Object.Instantiate(template, root.transform);
+                if (rigs.TryGetValue(key, out var rig)) moving[track] = rig.For(template.transform, g.transform);
+            }
             else { g = StandIn(track); StandIns++; }
             g.name = "Replay " + track.Label;
             return g;
@@ -80,8 +90,9 @@ namespace Debrief
             return g;
         }
 
-        private GameObject Copy(GameObject model)
+        private GameObject Copy(GameObject model, Track track, out Rig rig)
         {
+            rig = null;
             var map = new Dictionary<Transform, Transform>();
             var renderers = new Dictionary<Renderer, Renderer>();
             var top = CopyBranch(model.transform, shelf.transform, map, renderers);
@@ -111,6 +122,16 @@ namespace Debrief
                 var copy = at.gameObject.AddComponent<LODGroup>();
                 copy.SetLODs(lods);
                 copy.size = group.size; copy.localReferencePoint = group.localReferencePoint; copy.fadeMode = group.fadeMode;
+            }
+            if (track.IsFlyer)
+            {
+                // The model holds both an inside and an outside view of the cockpit. The game shows one at a time.
+                foreach (var r in GameBridge.RenderersNamed(model, "cockpitRenderers")) if (renderers.TryGetValue(r, out var c)) c.enabled = false;
+                foreach (var r in GameBridge.RenderersNamed(model, "exteriorRenderers")) if (renderers.TryGetValue(r, out var c)) c.enabled = true;
+                foreach (var kv in GameBridge.Paint(model, track.ModelKey, track.Side)) if (renderers.TryGetValue(kv.Key, out var c)) c.sharedMaterial = kv.Value;
+                // Moving parts are a bonus: a mod aircraft built in an unusual way must still show up.
+                try { rig = Rig.Of(model, map, renderers); }
+                catch (System.Exception e) { Plugin.Log.LogWarning("Gear and propellers of " + track.TypeLabel + " will not move: " + e.Message); }
             }
             top.localPosition = Vector3.zero; top.localRotation = Quaternion.identity;
             top.gameObject.SetActive(true);

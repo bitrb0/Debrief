@@ -76,6 +76,7 @@ static class Tests
         var A = rec.Tracks[0]; var B = rec.Tracks[1]; var truck = rec.Tracks[2]; var M1 = rec.Tracks[3]; var M2 = rec.Tracks[4];
         Near(A.At(12.345f).Pos.X, 200 * 12.345, .2, "interpolated position"); Near(A.At(12.345f).Vel.X, 200, 1, "speed");
         Check(A.At(2).Flags.HasFlag(SampleFlags.GearDown) && !A.At(10).Flags.HasFlag(SampleFlags.GearDown), "gear");
+        Check(A.GearDown(2, out var ago) && float.IsPositiveInfinity(ago), "gear down from the start"); Check(!A.GearDown(8, out ago), "gear up later"); Near(ago, 3, .06, "time since gear moved");
         Near(A.LoadFactor(20), 1, .05, "level flight is 1 G");
         // Random order lookups agree with a plain search (the lookup remembers its last answer).
         bool same = true;

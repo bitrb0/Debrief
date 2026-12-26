@@ -9,16 +9,15 @@ namespace Debrief
     /// <summary>Watches the match and writes down where everything is. It only reads from the game, so it works as host or client.</summary>
     internal sealed class Recorder : MonoBehaviour
     {
-        private sealed class Seen { public Component Unit; public int Track, Tick; public UnitKind Kind; public bool Fast, Down; public uint Id; public string Side, Player; }
+        private sealed class Seen { public Component Unit; public int Track; public UnitKind Kind; public bool Fast, Down, PutAway; public uint Id; public string Side, Player; }
 
         private readonly Dictionary<int, Seen> units = new Dictionary<int, Seen>();
         private readonly Dictionary<uint, int> trackById = new Dictionary<uint, int>();
-        private readonly HashSet<int> ignored = new HashSet<int>();
         private readonly List<int> gone = new List<int>();
         private ReplayWriter writer;
         private object mission;
         private float clock, nextFast, nextSlow, nextIdentity;
-        private int tick, errors, nameTries;
+        private int errors, nameTries;
 
         public bool Paused;
         public bool Recording => writer != null;
@@ -79,7 +78,7 @@ namespace Debrief
             var stream = new FileStream(CurrentFile, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
             writer = new ReplayWriter(stream, map, name, "", Plugin.Version, DateTime.UtcNow);
             mission = now; nameTries = 15; clock = nextFast = nextSlow = nextIdentity = 0;
-            units.Clear(); trackById.Clear(); ignored.Clear();
+            units.Clear(); trackById.Clear();
             Plugin.Log.LogInfo("Recording to " + CurrentFile + " (map " + map + ")");
         }
 
@@ -101,21 +100,21 @@ namespace Debrief
 
         private void Snapshot(bool slow, bool identity)
         {
-            tick++;
             Vector3 origin = GameBridge.Origin;
+            // The game drops a unit from its list the moment it is destroyed, while the wreck is still falling. So its list is
+            // only used to find new units; after that we follow each one ourselves until the game deletes it.
             foreach (var u in GameBridge.Units())
             {
                 int key = u.GetInstanceID();
-                if (!units.TryGetValue(key, out var s))
-                {
-                    if (ignored.Contains(key)) continue;
-                    // Wrecks from before we started would look like fresh kills.
-                    if (GameBridge.IsDisabled(u)) { ignored.Add(key); continue; }
-                    s = Add(u, key);
-                }
-                s.Tick = tick;
+                if (!units.ContainsKey(key) && !GameBridge.IsDisabled(u)) Add(u, key);
+            }
+            gone.Clear();
+            foreach (var kv in units)
+            {
+                var s = kv.Value; var u = s.Unit;
+                if (u == null) { gone.Add(kv.Key); continue; }
                 if (!s.Fast && !slow) continue;
-                if (identity && s.Fast && s.Kind != UnitKind.Missile)
+                if (identity && s.Fast && s.Kind != UnitKind.Missile && !s.Down)
                 {
                     string side = GameBridge.SideOf(u), player = GameBridge.PlayerOf(u);
                     // A pilot who ejects or leaves still flew this aircraft, so names are only ever filled in.
@@ -123,35 +122,36 @@ namespace Debrief
                     if (side == "") side = s.Side;
                     if (side != s.Side || player != s.Player) { s.Side = side; s.Player = player; writer.SetIdentity(s.Track, side, player); }
                 }
-                if (s.Kind == UnitKind.Missile) writer.SetLinks(s.Track, TrackOf(GameBridge.OwnerId(u)), TrackOf(GameBridge.TargetId(u)));
                 bool down = GameBridge.IsDisabled(u);
+                if (down && !s.Down)
+                {
+                    s.Down = true;
+                    if (GameBridge.IsReturned(u)) { s.PutAway = true; writer.MarkRemoved(s.Track); }
+                }
+                if (s.PutAway) continue;
+                if (s.Kind == UnitKind.Missile && !down) writer.SetLinks(s.Track, TrackOf(GameBridge.OwnerId(u)), TrackOf(GameBridge.TargetId(u)));
                 var flags = (down ? SampleFlags.Disabled : 0) | (s.Fast && s.Kind != UnitKind.Missile && GameBridge.GearDown(u) ? SampleFlags.GearDown : 0);
                 Vector3 p = u.transform.position - origin; Quaternion r = u.transform.rotation;
                 writer.AddSample(s.Track, new Vec3(p.x, p.y, p.z), new Quat(r.x, r.y, r.z, r.w), flags);
-                if (down && !s.Down) { s.Down = true; writer.MarkDestroyed(s.Track); }
+                if (down) writer.MarkDestroyed(s.Track);   // only the first call counts
             }
-            gone.Clear();
-            foreach (var kv in units) if (kv.Value.Tick != tick) gone.Add(kv.Key);
             foreach (int k in gone)
             {
-                var s = units[k];
-                writer.MarkRemoved(s.Track);
+                writer.MarkRemoved(units[k].Track);
                 units.Remove(k);
-                if (s.Id != 0 && s.Kind != UnitKind.Missile && trackById.TryGetValue(s.Id, out int t) && t == s.Track) trackById.Remove(s.Id);
             }
         }
 
-        private Seen Add(Component u, int key)
+        private void Add(Component u, int key)
         {
             var def = GameBridge.DefinitionOf(u);
-            var s = new Seen { Unit = u, Kind = GameBridge.KindOf(u), Tick = tick, Id = GameBridge.GameId(u), Side = GameBridge.SideOf(u) };
+            var s = new Seen { Unit = u, Kind = GameBridge.KindOf(u), Id = GameBridge.GameId(u), Side = GameBridge.SideOf(u) };
             s.Fast = s.Kind == UnitKind.Aircraft || s.Kind == UnitKind.Helicopter || s.Kind == UnitKind.Missile;
             s.Player = s.Fast && s.Kind != UnitKind.Missile ? GameBridge.PlayerOf(u) : "";
             s.Track = writer.AddTrack(s.Id, s.Kind, GameBridge.SizeOf(def, u), GameBridge.NameOf(u), GameBridge.TypeName(def), GameBridge.TypeCode(def),
                 GameBridge.ModelKey(def), s.Side, s.Player);
             units[key] = s;
             if (s.Id != 0) trackById[s.Id] = s.Track;
-            return s;
         }
 
         private int TrackOf(uint id) => id != 0 && trackById.TryGetValue(id, out int t) ? t : -1;
