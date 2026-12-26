@@ -10,12 +10,12 @@ namespace Debrief.Core
     //   "DBRF", format version (int32), header block, then any number of data blocks.
     //   Block = compressed length (int32), checksum of the compressed bytes (uint32), compressed bytes.
     // Each block stands alone, so a crash can only lose the last couple of seconds.
-    internal enum Op : byte { Track = 1, Sample = 2, Destroyed = 3, Removed = 4, Links = 5, Clock = 6, End = 7, Identity = 8, LocalPlayer = 9 }
+    internal enum Op : byte { Track = 1, Sample = 2, Destroyed = 3, Removed = 4, Links = 5, Clock = 6, End = 7, Identity = 8, LocalPlayer = 9, Controls = 10, Loadout = 11, Spent = 12, Tracer = 13 }
 
     public static class ReplayFile
     {
         public const string Extension = ".debrief";
-        public const int FormatVersion = 1;
+        public const int FormatVersion = 2;
         internal static readonly byte[] Magic = { (byte)'D', (byte)'B', (byte)'R', (byte)'F' };
         private const int MaxBlock = 64 * 1024 * 1024;
 
@@ -62,7 +62,7 @@ namespace Debrief.Core
             if (magic.Length != 4 || magic[0] != Magic[0] || magic[1] != Magic[1] || magic[2] != Magic[2] || magic[3] != Magic[3])
                 throw new InvalidDataException("This is not a Debrief recording.");
             int version = r.ReadInt32();
-            if (version != FormatVersion) throw new InvalidDataException("This recording was made by a different version of Debrief (format " + version + ").");
+            if (version < 1 || version > FormatVersion) throw new InvalidDataException("This recording was made by a different version of Debrief (format " + version + ").");
             var h = ReadBlock(r);
             if (h == null) throw new InvalidDataException("The start of this recording is damaged.");
             return new Recording
@@ -90,6 +90,7 @@ namespace Debrief.Core
             BinaryReader b;
             while (!rec.Complete && (b = ReadBlock(file)) != null) ReadOps(b, rec);
             foreach (var t in rec.Tracks) if (t.Samples.Count > 0) rec.Duration = Math.Max(rec.Duration, t.LastSample);
+            rec.Tracers.Sort((x, y) => x.Start.CompareTo(y.Start));
             return rec;
         }
 
@@ -119,11 +120,23 @@ namespace Debrief.Core
                     case Op.Destroyed: Get(rec, r.ReadInt32()).DestroyedAt = clock; break;
                     case Op.Removed: Get(rec, r.ReadInt32()).RemovedAt = clock; break;
                     case Op.Sample: ReadSample(r, rec, clock); break;
+                    case Op.Controls:
+                        Get(rec, r.ReadInt32()).Inputs.Add(new Controls { T = clock, Pitch = r.ReadSByte() / 100f, Roll = r.ReadSByte() / 100f, Yaw = r.ReadSByte() / 100f,
+                            Throttle = r.ReadSByte() / 100f, Brake = r.ReadSByte() / 100f, Axis = r.ReadSByte() / 100f });
+                        break;
+                    case Op.Loadout: Get(rec, r.ReadInt32()).Loadout = r.ReadString(); break;
+                    case Op.Spent: { var k = Get(rec, r.ReadInt32()); k.Spent.Add(new KeyValuePair<float, byte[]>(clock, r.ReadBytes(r.ReadByte()))); break; }
+                    case Op.Tracer:
+                        rec.Tracers.Add(new Tracer { Shooter = r.ReadInt32(), Start = r.ReadSingle(), Seconds = r.ReadSingle(), Size = r.ReadSingle(), R = r.ReadSingle(), G = r.ReadSingle(), B = r.ReadSingle(),
+                            From = ReadVec(r), Velocity = ReadVec(r), To = ReadVec(r) });
+                        break;
                     case Op.End: rec.Complete = true; return;
                     default: throw new InvalidDataException("Unknown entry in the recording (" + (byte)op + ").");
                 }
             }
         }
+
+        private static Vec3 ReadVec(BinaryReader r) => new Vec3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
 
         private static void ReadSample(BinaryReader r, Recording rec, float clock)
         {
@@ -172,7 +185,7 @@ namespace Debrief.Core
     /// <summary>Writes a recording as it happens. Not thread safe: call it from one thread.</summary>
     public sealed class ReplayWriter : IDisposable
     {
-        private sealed class State { public Sample Last; public float LastSeen; public bool Any, Destroyed, Removed; public int Owner = -1, Target = -1; }
+        private sealed class State { public Sample Last; public float LastSeen; public bool Any, Destroyed, Removed; public int Owner = -1, Target = -1; public sbyte[] Controls; public string Loadout = ""; public byte[] Spent; }
 
         private readonly Stream file;
         private readonly MemoryStream block = new MemoryStream();
@@ -249,6 +262,36 @@ namespace Debrief.Core
             s.Last = new Sample { T = clock, Pos = pos, Rot = rot, Flags = flags };
             s.LastSeen = clock; s.Any = true;
             return true;
+        }
+
+        public void SetControls(int track, float pitch, float roll, float yaw, float throttle, float brake, float axis)
+        {
+            var now = new[] { Small(pitch), Small(roll), Small(yaw), Small(throttle), Small(brake), Small(axis) };
+            var s = states[track];
+            if (s.Controls != null) { bool same = true; for (int i = 0; i < 6; i++) same &= Math.Abs(s.Controls[i] - now[i]) < 2; if (same) return; }
+            s.Controls = now;
+            w.Write((byte)Op.Controls); w.Write(track); foreach (var v in now) w.Write(v);
+        }
+        private static sbyte Small(float v) => float.IsNaN(v) ? (sbyte)0 : (sbyte)Math.Round(Math.Max(-1f, Math.Min(1f, v)) * 100);
+
+        /// <summary>The first loadout counts; an aircraft that takes on different weapons later keeps showing the first.</summary>
+        public void SetLoadout(int track, string mounts)
+        { var s = states[track]; if (s.Loadout != "" || string.IsNullOrEmpty(mounts)) return; s.Loadout = mounts; w.Write((byte)Op.Loadout); w.Write(track); w.Write(mounts); }
+
+        public void SetSpent(int track, byte[] bits)
+        {
+            var s = states[track];
+            if (bits.Length > 255) return;
+            if (s.Spent != null && s.Spent.Length == bits.Length) { bool same = true; for (int i = 0; i < bits.Length; i++) same &= bits[i] == s.Spent[i]; if (same) return; }
+            s.Spent = bits;
+            w.Write((byte)Op.Spent); w.Write(track); w.Write((byte)bits.Length); w.Write(bits);
+        }
+
+        public void AddTracer(Tracer t)
+        {
+            if (!t.From.IsFinite || !t.Velocity.IsFinite || !t.To.IsFinite) return;
+            w.Write((byte)Op.Tracer); w.Write(t.Shooter); w.Write(t.Start); w.Write(t.Seconds); w.Write(t.Size); w.Write(t.R); w.Write(t.G); w.Write(t.B);
+            foreach (var v in new[] { t.From, t.Velocity, t.To }) { w.Write(v.X); w.Write(v.Y); w.Write(v.Z); }
         }
 
         public void MarkDestroyed(int track)

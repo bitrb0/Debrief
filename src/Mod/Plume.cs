@@ -1,0 +1,106 @@
+using System;
+using Debrief.Core;
+using UnityEngine;
+
+namespace Debrief
+{
+    /// <summary>
+    /// One of the game's own particle effects (smoke, vapor, flame, heat shimmer), drawn for an exact moment. Each puff is worked
+    /// out from when it left the aircraft, so the same moment always looks the same, also in slow motion and backwards.
+    /// </summary>
+    internal sealed class Plume
+    {
+        /// <summary>One puff as it leaves: how solid it is, and its size, speed and lifetime (NaN means what the game's effect says).</summary>
+        internal struct Puff { public float Alpha, Size, Speed, Life; public static Puff Of(float alpha) => new Puff { Alpha = alpha, Size = float.NaN, Speed = float.NaN, Life = float.NaN }; }
+        private struct Left { public int Number; public Vector3 Pos, Out, Vel; public Puff Puff; }
+
+        private readonly ParticleSystem system;
+        private readonly Track track;
+        private readonly Func<float, float, Puff> emit;   // time, chance 0..1
+        private readonly Vector3 offset, direction;
+        private readonly bool attached, carried;
+        private readonly float rate, longest;
+        private readonly Left[] puffs;
+        private readonly ParticleSystem.Particle[] shown;
+        private readonly ParticleSystem.MinMaxCurve life, size, speed, turn;
+        private readonly ParticleSystem.MinMaxGradient color;
+        private bool visible = true;
+
+        /// <param name="source">The effect on the look-alike. It is moved out of it, so that smoke outlives the aircraft.</param>
+        /// <param name="attached">True for flames that stay with the aircraft, false for smoke that stays behind in the air.</param>
+        /// <param name="carried">Smoke that leaves with the speed of the missile and is then slowed by the air.</param>
+        public Plume(ParticleSystem source, Transform nozzle, Transform body, Transform air, Track track, float rate, bool attached, bool carried, Func<float, float, Puff> emit)
+        {
+            this.track = track; this.emit = emit; this.attached = attached; this.carried = carried;
+            offset = body.InverseTransformPoint(nozzle.position); direction = body.InverseTransformDirection(source.transform.forward);
+            source.transform.SetParent(air, true);
+            system = source;
+            var main = system.main;
+            life = main.startLifetime; size = main.startSize; speed = main.startSpeed; turn = main.startRotation; color = main.startColor;
+            longest = Mathf.Clamp(Mathf.Max(life.Evaluate(0, 0), life.Evaluate(0, 1)), 0.05f, 40f);
+            this.rate = Mathf.Clamp(rate, 0.5f, Mathf.Min(200f, 1500f / longest));
+            puffs = new Left[Mathf.CeilToInt(this.rate * longest) + 2];
+            for (int i = 0; i < puffs.Length; i++) puffs[i].Number = int.MinValue;
+            shown = new ParticleSystem.Particle[puffs.Length];
+            main.simulationSpace = ParticleSystemSimulationSpace.World; main.maxParticles = puffs.Length; main.playOnAwake = false;
+            var emission = system.emission; emission.enabled = false;
+            var collision = system.collision; collision.enabled = false;
+            system.GetComponent<ParticleSystemRenderer>().enabled = true;
+            system.gameObject.SetActive(true);
+            system.Play(false); system.Pause(false);
+        }
+
+        public void Hide()
+        {
+            if (!visible) return;
+            visible = false; system.gameObject.SetActive(false);
+        }
+
+        public void Show(float t, Vector3 origin)
+        {
+            float end = Mathf.Min(track.LastSample, track.End);
+            if (t < track.Start || t > end + longest) { Hide(); return; }
+            if (!visible) { visible = true; system.gameObject.SetActive(true); }
+            int newest = Mathf.FloorToInt(t * rate), oldest = Mathf.Max(0, Mathf.FloorToInt((t - longest) * rate) + 1), n = 0;
+            Core.Pose now = attached ? track.At(t) : default;
+            for (int k = oldest; k <= newest && n < shown.Length; k++)
+            {
+                float left = k / rate, age = t - left;
+                if (left < track.Start || left > end) continue;
+                uint seed = (uint)k * 2654435761u + (uint)track.Index * 40503u; seed ^= seed >> 15; seed *= 2246822519u; seed ^= seed >> 13;
+                float chance = (seed & 0xFFFF) / 65535f, chance2 = (seed >> 16) / 65535f;
+                ref var puff = ref puffs[k % puffs.Length];
+                if (puff.Number != k)
+                {
+                    puff.Number = k; puff.Puff = emit(left, chance);
+                    if (puff.Puff.Alpha > 0.004f && !attached)
+                    {
+                        var p = track.At(left); var rot = U.Q(p.Rot);
+                        puff.Pos = U.V(p.Pos) + rot * offset; puff.Out = rot * direction; puff.Vel = U.V(p.Vel);
+                    }
+                }
+                if (puff.Puff.Alpha <= 0.004f) continue;
+                float lives = float.IsNaN(puff.Puff.Life) ? life.Evaluate(0, chance) : puff.Puff.Life;
+                if (age >= lives) continue;
+                float fast = float.IsNaN(puff.Puff.Speed) ? speed.Evaluate(0, chance2) : puff.Puff.Speed;
+                Vector3 pos, vel;
+                if (attached) { var rot = U.Q(now.Rot); vel = rot * direction * fast; pos = U.V(now.Pos) + rot * offset + vel * age; }
+                else if (carried)
+                {
+                    // Smoke leaves in all directions and the air stops it within a fraction of a second.
+                    var spread = new Vector3((seed >> 3 & 255) / 127.5f - 1f, (seed >> 11 & 255) / 127.5f - 1f, (seed >> 19 & 255) / 127.5f - 1f) * fast;
+                    const float stop = 0.15f; vel = spread; pos = puff.Pos + (puff.Vel + spread) * (stop * (1f - Mathf.Exp(-age / stop)));
+                }
+                else { vel = puff.Out * fast; pos = puff.Pos + vel * age; }
+                Color c = color.Evaluate(0, chance2); c.a *= Mathf.Clamp01(puff.Puff.Alpha);
+                shown[n++] = new ParticleSystem.Particle
+                {
+                    position = pos + origin, velocity = vel, startLifetime = lives, remainingLifetime = lives - age, startColor = c, randomSeed = seed | 1u,
+                    startSize = float.IsNaN(puff.Puff.Size) ? size.Evaluate(0, chance) : puff.Puff.Size, rotation = turn.Evaluate(0, chance2) * Mathf.Rad2Deg
+                };
+            }
+            system.SetParticles(shown, n);
+            system.Simulate(0f, false, false, false);   // makes Unity work out where the new particles are, without moving them
+        }
+    }
+}

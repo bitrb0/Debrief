@@ -39,6 +39,10 @@ static class Tests
             if (i == 600) w.MarkDestroyed(b);
             if (i == 641) w.MarkRemoved(b);
             if (i == 40) w.SetLocalPlayer("Pilot");
+            w.SetControls(a, 0, 0, 0, i < 200 ? 0.5f : 1f, 0, 0);
+            if (i == 10) { w.SetLoadout(a, "0\t0\taam\n"); w.SetSpent(a, new byte[] { 0, 0 }); }
+            if (i == 200) w.SetSpent(a, new byte[] { 0, 2 });
+            if (i == 220) w.AddTracer(new Tracer { Shooter = a, Start = 10.5f, Seconds = 2, Size = 1, R = 3, From = new Vec3(0, 100, 0), Velocity = new Vec3(1000, 0, 0), To = new Vec3(1800, 80, 0) });
             w.AddSample(truck, i < 1000 ? new Vec3(1, 10, 1) : new Vec3(1 + (t - 50) * 10, 10, 1), Quat.Identity, 0);
             if (i == 200) { m1 = w.AddTrack(20, UnitKind.Missile, 3, "", "AAM", "AAM", "aam", "Boscali", ""); w.SetLinks(m1, a, b); }
             if (i >= 200 && i < 600) { float u = (t - 10) / 20; var from = new Vec3(2000, 2995, 0); var to = new Vec3(8000 + 150 * 30, 3000, 505); w.AddSample(m1, from + (to - from) * u, Euler(0, 90, 0), 0); }
@@ -104,6 +108,12 @@ static class Tests
         Check(an.Events.Count(e => e.Kind == EventKind.Kill) == 1 && an.Events.Single(e => e.Kind == EventKind.Kill).Other == A, "one kill, credited to A");
 
         // Automatic director: covers the whole replay, no overlaps, subjects exist.
+        Check(A.ControlsAt(5, out var c5) && Math.Abs(c5.Throttle - .5f) < .011, "throttle held"); Check(A.ControlsAt(20, out var c20) && Math.Abs(c20.Throttle - 1f) < .011, "throttle later"); Check(!M1.ControlsAt(12, out _), "missiles have no stick");
+        Check(A.Loadout == "0\t0\taam\n" && !A.IsSpent(9, 9) && A.IsSpent(9, 11) && !A.IsSpent(8, 11), "weapons and when they left");
+        Check(rec.Tracers.Count == 1, "gun round kept"); Near(rec.Tracers[0].At(10.5f).X, 0, .01, "round starts at the muzzle"); Near(rec.Tracers[0].At(12.5f).Y, 80, .01, "round ends where it hit"); Near(rec.Tracers[0].At(10.51f).X, 10, .1, "round leaves at muzzle speed");
+        var only = new DirectorOptions { Missiles = false, ShotLength = 5 }; only.Angles.Clear(); only.Angles.Add(CameraKind.Front);
+        var few = Director.Plan(rec, an, only); Check(few.Count > 3 && few.All(c => c.Camera == CameraKind.Front && c.Subject != M1), "director keeps to the chosen angles"); Near(few.Last().End, rec.Duration, .02, "and still fills the film");
+        only.Flying = false; only.Launches = only.Kills = false; Check(Director.Plan(rec, an, only).Count == 0, "director with everything off");
         var cuts = Director.Plan(rec, an);
         Near(cuts[0].Start, 0, .01, "director starts at 0"); Near(cuts.Last().End, rec.Duration, .02, "director reaches the end");
         for (int i = 1; i < cuts.Count; i++) Check(Math.Abs(cuts[i].Start - cuts[i - 1].End) < .01, "no gap at cut " + i);

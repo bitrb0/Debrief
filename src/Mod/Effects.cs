@@ -10,7 +10,7 @@ namespace Debrief
     /// </summary>
     internal sealed class Effects
     {
-        private sealed class Blast { public float T, Size; public Vector3 At; public GameObject Fire, Smoke; public Material FireLook, SmokeLook; public Light Light; }
+        private sealed class Blast { public float T, Size; public Vector3 At; public GameObject Fire, Smoke; public Material FireLook, SmokeLook; public Light Light; public string ModelKey; public Explosion Real; public bool Tried; }
 
         private const int Points = 48;
         private readonly GameObject root = new GameObject("Debrief effects");
@@ -21,9 +21,14 @@ namespace Debrief
         private readonly Texture2D glow;
         private readonly Mesh quad;
         public bool Trails = true;
+        private readonly Gunfire guns;
+        private readonly Transform world = new GameObject("Debrief explosions").transform;
+        private readonly Puppets puppets;
+        private Vector3 lastEye; private float lastTime = -1;
 
-        public Effects(Recording rec)
+        public Effects(Recording rec, Puppets puppets)
         {
+            this.puppets = puppets;
             lineLook = new Material(U.FlatShader);
             glow = new Texture2D(64, 64, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
             for (int y = 0; y < 64; y++)
@@ -40,24 +45,31 @@ namespace Debrief
                 colors = new[] { Color.white, Color.white, Color.white, Color.white }, triangles = new[] { 0, 2, 1, 2, 3, 1 }
             };
             quad.RecalculateBounds();
+            guns = new Gunfire(rec, quad, glow);
             foreach (var k in rec.Tracks)
             {
                 if (k.Samples.Count == 0) continue;
                 float t = k.DestroyedAt;
                 if (k.Kind == UnitKind.Missile) { if (float.IsNaN(t)) t = k.RemovedAt; }
                 if (float.IsNaN(t)) continue;
-                blasts.Add(new Blast { T = t, At = U.V(k.At(Mathf.Min(t, k.LastSample)).Pos), Size = k.Kind == UnitKind.Missile ? 9f : Mathf.Clamp(k.Size * 1.3f, 8f, 90f) });
+                blasts.Add(new Blast { T = t, At = U.V(k.At(Mathf.Min(t, k.LastSample)).Pos), Size = k.Kind == UnitKind.Missile ? 9f : Mathf.Clamp(k.Size * 1.3f, 8f, 90f), ModelKey = k.Kind == UnitKind.Missile ? k.ModelKey : "" });
             }
         }
 
         public void Destroy()
         {
+            guns.Destroy(); Object.Destroy(world.gameObject);
             Object.Destroy(root); Object.Destroy(glow); Object.Destroy(quad); Object.Destroy(lineLook);
             foreach (var b in blasts) { if (b.FireLook != null) Object.Destroy(b.FireLook); if (b.SmokeLook != null) Object.Destroy(b.SmokeLook); }
         }
 
-        public void Show(Recording rec, float t, Vector3 origin, Camera cam)
+        public void Show(Recording rec, float t, Vector3 origin, Camera cam, bool film)
         {
+            world.position = origin;
+            Vector3 eye = cam.transform.position - origin; float gone = Mathf.Abs(t - lastTime);
+            Vector3 pace = gone > 0.001f && gone < 0.2f ? (eye - lastEye) / (t - lastTime) : Vector3.zero;
+            lastEye = eye; lastTime = t;
+            guns.Show(rec, t, origin, cam, pace.sqrMagnitude < 4e6f ? pace : Vector3.zero);
             foreach (var k in rec.Tracks)
             {
                 bool missile = k.Kind == UnitKind.Missile;
@@ -66,7 +78,7 @@ namespace Debrief
                 // Missile smoke hangs in the air for a while after the missile is gone.
                 float linger = missile ? 7f : 0f, length = missile ? 7f : wreck ? 10f : 25f;
                 float end = Mathf.Min(k.End, k.LastSample);
-                bool on = t > k.Start && t < end + linger + 0.1f && (missile || wreck || Trails);
+                bool on = t > k.Start && t < end + linger + 0.1f && (wreck || (missile ? !film || !puppets.Smokes(k) : Trails && !film));
                 if (!lines.TryGetValue(k, out var line))
                 {
                     if (!on) continue;
@@ -86,7 +98,50 @@ namespace Debrief
                 float far = cam != null ? Vector3.Distance(cam.transform.position, buffer[0]) * 0.0012f : 0f;
                 line.startWidth = Mathf.Max(missile ? 0.8f : wreck ? 3f : 0.25f, Mathf.Min(far, 12f)); line.endWidth = missile ? line.startWidth * 4f : line.startWidth;
             }
-            foreach (var b in blasts) Draw(b, t, origin, cam);
+            foreach (var b in blasts)
+            {
+                bool real = film && Real(b, t, eye);
+                if (!real) b.Real?.Show(-1f);
+                Draw(b, real ? -1f : t, origin, cam);
+            }
+        }
+
+        /// <summary>Shows the game's own explosion. False when there is none for this one, or it is over.</summary>
+        private bool Real(Blast b, float t, Vector3 eye)
+        {
+            float age = t - b.T;
+            if (age < 0 || age > 25f) { b.Real?.Show(-1f); return b.Real != null; }
+            if (!b.Tried)
+            {
+                if ((b.At - eye).sqrMagnitude > 2.25e8f) return false;
+                b.Tried = true;
+                var from = b.ModelKey != "" && puppets.Models.TryGetValue(b.ModelKey, out var own) ? own : null;
+                // Vehicles and aircraft have no single explosion of their own, so they borrow one from a missile of a fitting size.
+                if (b.ModelKey == "") from = Borrowed(b.Size);
+                Vector3 at = b.At + world.position; Vector3 up = Vector3.up;
+                bool ground = Physics.Raycast(at + Vector3.up * 25f, Vector3.down, out var hit, 40f, ~0, QueryTriggerInteraction.Ignore) && hit.rigidbody == null && hit.point.y > world.position.y + 0.5f;
+                bool low = ground && at.y - hit.point.y < 8f, sea = !ground && b.At.y < 6f;
+                if (low) up = hit.normal;
+                var effect = (sea ? GameBridge.Blast(from, b.At.y < 0.5f ? "underwaterEffect" : "waterSurfaceEffect") : low ? GameBridge.Blast(from, "terrainEffect") : null) ?? GameBridge.Blast(from, "airEffect") ?? GameBridge.Blast(from, "armorEffect");
+                if (effect != null)
+                    try { b.Real = new Explosion(effect, puppets.Shelf, world, low ? hit.point - world.position : b.At, sea ? Quaternion.identity : Quaternion.LookRotation(up), (uint)(b.T * 1000f)); }
+                    catch (System.Exception e) { Plugin.Log.LogWarning("Using a simple explosion: " + e.Message); }
+            }
+            b.Real?.Show(age);
+            return b.Real != null;
+        }
+
+        private GameObject Borrowed(float size)
+        {
+            float want = Mathf.Pow(size / 4f, 3f), best = float.MaxValue; GameObject found = null;
+            foreach (var m in puppets.Models.Values)
+            {
+                float y = GameBridge.Yield(m);
+                if (y <= 0 || y > 2000f || GameBridge.Blast(m, "airEffect") == null) continue;
+                float off = Mathf.Abs(Mathf.Log(y / Mathf.Max(want, 1f)));
+                if (off < best) { best = off; found = m; }
+            }
+            return found;
         }
 
         private LineRenderer NewLine(Track k)

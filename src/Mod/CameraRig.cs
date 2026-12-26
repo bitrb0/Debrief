@@ -50,10 +50,22 @@ namespace Debrief
 
         private static float Axis(KeyCode plus, KeyCode minus) => (UnityEngine.Input.GetKey(plus) ? 1f : 0f) - (UnityEngine.Input.GetKey(minus) ? 1f : 0f);
 
-        public void Place(float t, Vector3 origin)
+        /// <summary>Distance to what the camera is following, for the background blur.</summary>
+        public float Reach { get; private set; } = 100f;
+
+        public void Place(float t, Vector3 origin, bool film)
         {
             if (Kind != CameraKind.Free && Subject != null && Subject.Samples.Count > 0) Follow(Mathf.Clamp(t, Subject.Start, Mathf.Min(Subject.End, Mathf.Max(Subject.LastSample, Subject.Start))));
+            if (Subject != null && Subject.Samples.Count > 0) Reach = Vector3.Distance(Position, U.V(Subject.At(t).Pos));
             Position.y = Mathf.Max(Position.y, Ground(Position, origin) + 1.5f);
+            if (film && Kind != CameraKind.Free && Settings.Shake.Value > 0.01f && Subject != null) Rotation *= Tremble(t);
+        }
+
+        private Quaternion Tremble(float t)
+        {
+            float amount = Settings.Shake.Value * (0.12f + Mathf.Clamp01(Subject.At(t).Vel.Length / 400f) * 0.5f + Mathf.Clamp01((Mathf.Abs(Subject.LoadFactor(t)) - 2f) / 7f)) * Lens / 50f;
+            float Wave(float row) => (Mathf.PerlinNoise(t * 9f, row) + 0.5f * Mathf.PerlinNoise(t * 23f, row + 5f) - 0.75f) * amount;
+            return Quaternion.Euler(Wave(1.3f), Wave(11.7f), Wave(23.1f) * 1.5f);
         }
 
         private void Follow(float t)
@@ -61,7 +73,8 @@ namespace Debrief
             var now = Subject.At(t);
             Vector3 at = U.V(now.Pos), vel = U.V(now.Vel); Quaternion rot = U.Q(now.Rot);
             float size = Mathf.Clamp(Subject.Size, 3f, 300f);
-            Lens = 50f;
+            Lens = Settings.Lens.Value;
+            float zoom = this.zoom * Settings.Distance.Value, high = Settings.Height.Value, side = Settings.Side.Value;
             var kind = Kind;
             if (kind == CameraKind.Flyby && vel.magnitude < 15f) kind = CameraKind.Orbit;   // nothing to fly by
             switch (kind)
@@ -69,18 +82,18 @@ namespace Debrief
                 case CameraKind.Chase:
                 {
                     // Swing behind slightly late, like a camera on a long arm.
-                    Quaternion late = U.Q(Subject.At(Mathf.Max(Subject.Start, t - 0.3f)).Rot);
+                    Quaternion late = U.Q(Subject.At(Mathf.Max(Subject.Start, t - Settings.Delay.Value)).Rot);
                     Vector3 up = Vector3.Slerp(Vector3.up, late * Vector3.up, 0.45f);
-                    Quaternion arm = Quaternion.LookRotation(late * Vector3.forward, up) * Quaternion.Euler(pitch, yaw, 0);
+                    Quaternion arm = Quaternion.LookRotation(late * Vector3.forward, up) * Quaternion.Euler(pitch, yaw + side, 0);
                     float d = (size * 1.5f + 5f) * zoom;
-                    Position = at + arm * new Vector3(0, 0.24f * d, -d);
+                    Position = at + arm * new Vector3(0, (0.24f + high * 0.5f) * d, -d);
                     Rotation = Quaternion.LookRotation(at + arm * new Vector3(0, 0.06f * d, size * 0.8f) - Position, up);
                     break;
                 }
                 case CameraKind.Nose:
                     Position = at + rot * new Vector3(0, size * 0.06f, size * 0.55f);
                     Rotation = rot * Quaternion.Euler(pitch, yaw, 0);
-                    Lens = Mathf.Clamp(65f * zoom, 10f, 95f);
+                    Lens = Mathf.Clamp(Settings.Lens.Value * 1.3f * this.zoom, 10f, 95f);
                     break;
                 case CameraKind.Flyby:
                 {
@@ -90,18 +103,34 @@ namespace Debrief
                     float pass = Mathf.Min(Subject.Start + (n + 0.55f) * window, Subject.LastSample);
                     var p = Subject.At(pass);
                     Vector3 along = U.V(p.Vel); along = along.sqrMagnitude > 1 ? along.normalized : Vector3.forward;
-                    Vector3 side = Vector3.Cross(Vector3.up, along); side = side.sqrMagnitude > 0.01f ? side.normalized : Vector3.right;
-                    float off = size * 1.6f + 10f;
-                    Position = U.V(p.Pos) + side * (n % 2 == 0 ? off : -off) + Vector3.up * (n % 3 == 0 ? -0.35f : 0.3f) * off;
+                    Vector3 right = Vector3.Cross(Vector3.up, along); right = right.sqrMagnitude > 0.01f ? right.normalized : Vector3.right;
+                    float off = (size * 1.6f + 10f) * Settings.Distance.Value;
+                    Position = U.V(p.Pos) + right * (n % 2 == 0 ? off : -off) + Vector3.up * ((n % 3 == 0 ? -0.35f : 0.3f) + high) * off;
                     Rotation = Quaternion.LookRotation(at - Position + Vector3.up * 0.01f);
                     float dist = Vector3.Distance(at, Position);
-                    Lens = Mathf.Clamp(2f * Mathf.Atan(size * 2.2f / Mathf.Max(dist, 1f)) * Mathf.Rad2Deg * zoom, 4f, 70f);
+                    Lens = Mathf.Clamp(2f * Mathf.Atan(size * 2.2f / Mathf.Max(dist, 1f)) * Mathf.Rad2Deg * this.zoom * Settings.Lens.Value / 45f, 4f, 90f);
+                    break;
+                }
+                case CameraKind.Wing:
+                    // Bolted to the wing tip, looking along the body.
+                    Position = at + rot * new Vector3(size * 0.62f * zoom, size * (0.16f + high * 0.4f), -size * 0.55f * zoom);
+                    Rotation = Quaternion.LookRotation(at + rot * new Vector3(0, size * 0.02f, size * 0.35f) - Position, rot * Vector3.up) * Quaternion.Euler(pitch, yaw, 0);
+                    break;
+                case CameraKind.Front:
+                {
+                    // Flying ahead of the aircraft and looking back at it.
+                    Quaternion late = U.Q(Subject.At(Mathf.Max(Subject.Start, t - Settings.Delay.Value * 0.5f)).Rot);
+                    Vector3 up = Vector3.Slerp(Vector3.up, late * Vector3.up, 0.6f);
+                    Quaternion arm = Quaternion.LookRotation(late * Vector3.forward, up) * Quaternion.Euler(pitch, yaw, 0);
+                    float d = (size * 1.4f + 4f) * zoom;
+                    Position = at + arm * new Vector3(0.45f * d, (0.12f + high * 0.5f) * d, d);
+                    Rotation = Quaternion.LookRotation(at - Position, up);
                     break;
                 }
                 default:
                 {
                     float d = (size * 1.8f + 8f) * zoom;
-                    var arm = Quaternion.Euler(Mathf.Clamp(14f + pitch, -85f, 85f), yaw + 40f + t * 6f, 0);
+                    var arm = Quaternion.Euler(Mathf.Clamp(14f + high * 40f + pitch, -85f, 85f), yaw + side + 40f + t * 6f, 0);
                     Position = at - arm * Vector3.forward * d;
                     Rotation = arm;
                     break;

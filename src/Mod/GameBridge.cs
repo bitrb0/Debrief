@@ -21,7 +21,7 @@ namespace Debrief
         private static readonly Dictionary<string, Type> types = new Dictionary<string, Type>();
         private static readonly Dictionary<(Type, string), MemberInfo> members = new Dictionary<(Type, string), MemberInfo>();
         private static readonly List<string> report = new List<string>();
-        private static Type unit, registry, aircraft, missile, ship, vehicle, building, rotor, definition, cameras, missions, game, datum, cursor, exposure, level, part, landingGear, rotorShaft, swashRotor, propFan, propeller, rewired;
+        private static Type unit, registry, aircraft, missile, ship, vehicle, building, rotor, definition, cameras, missions, game, datum, cursor, exposure, level, part, rewired, hardpoint, weapon, mount, encyclopedia, assets, bullets, probes;
 
         /// <summary>True when there is enough of the game to record with.</summary>
         public static bool CanRecord { get; private set; }
@@ -46,9 +46,19 @@ namespace Debrief
             part = Need("UnitPart", "damageMaterial"); if (unit != null) foreach (var n in new[] { "partLookup", "unitState" }) Note("Unit." + n, Member(unit, n) != null);
             if (aircraft != null) foreach (var n in new[] { "cockpitRenderers", "exteriorRenderers" }) Note("Aircraft." + n, Member(aircraft, n) != null);
             if (definition != null) Note("UnitDefinition.unitPrefab", Member(definition, "unitPrefab") != null);
-            landingGear = Need("LandingGear", "gearHinge", "hingeFoldMotion", "hingeBaseAngles", "foldDegrees", "foldSpeed", "strutRotationTransform", "strutRotation", "unsprung", "gearDoors", "movingParts");
-            rotorShaft = rotor; if (rotor != null) foreach (var n in new[] { "hubRotator", "rotorHinges" }) Note("RotorShaft." + n, Member(rotor, n) != null);
-            swashRotor = Need("SwashRotor", "segments"); propFan = Need("PropFan", "props"); propeller = Need("ConstantSpeedProp", "hubVisible", "propDisc", "propDiscMeshes", "blades");
+            if (aircraft != null) foreach (var n in new[] { "GetInputs", "weaponManager" }) Note("Aircraft." + n, Member(aircraft, n) != null);
+            Need("LandingGear", "gearHinge", "hingeFoldMotion", "hingeBaseAngles", "foldDegrees", "foldSpeed", "strutRotationTransform", "strutRotation", "unsprung", "gearDoors", "movingParts");
+            if (rotor != null) foreach (var n in new[] { "hubRotator", "rotorHinges" }) Note("RotorShaft." + n, Member(rotor, n) != null);
+            Need("SwashRotor", "segments"); Need("PropFan", "props"); Need("ConstantSpeedProp", "hubVisible", "propDisc", "propDiscMeshes", "blades");
+            Need("ControlSurface", "visibleMesh", "pitchRange", "rollRange", "yawRange", "servoSpeed", "flap", "splitUpper", "splitLower", "maxSplit", "yawSplitFactor");
+            Need("JetNozzle", "afterburners", "heatHaze"); Need("TurbineEngine", "heatHazeParticles"); Need("VaporEffect", "emitters");
+            Need("TrailEmitter", "trailSystem", "emitTransform", "emitDelay", "emitLifetime", "segmentLength", "opacity", "opacityVariation", "scaleVariation");
+            Need("VaporEmitter", "particles", "alphaThresholdVelocity", "localSpace", "transonic", "contrail", "emitFrequency", "emitTransforms");
+            if (missile != null) foreach (var n in new[] { "motors", "foldingFins", "warhead" }) Note("Missile." + n, Member(missile, n) != null);
+            Need("ControlInputs", "pitch", "roll", "yaw", "throttle", "brake", "customAxis1");
+            Need("WeaponManager", "hardpointSets"); Need("HardpointSet", "hardpoints"); hardpoint = Need("Hardpoint", "mount", "spawnedPrefab", "transform"); Note("Hardpoint.ShowPylon", MethodOf("Hardpoint", "ShowPylon") != null); weapon = Need("Weapon");
+            mount = Need("WeaponMount", "jsonKey", "prefab", "Cargo"); encyclopedia = Need("Encyclopedia", "WeaponLookup"); assets = Need("GameAssets", "i", "tracer");
+            bullets = Need("BulletSim", "bullets", "owner"); Note("BulletSim.AddBullet", MethodOf("BulletSim", "AddBullet") != null); probes = Need("ReflectionProbeManager", "i", "UpdateReflectionProbe");
             rewired = Type.GetType("Rewired.ReInput, Rewired_Core"); Note("Rewired.ReInput.controllers", rewired != null && Member(rewired, "controllers") != null);
             if (unit != null) foreach (var n in new[] { "disabled", "unitName", "definition", "persistentID", "NetworkHQ" }) Note("Unit." + n, Member(unit, n) != null);
             CanRecord = unit != null && registry != null && Member(registry, "allUnits") != null;
@@ -300,12 +310,7 @@ namespace Debrief
 
         // ---- moving parts and paint, for the look-alikes in Puppets.cs ----
 
-        public static IEnumerable<Component> Gears(GameObject model) => Find(model, landingGear);
-        public static IEnumerable<Component> Rotors(GameObject model) => Find(model, rotorShaft);
-        public static IEnumerable<Component> RotorDiscs(GameObject model) => Find(model, swashRotor);
-        public static IEnumerable<Component> PropFans(GameObject model) => Find(model, propFan);
-        public static IEnumerable<Component> Propellers(GameObject model) => Find(model, propeller);
-        private static IEnumerable<Component> Find(GameObject model, Type t) => t == null ? new Component[0] : model.GetComponentsInChildren(t, true);
+        public static IEnumerable<Component> Find(GameObject model, string script) => types.TryGetValue(script, out var t) && typeof(Component).IsAssignableFrom(t) ? model.GetComponentsInChildren(t, true) : new Component[0];
 
         public static IEnumerable<object> List(object from, string name) { if (from != null && Read(from, name) is IEnumerable all) foreach (var o in all) if (!IsGone(o)) yield return o; }
         public static float Value(object from, string name) => Number(Read(from, name));
@@ -348,6 +353,101 @@ namespace Debrief
             if (list.Count == 0) { var own = p.GetComponent<Renderer>(); if (own != null) list.Add(own); }
             return list;
         }
+
+        // ---- controls, weapons and gun rounds ----
+
+        public static MethodInfo MethodOf(string type, string method, string nested = null)
+        {
+            if (!types.TryGetValue(type, out var t)) return null;
+            if (nested != null) t = t.GetNestedType(nested, Any);
+            return t?.GetMethod(method, Any);
+        }
+
+        public static object InputsOf(Component u) => Read(u, "GetInputs");
+
+        // Set number, hardpoint number, hardpoint.
+        private static IEnumerable<(int, int, object)> Hardpoints(Component u)
+        {
+            var manager = Read(u, "weaponManager");
+            if (IsGone(manager)) yield break;
+            int i = 0;
+            foreach (var set in List(manager, "hardpointSets"))
+            {
+                int k = 0;
+                foreach (var h in List(set, "hardpoints")) yield return (i, k++, h);
+                i++;
+            }
+        }
+
+        /// <summary>What hangs under an aircraft, and the weapons themselves in a fixed order.</summary>
+        public static string LoadoutOf(Component u, List<GameObject> weapons)
+        {
+            var text = new System.Text.StringBuilder();
+            weapons.Clear();
+            foreach (var (set, spot, h) in Hardpoints(u))
+            {
+                if (!(Read(h, "spawnedPrefab") is GameObject hanging) || hanging == null) continue;
+                var kind = Read(Read(h, "mount"), "WeaponMount");
+                string key = IsGone(kind) ? "" : Text(Read(kind, "jsonKey"));
+                if (key == "") continue;
+                text.Append(set).Append('\t').Append(spot).Append('\t').Append(key).Append('\n');
+                foreach (var w in WeaponsIn(hanging)) weapons.Add(w);
+            }
+            return text.ToString();
+        }
+
+        private static IEnumerable<GameObject> WeaponsIn(GameObject hanging)
+        { if (weapon != null) foreach (var w in hanging.GetComponentsInChildren(weapon, true)) yield return w.gameObject; }
+
+        /// <summary>Hangs recorded weapons under a copy of an aircraft. Returns them in the same order as LoadoutOf.</summary>
+        public static List<GameObject> Arm(GameObject model, string loadout)
+        {
+            var weapons = new List<GameObject>();
+            var u = unit != null ? model.GetComponent(unit) : null;
+            if (u == null || hardpoint == null) return weapons;
+            var wanted = new Dictionary<(int, int), string>();
+            foreach (var line in loadout.Split('\n')) { var f = line.Split('\t'); if (f.Length == 3 && int.TryParse(f[0], out int a) && int.TryParse(f[1], out int b)) wanted[(a, b)] = f[2]; }
+            var known = Read(encyclopedia, null, "WeaponLookup") as IDictionary;
+            var show = hardpoint.GetMethod("ShowPylon", Any);
+            foreach (var (set, spot, h) in Hardpoints(u))
+            {
+                object kind = wanted.TryGetValue((set, spot), out var key) && known != null && known.Contains(key) ? known[key] : null;
+                try
+                {
+                    if (IsGone(kind)) { show?.Invoke(h, new object[] { false }); continue; }
+                    if (Read(kind, "prefab") is GameObject prefab && prefab != null && Place(h, "transform") is Transform at)
+                        weapons.AddRange(WeaponsIn(UnityEngine.Object.Instantiate(prefab, at)));
+                    // Which pylon goes with a weapon is the game's own decision, so let it make that for the copy.
+                    if (!(Read(kind, "Cargo") is bool c && c) && Member(hardpoint, "mount") is FieldInfo m) m.SetValue(h, Activator.CreateInstance(m.FieldType, kind));
+                    show?.Invoke(h, new object[] { true });
+                }
+                catch (Exception e) { Plugin.Log.LogWarning("Weapon " + key + " will be missing from " + model.name + ": " + (e.InnerException ?? e).Message); }
+            }
+            return weapons;
+        }
+
+        /// <summary>The round a gun just added, or null when it is one you cannot see.</summary>
+        public static object NewestRound(object gunfire)
+        {
+            if (!(Read(gunfire, "bullets") is IList all) || all.Count == 0) return null;
+            var b = all[all.Count - 1];
+            return IsGone(Read(b, "tracer")) ? null : b;
+        }
+        public static Component RoundOwner(object gunfire) { var o = Read(gunfire, "owner") as Component; return o != null ? o : null; }
+        public static Vector3 RoundPosition(object round) { var p = Read(round, "position"); return new Vector3(Value(p, "x"), Value(p, "y"), Value(p, "z")); }
+        public static GameObject TracerModel => Read(Read(assets, null, "i"), "tracer") is GameObject g && g != null ? g : null;
+
+        /// <summary>The game's explosion for a warhead: "airEffect", "terrainEffect", "armorEffect", "waterSurfaceEffect" or "underwaterEffect".</summary>
+        public static GameObject Blast(GameObject missileModel, string effect)
+        {
+            var m = missileModel != null && missile != null ? missileModel.GetComponent(missile) : null;
+            return m != null && Read(Read(m, "warhead"), effect) is GameObject g && g != null ? g : null;
+        }
+        public static float Yield(GameObject missileModel) { var m = missileModel != null && missile != null ? missileModel.GetComponent(missile) : null; return m != null ? Value(m, "blastYield") : 0f; }
+
+        public static int LookLayer => Read(cameras, CameraManager, "GetPostProcessVolume") is Component c && c != null ? c.gameObject.layer : 0;
+        /// <summary>Reflections on metal are redrawn by the game about once a second, but not while time stands still.</summary>
+        public static void RefreshReflections() { var p = Read(probes, null, "i"); if (!IsGone(p)) Read(p, "UpdateReflectionProbe"); }
 
         public static void RefreshCursor() => Read(cursor, null, "Refresh");
     }

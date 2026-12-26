@@ -16,6 +16,31 @@ namespace Debrief.Core
         public SampleFlags Flags;
     }
 
+    /// <summary>What the pilot was doing with the controls. Everything is -1 to 1 or 0 to 1.</summary>
+    public struct Controls
+    {
+        public float T, Pitch, Roll, Yaw, Throttle, Brake, Axis;
+        internal static Controls Mix(Controls a, Controls b, float u) => new Controls
+        {
+            T = a.T + (b.T - a.T) * u, Pitch = a.Pitch + (b.Pitch - a.Pitch) * u, Roll = a.Roll + (b.Roll - a.Roll) * u, Yaw = a.Yaw + (b.Yaw - a.Yaw) * u,
+            Throttle = a.Throttle + (b.Throttle - a.Throttle) * u, Brake = a.Brake + (b.Brake - a.Brake) * u, Axis = a.Axis + (b.Axis - a.Axis) * u
+        };
+    }
+
+    /// <summary>One visible gun round, from muzzle to where it ended.</summary>
+    public struct Tracer
+    {
+        public float Start, Seconds, Size, R, G, B;
+        public int Shooter;
+        public Vec3 From, Velocity, To;
+        /// <summary>The curve that leaves the muzzle at the recorded speed and ends where the round ended.</summary>
+        public Vec3 At(float t)
+        {
+            float a = t - Start, u = Seconds > 1e-4f ? a / Seconds : 1f;
+            return From + Velocity * a + (To - From - Velocity * Seconds) * (u * u);
+        }
+    }
+
     public struct Pose
     {
         public Vec3 Pos;
@@ -39,6 +64,13 @@ namespace Debrief.Core
         public float DestroyedAt = float.NaN;
         /// <summary>When it left the world, or NaN if it was still there at the end.</summary>
         public float RemovedAt = float.NaN;
+
+        /// <summary>Stick and throttle over time. Empty for old recordings.</summary>
+        public readonly List<Controls> Inputs = new List<Controls>();
+        /// <summary>The weapons it took off with: "set,hardpoint,mount;" for each.</summary>
+        public string Loadout = "";
+        /// <summary>Which of those weapons were gone, one bit each, from each moment on.</summary>
+        public readonly List<KeyValuePair<float, byte[]>> Spent = new List<KeyValuePair<float, byte[]>>();
 
         private int hint;
 
@@ -105,6 +137,29 @@ namespace Debrief.Core
             return p;
         }
 
+        /// <summary>Stick and throttle at a moment. False when they were not recorded.</summary>
+        public bool ControlsAt(float t, out Controls c)
+        {
+            c = default;
+            int lo = 0, hi = Inputs.Count - 1;
+            if (hi < 0) return false;
+            while (lo < hi) { int mid = (lo + hi + 1) / 2; if (Inputs[mid].T <= t) lo = mid; else hi = mid - 1; }
+            c = Inputs[lo];
+            if (t <= c.T || lo + 1 >= Inputs.Count) return true;
+            var next = Inputs[lo + 1];
+            // Unchanged controls are not written down, so a long gap means they moved only at its end.
+            float from = Math.Max(c.T, next.T - 0.1f);
+            if (t > from) c = Controls.Mix(c, next, (t - from) / Math.Max(1e-4f, next.T - from));
+            return true;
+        }
+
+        public bool IsSpent(int weapon, float t)
+        {
+            bool spent = false;
+            foreach (var s in Spent) { if (s.Key > t) break; spent = weapon / 8 < s.Value.Length && (s.Value[weapon / 8] >> weapon % 8 & 1) != 0; }
+            return spent;
+        }
+
         private List<KeyValuePair<float, bool>> gear;
 
         /// <summary>Whether the landing gear is down, and how long ago that last changed (infinity if it never did).</summary>
@@ -141,6 +196,8 @@ namespace Debrief.Core
         public string Map = "", Mission = "", ModVersion = "", LocalPlayer = "";
         public DateTime StartedUtc = DateTime.UtcNow;
         public readonly List<Track> Tracks = new List<Track>();
+        /// <summary>In order of time.</summary>
+        public readonly List<Tracer> Tracers = new List<Tracer>();
         public float Duration;
         /// <summary>False when the game stopped before the file was finished. Everything up to then still plays.</summary>
         public bool Complete;

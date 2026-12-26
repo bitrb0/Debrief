@@ -23,7 +23,8 @@ namespace Debrief
         private Task<string> exporting;
 
         private Recording rec; private Analysis analysis; private List<Cut> cuts;
-        private Stage stage; private Puppets puppets; private Effects effects;
+        private Stage stage; private Puppets puppets; private Effects effects; private Look look; private float reflectionsAt, mouseMovedAt; private Vector3 mouseWas;
+        private bool Film => Settings.Cinematic.Value;
         private readonly CameraRig rig = new CameraRig();
         private float time; private int speed = 3; private bool playing, reverse, director, panels = true, labels = true, map, dragging, inputTaken;
 
@@ -54,23 +55,26 @@ namespace Debrief
             {
                 if (stage.Broken) { Plugin.Log.LogInfo("The map was unloaded, so the replay closed."); Close(); return; }
                 stage.Hold();
+                if (Input.mousePosition != mouseWas || Input.GetMouseButton(0)) { mouseWas = Input.mousePosition; mouseMovedAt = Time.unscaledTime; }
                 if (playing)
                 {
-                    time += Mathf.Min(Time.unscaledDeltaTime, 0.1f) * speeds[speed] * (reverse ? -1 : 1);
+                    time += Mathf.Min(Time.unscaledDeltaTime, 0.1f) * speeds[speed] * HitPace() * (reverse ? -1 : 1);
                     if (time >= rec.Duration || time <= 0) playing = false;
                     time = Mathf.Clamp(time, 0, rec.Duration);
                 }
                 if (director) Direct();
                 var origin = GameBridge.Origin;
                 rig.Input(Mathf.Min(Time.unscaledDeltaTime, 0.1f), !MouseOnPanel, dragging);
-                rig.Place(time, origin);
+                rig.Place(time, origin, Film);
                 stage.Aim(rig.Position + origin, rig.Rotation, rig.Lens);
                 GameBridge.AfterCameraMoved();
+                if (Time.unscaledTime > reflectionsAt) { reflectionsAt = Time.unscaledTime + 1f; GameBridge.RefreshReflections(); }
                 // The world may just have been re-centred around the camera.
                 origin = GameBridge.Origin;
                 stage.Aim(rig.Position + origin, rig.Rotation, rig.Lens);
-                puppets.Show(rec, time, origin, null);
-                effects.Show(rec, time, origin, stage.Camera);
+                look.Show(Film, rig.Reach, rig.Lens);
+                puppets.Show(rec, time, origin, stage.Camera.transform.position, Film);
+                effects.Show(rec, time, origin, stage.Camera, Film);
             }
             catch (Exception e) { Fail(e); }
         }
@@ -88,6 +92,17 @@ namespace Debrief
             picker = true; ListFiles();
             message = "The replay stopped because of an error. Details are in BepInEx/LogOutput.log.";
         }
+
+        /// <summary>Slow motion around hits, only for the director's film.</summary>
+        private float HitPace()
+        {
+            if (!Film || !director || reverse || !Settings.SlowHits.Value || speeds[speed] < 0.9f) return 1f;
+            foreach (var e in analysis.Events)
+                if (e.Kind == EventKind.Kill && time > e.T - 0.7f && time < e.T + 0.9f && (rig.Subject == e.Subject || e.Shot != null && rig.Subject == e.Shot.Weapon)) return 0.3f;
+            return 1f;
+        }
+
+        private void Replan() { cuts = Director.Plan(rec, analysis, Settings.ForDirector()); }
 
         private void Direct()
         {
@@ -130,15 +145,15 @@ namespace Debrief
             if (loading != null) return;
             if (!CanWatch(out message)) return;
             loadingRow = row; message = "Loading " + row.Title + "...";
-            string path = row.Path;
-            loading = Task.Run(() => { var r = ReplayFile.Load(path); var a = Analysis.Of(r); return (r, a, Director.Plan(r, a)); });
+            string path = row.Path; var wishes = Settings.ForDirector();
+            loading = Task.Run(() => { var r = ReplayFile.Load(path); var a = Analysis.Of(r); return (r, a, Director.Plan(r, a, wishes)); });
         }
 
         private void WatchCurrent()
         {
             if (!CanWatch(out message)) return;
             string path = Recorder.CurrentFile;
-            Recorder.Stop();
+            Recorder.Paused = true; Recorder.Stop();
             Watch(new FileRow { Path = path, Title = "this match", Map = GameBridge.MapName });
         }
 
@@ -157,6 +172,7 @@ namespace Debrief
         private void Loaded()
         {
             var done = loading; loading = null;
+            Recorder.Paused = false;   // recording goes on if the replay does not open
             if (done.IsFaulted) { message = "Could not open it: " + done.Exception.GetBaseException().Message; return; }
             if (!CanWatch(out message)) return;
             (rec, analysis, cuts) = done.Result;
@@ -167,7 +183,9 @@ namespace Debrief
             stage = new Stage(GameBridge.MainCamera);
             stage.Open();
             puppets = new Puppets();
-            effects = new Effects(rec);
+            effects = new Effects(rec, puppets);
+            look = new Look(GameBridge.LookLayer);
+            Settings.HoldSaving(true); reflectionsAt = 0; mouseMovedAt = Time.unscaledTime; setup = false;
             picker = false; time = 0; playing = true; reverse = false; speed = 3; map = false; panels = true;
             rig.Subject = rec.Tracks.Where(k => k.IsFlyer && k.Samples.Count > 1).OrderByDescending(k => k.Player != "" && k.Player == rec.LocalPlayer).ThenByDescending(k => k.Player != "").FirstOrDefault()
                 ?? rec.Tracks.FirstOrDefault(k => k.Samples.Count > 0);
@@ -185,10 +203,12 @@ namespace Debrief
             dragging = false;
             if (stage != null) Plugin.Log.LogInfo("Replay closed. Units shown as plain shapes: " + (puppets != null ? puppets.StandIns : 0) + ".");
             // Each step on its own: whatever else goes wrong, the game must get its camera and clock back.
+            if (stage != null) try { Settings.HoldSaving(false); } catch (Exception e) { Plugin.Log.LogError(e); }
+            try { look?.Destroy(); } catch (Exception e) { Plugin.Log.LogError(e); }
             try { effects?.Destroy(); } catch (Exception e) { Plugin.Log.LogError(e); }
             try { puppets?.Destroy(); } catch (Exception e) { Plugin.Log.LogError(e); }
             try { stage?.Close(); } catch (Exception e) { Plugin.Log.LogError(e); Time.timeScale = 1f; }
-            effects = null; puppets = null; stage = null; rec = null; analysis = null; cuts = null;
+            effects = null; look = null; puppets = null; stage = null; rec = null; analysis = null; cuts = null;
             if (Recorder != null) Recorder.Paused = false;
         }
 
@@ -217,6 +237,10 @@ namespace Debrief
             if (Input.GetKeyDown(KeyCode.Alpha4)) Use(CameraKind.Flyby);
             if (Input.GetKeyDown(KeyCode.Alpha5)) Use(CameraKind.Free);
             if (Input.GetKeyDown(KeyCode.Alpha6)) director = !director;
+            if (Input.GetKeyDown(KeyCode.Alpha7)) Use(CameraKind.Wing);
+            if (Input.GetKeyDown(KeyCode.Alpha8)) Use(CameraKind.Front);
+            if (Input.GetKeyDown(KeyCode.C)) Settings.Cinematic.Value = !Film;
+            if (Input.GetKeyDown(KeyCode.V)) setup = !setup;
         }
 
         private static float Step => Input.GetKey(KeyCode.LeftShift) ? 1f : 10f;

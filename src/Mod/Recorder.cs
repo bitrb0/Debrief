@@ -9,11 +9,13 @@ namespace Debrief
     /// <summary>Watches the match and writes down where everything is. It only reads from the game, so it works as host or client.</summary>
     internal sealed class Recorder : MonoBehaviour
     {
-        private sealed class Seen { public Component Unit; public int Track; public UnitKind Kind; public bool Fast, Down, PutAway; public uint Id; public string Side, Player; }
+        private sealed class Seen { public Component Unit; public int Track; public UnitKind Kind; public bool Fast, Down, PutAway; public uint Id; public string Side, Player, Loadout = ""; public readonly List<GameObject> Weapons = new List<GameObject>(); }
 
         private readonly Dictionary<int, Seen> units = new Dictionary<int, Seen>();
         private readonly Dictionary<uint, int> trackById = new Dictionary<uint, int>();
         private readonly List<int> gone = new List<int>();
+        private readonly Dictionary<object, Tracer> rounds = new Dictionary<object, Tracer>();
+        private int roundErrors;
         private ReplayWriter writer;
         private object mission;
         private float clock, nextFast, nextSlow, nextIdentity;
@@ -78,7 +80,7 @@ namespace Debrief
             var stream = new FileStream(CurrentFile, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
             writer = new ReplayWriter(stream, map, name, "", Plugin.Version, DateTime.UtcNow);
             mission = now; nameTries = 15; clock = nextFast = nextSlow = nextIdentity = 0;
-            units.Clear(); trackById.Clear();
+            units.Clear(); trackById.Clear(); rounds.Clear();
             Plugin.Log.LogInfo("Recording to " + CurrentFile + " (map " + map + ")");
         }
 
@@ -92,6 +94,8 @@ namespace Debrief
         {
             if (writer == null) return;
             int tracks = writer.TrackCount;
+            foreach (var r in rounds.Values) Finish(r, r.From + r.Velocity * Mathf.Clamp(clock - r.Start, 0f, 3f));
+            rounds.Clear();
             try { writer.Dispose(); Plugin.Log.LogInfo("Recording finished: " + clock.ToString("0") + " s, " + tracks + " units, " + writer.BytesWritten / 1024 + " KB."); }
             catch (Exception e) { Plugin.Log.LogError("Could not finish the recording: " + e.Message); }
             writer = null; mission = null;
@@ -132,6 +136,12 @@ namespace Debrief
                 if (s.Kind == UnitKind.Missile && !down) writer.SetLinks(s.Track, TrackOf(GameBridge.OwnerId(u)), TrackOf(GameBridge.TargetId(u)));
                 var flags = (down ? SampleFlags.Disabled : 0) | (s.Fast && s.Kind != UnitKind.Missile && GameBridge.GearDown(u) ? SampleFlags.GearDown : 0);
                 Vector3 p = u.transform.position - origin; Quaternion r = u.transform.rotation;
+                if (s.Fast && s.Kind != UnitKind.Missile && !down)
+                {
+                    var c = GameBridge.InputsOf(u);
+                    if (c != null) writer.SetControls(s.Track, GameBridge.Value(c, "pitch"), GameBridge.Value(c, "roll"), GameBridge.Value(c, "yaw"), GameBridge.Value(c, "throttle"), GameBridge.Value(c, "brake"), GameBridge.Value(c, "customAxis1"));
+                    if (slow) Weapons(u, s);
+                }
                 writer.AddSample(s.Track, new Vec3(p.x, p.y, p.z), new Quat(r.x, r.y, r.z, r.w), flags);
                 if (down) writer.MarkDestroyed(s.Track);   // only the first call counts
             }
@@ -141,6 +151,42 @@ namespace Debrief
                 units.Remove(k);
             }
         }
+
+        private void Weapons(Component u, Seen s)
+        {
+            // The weapons are hung on a moment after the aircraft appears, so keep looking until there are some.
+            if (s.Loadout == "")
+            {
+                s.Loadout = GameBridge.LoadoutOf(u, s.Weapons);
+                if (s.Loadout == "") return;
+                writer.SetLoadout(s.Track, s.Loadout);
+            }
+            if (s.Weapons.Count == 0) return;
+            var bits = new byte[(s.Weapons.Count + 7) / 8];
+            for (int i = 0; i < s.Weapons.Count; i++) if (s.Weapons[i] == null || !s.Weapons[i].activeSelf) bits[i / 8] |= (byte)(1 << i % 8);
+            writer.SetSpent(s.Track, bits);
+        }
+
+        public void RoundFired(object gunfire, Vector3 muzzle, float size, Color color)
+        {
+            if (writer == null || roundErrors >= 5 || rounds.Count > 5000) return;
+            var round = GameBridge.NewestRound(gunfire);
+            if (round == null || rounds.ContainsKey(round)) return;
+            var owner = GameBridge.RoundOwner(gunfire);
+            Vector3 from = muzzle - GameBridge.Origin, speed = GameBridge.Vector(round, "velocity");
+            rounds[round] = new Tracer { Start = clock, Size = size, R = color.r, G = color.g, B = color.b, From = U.V(from), Velocity = U.V(speed), Shooter = owner != null && units.TryGetValue(owner.GetInstanceID(), out var s) ? s.Track : -1 };
+        }
+
+        public void RoundEnded(object round)
+        {
+            if (writer == null || !rounds.TryGetValue(round, out var r)) return;
+            rounds.Remove(round);
+            Finish(r, U.V(GameBridge.RoundPosition(round)));
+        }
+
+        private void Finish(Tracer r, Vec3 to) { r.To = to; r.Seconds = Mathf.Max(0.02f, clock - r.Start); writer.AddTracer(r); }
+
+        public void RoundTrouble(Exception e) { if (roundErrors++ < 5) Plugin.Log.LogWarning("Gun fire was not recorded: " + e.Message); }
 
         private void Add(Component u, int key)
         {

@@ -15,7 +15,7 @@ namespace Debrief
         private Texture2D white;
         private Vector2 fileScroll, unitScroll, shotScroll;
         private Rect mapWorld; private int unitFilter, listTab;
-        private bool scrubbing;
+        private bool scrubbing, setup;
         private readonly List<Rect> covered = new List<Rect>(), coveredNext = new List<Rect>();
         private static readonly string[] unitFilters = { "Air", "Ground", "All" };
         private static readonly Color panelColor = new Color(0.05f, 0.07f, 0.09f, 0.82f), accent = new Color(0.55f, 0.85f, 1f);
@@ -35,10 +35,19 @@ namespace Debrief
                 if (picker) DrawPicker();
                 else if (panels)
                 {
-                    if (labels) DrawLabels();
-                    if (map) DrawMap();
-                    DrawUnits(); DrawReadout(); DrawLists(); DrawBar();
-                    if (message != "") GUI.Label(new Rect(420, 16, 1080, 30), message, title);
+                    if (Film)
+                    {
+                        // A clean picture: the controls only show while the mouse moves.
+                        if (map) DrawMap();
+                        if (setup || map || scrubbing || Time.unscaledTime - mouseMovedAt < 2.5f) { DrawModes(); if (setup) DrawSetup(); DrawBar(); }
+                    }
+                    else
+                    {
+                        if (labels) DrawLabels();
+                        if (map) DrawMap();
+                        DrawUnits(); DrawReadout(); DrawLists(); DrawModes(); if (setup) DrawSetup(); DrawBar();
+                    }
+                    if (message != "") GUI.Label(new Rect(420, 70, 1080, 30), message, title);
                 }
             }
             catch (ExitGUIException) { throw; }
@@ -73,6 +82,64 @@ namespace Debrief
         private static string Speed(float ms) => float.IsNaN(ms) ? "?" : Plugin.Imperial.Value ? (ms * 1.94384f).ToString("0") + " kt" : (ms * 3.6f).ToString("0") + " km/h";
         private static string Height(float m) => float.IsNaN(m) ? "?" : Plugin.Imperial.Value ? (m * 3.28084f).ToString("#,0") + " ft" : m.ToString("#,0") + " m";
         private static string Range(float m) => float.IsNaN(m) ? "?" : Plugin.Imperial.Value ? (m / 1852f).ToString("0.0") + " nm" : m < 1000 ? m.ToString("0") + " m" : (m / 1000).ToString("0.0") + " km";
+
+        // ---- mode, camera and director ----
+
+        private void DrawModes()
+        {
+            var r = new Rect(W / 2 - 250, 12, 500, 48); Panel(r);
+            if (Button(new Rect(r.x + 6, r.y + 6, 130, 36), "Cinematic", Film)) Settings.Cinematic.Value = true;
+            if (Button(new Rect(r.x + 142, r.y + 6, 130, 36), "Tactical", !Film)) Settings.Cinematic.Value = false;
+            if (Button(new Rect(r.x + 290, r.y + 6, 204, 36), "Camera and director", setup)) setup = !setup;
+        }
+
+        private void DrawSetup()
+        {
+            var r = new Rect(W / 2 - 480, 72, 960, 520); Panel(r);
+            // Mostly solid, so that the numbers stay readable over a bright sky.
+            Fill(r, panelColor);
+            float x = r.x + 24, y = r.y + 16;
+            void Head(string s) { GUI.Label(new Rect(x, y, 420, 28), s, title); y += 36; }
+            void Slide(string name, BepInEx.Configuration.ConfigEntry<float> e, float from, float to, string shown)
+            {
+                GUI.Label(new Rect(x, y, 170, 24), name, text);
+                float v = GUI.HorizontalSlider(new Rect(x + 175, y + 6, 180, 20), e.Value, from, to);
+                if (Mathf.Abs(v - e.Value) > (to - from) * 0.001f) e.Value = v;
+                GUI.Label(new Rect(x + 366, y, 80, 24), shown, text); y += 34;
+            }
+            bool Tick(string name, BepInEx.Configuration.ConfigEntry<bool> e, float dx)
+            {
+                if (!Button(new Rect(x + dx, y, 205, 32), (e.Value ? "\u2713  " : "      ") + name, e.Value)) return false;
+                e.Value = !e.Value; return true;
+            }
+            string Percent(float v) => (v * 100f).ToString("0") + "%";
+
+            Head("Camera");
+            Slide("Distance", Settings.Distance, 0.4f, 4f, Settings.Distance.Value.ToString("0.0") + "x");
+            Slide("Height", Settings.Height, -1f, 1f, Settings.Height.Value.ToString("+0.0;-0.0;0"));
+            Slide("Turn around", Settings.Side, -180f, 180f, Settings.Side.Value.ToString("0") + "\u00b0");
+            Slide("Field of view", Settings.Lens, 12f, 100f, Settings.Lens.Value.ToString("0") + "\u00b0");
+            Slide("Follow delay", Settings.Delay, 0f, 1.5f, Settings.Delay.Value.ToString("0.0") + " s");
+            y += 10; Head("Look (Cinematic only)");
+            Slide("Shake", Settings.Shake, 0f, 1f, Percent(Settings.Shake.Value));
+            Slide("Motion blur", Settings.MotionBlur, 0f, 1f, Percent(Settings.MotionBlur.Value));
+            Slide("Background blur", Settings.Focus, 0f, 1f, Percent(Settings.Focus.Value));
+            Slide("Sharpness (costs FPS)", Settings.Sharpness, 1f, 2f, Settings.Sharpness.Value.ToString("0.0") + "x");
+            if (Button(new Rect(x, r.yMax - 48, 200, 34), "Reset sliders")) Settings.ResetCamera();
+
+            x = r.x + 500; y = r.y + 16; bool changed = false;
+            Head("Director may use these angles");
+            int n = 0;
+            foreach (var a in Settings.Angles) { changed |= Tick(a.Key.ToString(), a.Value, n % 2 * 215); if (n++ % 2 == 1) y += 38; }
+            y += 10; Head("Director shows");
+            changed |= Tick("Launches", Settings.Launches, 0); changed |= Tick("Missile rides", Settings.Missiles, 215); y += 38;
+            changed |= Tick("Hits", Settings.Kills, 0); changed |= Tick("Flying", Settings.Flying, 215); y += 38;
+            changed |= Tick("Only players' fights", Settings.PlayersOnly, 0); Tick("Slow motion on hits", Settings.SlowHits, 215); y += 48;
+            float before = Settings.ShotLength.Value;
+            Slide("Shot length", Settings.ShotLength, 3f, 25f, Settings.ShotLength.Value.ToString("0") + " s");
+            changed |= before != Settings.ShotLength.Value;
+            if (changed) Replan();
+        }
 
         // ---- file list ----
 
@@ -142,11 +209,11 @@ namespace Debrief
             if (Next("Next kill", 92)) NextEvent();
             GUI.Label(new Rect(x + 8, y + 7, 160, 26), Clock(time) + " / " + Clock(rec.Duration), text); x += 150;
             if (Next("Director", 92, director)) director = !director;
-            foreach (CameraKind k in Enum.GetValues(typeof(CameraKind))) if (Next(k.ToString(), 72, !director && rig.Kind == k)) Use(k);
+            foreach (CameraKind k in Enum.GetValues(typeof(CameraKind))) if (Next(k.ToString(), 64, !director && rig.Kind == k)) Use(k);
             x += 14;
             if (Next("Map", 60, map)) map = !map;
-            if (Next("Labels", 72, labels)) labels = !labels;
-            if (Next("Trails", 72, effects.Trails)) effects.Trails = !effects.Trails;
+            if (!Film && Next("Labels", 72, labels)) labels = !labels;
+            if (!Film && Next("Trails", 72, effects.Trails)) effects.Trails = !effects.Trails;
             if (Next("Hide (H)", 90)) panels = false;
             if (Button(new Rect(W - 124, y, 100, 36), "Exit")) { Close(); GUIUtility.ExitGUI(); }
         }

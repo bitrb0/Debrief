@@ -7,7 +7,8 @@ namespace Debrief
     internal sealed class Stage
     {
         private static readonly HashSet<Renderer> hidden = new HashSet<Renderer>();
-        private readonly List<Canvas> canvases = new List<Canvas>();
+        private struct Screen { public CanvasGroup Group; public bool Added, Clicks, Active; public float Alpha; }
+        private readonly List<Screen> screens = new List<Screen>();
         private readonly List<Light> lights = new List<Light>();
         private readonly object cameraMode;
         private readonly float timeScale;
@@ -52,8 +53,16 @@ namespace Debrief
             // Smoke, fire and trails of the frozen match would otherwise hang in the air.
             foreach (var r in Object.FindObjectsOfType<ParticleSystemRenderer>()) Hide(r);
             foreach (var r in Object.FindObjectsOfType<TrailRenderer>()) Hide(r);
-            foreach (var c in Object.FindObjectsOfType<Canvas>()) if (c.isRootCanvas && c.enabled) { c.enabled = false; canvases.Add(c); }
-            if (manager != null) manager.enabled = false;
+            // The game's screens are made see-through and not switched off: their scripts keep running and need them.
+            foreach (var c in Object.FindObjectsOfType<Canvas>())
+            {
+                if (!c.isRootCanvas || !c.enabled) continue;
+                var group = c.GetComponent<CanvasGroup>();
+                bool mine = group == null;
+                if (mine) group = c.gameObject.AddComponent<CanvasGroup>();
+                screens.Add(new Screen { Group = group, Added = mine, Alpha = group.alpha, Clicks = group.blocksRaycasts, Active = group.interactable });
+            }
+            if (Patches.CanHoldCamera) Patches.CameraHeld = true; else if (manager != null) manager.enabled = false;
             if (cockpit != null) cockpit.enabled = false;
             Camera.transform.SetParent(null, true);
             Camera.nearClipPlane = 0.3f;
@@ -68,6 +77,7 @@ namespace Debrief
         {
             Time.timeScale = 0f;
             AudioListener.pause = true;
+            foreach (var s in screens) if (s.Group != null) { s.Group.alpha = 0f; s.Group.blocksRaycasts = false; s.Group.interactable = false; }
         }
 
         public void Aim(Vector3 pos, Quaternion rot, float lens)
@@ -85,7 +95,12 @@ namespace Debrief
             hidden.Clear();
             foreach (var l in lights) if (l != null) l.enabled = true;
             GameBridge.CameraMode = cameraMode;
-            foreach (var c in canvases) if (c != null) c.enabled = true;
+            foreach (var s in screens)
+            {
+                if (s.Group == null) continue;
+                s.Group.alpha = s.Alpha; s.Group.blocksRaycasts = s.Clicks; s.Group.interactable = s.Active;
+                if (s.Added) Object.Destroy(s.Group);
+            }
             if (Camera != null)
             {
                 var t = Camera.transform;
@@ -94,7 +109,8 @@ namespace Debrief
                 Camera.fieldOfView = fov; Camera.nearClipPlane = near;
             }
             if (cockpit != null) cockpit.enabled = cockpitOn;
-            if (manager != null) manager.enabled = managerOn;
+            Patches.CameraHeld = false;
+            if (manager != null && !Patches.CanHoldCamera) manager.enabled = managerOn;
             AudioListener.pause = audioPaused;
             Time.timeScale = timeScale;
             Cursor.lockState = cursorLock; Cursor.visible = cursorVisible;

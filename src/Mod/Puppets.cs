@@ -18,8 +18,14 @@ namespace Debrief
         private readonly HashSet<string> missing = new HashSet<string>();
         public int StandIns { get; private set; }
 
+        private readonly Transform air;
+        public Dictionary<string, GameObject> Models => models;
+        /// <summary>A switched-off place to build things in.</summary>
+        public Transform Shelf => shelf.transform;
+
         public Puppets()
         {
+            air = new GameObject("Debrief air").transform;
             root = new GameObject("Debrief puppets");
             shelf = new GameObject("Debrief templates"); shelf.SetActive(false);
             models = GameBridge.Models();
@@ -29,17 +35,18 @@ namespace Debrief
         public void Destroy()
         {
             if (root != null) Object.Destroy(root);
+            if (air != null) Object.Destroy(air.gameObject);
             if (shelf != null) Object.Destroy(shelf);
         }
 
         /// <summary>Puts every puppet where its unit was at time t.</summary>
-        public void Show(Recording rec, float t, Vector3 origin, Track hide)
+        public void Show(Recording rec, float t, Vector3 origin, Vector3 eye, bool film)
         {
             float started = Time.realtimeSinceStartup;
             foreach (var track in rec.Tracks)
             {
                 if (track.Kind == UnitKind.Building) continue;   // the map's own buildings stay in place
-                bool visible = track.ExistsAt(t) && track != hide;
+                bool visible = track.ExistsAt(t);
                 if (track.Kind == UnitKind.Missile && t > Mathf.Min(track.LastSample + 0.1f, float.IsNaN(track.DestroyedAt) ? float.MaxValue : track.DestroyedAt)) visible = false;
                 if (!made.TryGetValue(track, out var g))
                 {
@@ -48,22 +55,29 @@ namespace Debrief
                     made[track] = g = Make(track);
                 }
                 if (g == null) continue;
+                moving.TryGetValue(track, out var rig);
+                var p = track.At(t);
+                if (rig != null && rig.HasSmoke) rig.Drift(t, origin, film && (track.Kind == UnitKind.Missile || visible) && (U.V(p.Pos) + origin - eye).sqrMagnitude < (track.Kind == UnitKind.Missile ? 9e8f : 3.6e7f));
                 if (g.activeSelf != visible) g.SetActive(visible);
                 if (!visible) continue;
-                var p = track.At(t);
                 g.transform.SetPositionAndRotation(U.V(p.Pos) + origin, U.Q(p.Rot));
-                if (moving.TryGetValue(track, out var rig)) rig.Pose(track, t);
+                rig?.Pose(track, t);
             }
         }
 
+        /// <summary>Whether the game's own smoke is being shown for this one.</summary>
+        public bool Smokes(Track track) => moving.TryGetValue(track, out var rig) && rig.HasSmoke;
+
         private GameObject Make(Track track)
         {
-            // One template per side, because the sides wear different paint.
-            string key = track.ModelKey + (track.IsFlyer ? "|" + track.Side : "");
+            // One template per side and loadout, because those look different.
+            string key = track.ModelKey + (track.IsFlyer ? "|" + track.Side + "|" + track.Loadout : "");
             if (!templates.TryGetValue(key, out var template))
             {
                 Rig made = null;
-                template = models.TryGetValue(track.ModelKey, out var model) && model != null ? Copy(model, track, out made) : null;
+                if (models.TryGetValue(track.ModelKey, out var model) && model != null)
+                    try { template = Shape(model, track, out made); }
+                    catch (System.Exception e) { made = null; Plugin.Log.LogWarning("Full copy of " + track.TypeLabel + " failed, using the simple one: " + e); template = Copy(model); }
                 if (template != null) { templates[key] = template; if (made != null) rigs[key] = made; }
                 else if (missing.Add(track.ModelKey)) Plugin.Log.LogWarning("No model for '" + track.ModelKey + "' (" + track.TypeLabel + "), using a plain shape.");
             }
@@ -71,7 +85,7 @@ namespace Debrief
             if (template != null)
             {
                 g = Object.Instantiate(template, root.transform);
-                if (rigs.TryGetValue(key, out var rig)) moving[track] = rig.For(template.transform, g.transform);
+                if (rigs.TryGetValue(key, out var rig)) moving[track] = rig.For(template.transform, g.transform, air, track);
             }
             else { g = StandIn(track); StandIns++; }
             g.name = "Replay " + track.Label;
@@ -90,9 +104,35 @@ namespace Debrief
             return g;
         }
 
-        private GameObject Copy(GameObject model, Track track, out Rig rig)
+        /// <summary>The game's own object, complete with weapons and paint, and with all of its scripts taken out before any of them starts.</summary>
+        private GameObject Shape(GameObject model, Track track, out Rig rig)
         {
             rig = null;
+            var g = Object.Instantiate(model, shelf.transform);
+            try
+            {
+                // Live units are hidden while a replay runs, so a copy of one must not copy "hidden" (see Stage).
+                Renderer[] theirs = model.GetComponentsInChildren<Renderer>(true), ours = g.GetComponentsInChildren<Renderer>(true);
+                for (int i = 0; i < ours.Length && i < theirs.Length; i++) if (Stage.WasVisible(theirs[i])) ours[i].enabled = true;
+                if (track.IsFlyer)
+                {
+                    // The model holds both an inside and an outside view of the cockpit. The game shows one at a time.
+                    foreach (var r in GameBridge.RenderersNamed(g, "cockpitRenderers")) r.enabled = false;
+                    foreach (var r in GameBridge.RenderersNamed(g, "exteriorRenderers")) r.enabled = true;
+                    foreach (var kv in GameBridge.Paint(g, track.ModelKey, track.Side)) kv.Key.sharedMaterial = kv.Value;
+                }
+                if (track.IsFlyer || track.Kind == UnitKind.Missile) rig = Rig.Of(g, track.IsFlyer ? GameBridge.Arm(g, track.Loadout) : new List<GameObject>());
+                Shell.Strip(g); Shell.Quiet(g);
+                g.transform.localPosition = Vector3.zero; g.transform.localRotation = Quaternion.identity;
+                g.SetActive(true);
+                return g;
+            }
+            catch { Object.DestroyImmediate(g); throw; }
+        }
+
+        /// <summary>The fallback: only the plain shapes, copied one by one.</summary>
+        private GameObject Copy(GameObject model)
+        {
             var map = new Dictionary<Transform, Transform>();
             var renderers = new Dictionary<Renderer, Renderer>();
             var top = CopyBranch(model.transform, shelf.transform, map, renderers);
@@ -122,16 +162,6 @@ namespace Debrief
                 var copy = at.gameObject.AddComponent<LODGroup>();
                 copy.SetLODs(lods);
                 copy.size = group.size; copy.localReferencePoint = group.localReferencePoint; copy.fadeMode = group.fadeMode;
-            }
-            if (track.IsFlyer)
-            {
-                // The model holds both an inside and an outside view of the cockpit. The game shows one at a time.
-                foreach (var r in GameBridge.RenderersNamed(model, "cockpitRenderers")) if (renderers.TryGetValue(r, out var c)) c.enabled = false;
-                foreach (var r in GameBridge.RenderersNamed(model, "exteriorRenderers")) if (renderers.TryGetValue(r, out var c)) c.enabled = true;
-                foreach (var kv in GameBridge.Paint(model, track.ModelKey, track.Side)) if (renderers.TryGetValue(kv.Key, out var c)) c.sharedMaterial = kv.Value;
-                // Moving parts are a bonus: a mod aircraft built in an unusual way must still show up.
-                try { rig = Rig.Of(model, map, renderers); }
-                catch (System.Exception e) { Plugin.Log.LogWarning("Gear and propellers of " + track.TypeLabel + " will not move: " + e.Message); }
             }
             top.localPosition = Vector3.zero; top.localRotation = Quaternion.identity;
             top.gameObject.SetActive(true);
