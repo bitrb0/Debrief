@@ -61,15 +61,22 @@ namespace Debrief
             {
                 if (!f.Tried) { f.Tried = true; try { Build(f); } catch (Exception e) { Plugin.Log.LogWarning("Effect '" + f.Source.Effect + "' failed: " + e); f.Plumes.Clear(); f.Lasts = 0; } }
                 shown.Add(f);
-                f.Burst?.Show(t - f.Source.T);
-                foreach (var p in f.Plumes) p.Show(t, origin);
-                if (f.Light == null) continue;
-                bool on = t - f.Source.T < f.LightFor;
-                f.Light.enabled = on;
-                if (!on) continue;
-                f.Light.transform.position = U.V(f.Path(t).Pos) + origin;
-                f.Light.intensity = f.Bright * Mathf.PerlinNoise(f.Source.T + t * 3f, 0.5f);
+                // One bad effect is no reason to end the whole replay.
+                try { Show(f, t, origin); }
+                catch (Exception e) { Plugin.Log.LogWarning("Effect '" + f.Source.Effect + "' failed: " + e); Hide(f); f.Plumes.Clear(); f.Burst = null; f.Light = null; f.Lasts = 0; }
             }
+        }
+
+        private static void Show(Fire f, float t, Vector3 origin)
+        {
+            f.Burst?.Show(t - f.Source.T);
+            foreach (var p in f.Plumes) p.Show(t, origin);
+            if (f.Light == null) return;
+            bool on = t - f.Source.T < f.LightFor;
+            f.Light.enabled = on;
+            if (!on) return;
+            f.Light.transform.position = U.V(f.Path(t).Pos) + origin;
+            f.Light.intensity = f.Bright * Mathf.PerlinNoise(f.Source.T + t * 3f, 0.5f);
         }
 
         private static void Hide(Fire f)
@@ -123,7 +130,8 @@ namespace Debrief
                     return puff;
                 }));
             }
-            Object.Destroy(shell);
+            // In some of these effects the outermost object is itself a flame or smoke. That one lives on; an empty shell can go.
+            if (!f.Plumes.Exists(p => p.Uses(shell))) Object.Destroy(shell);
         }
 
         private Track UnitOf(Burning b) => b.Unit >= 0 && b.Unit < rec.Tracks.Count && rec.Tracks[b.Unit].Samples.Count > 0 && rec.Tracks[b.Unit].Kind != UnitKind.Building ? rec.Tracks[b.Unit] : null;

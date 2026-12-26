@@ -14,6 +14,18 @@ namespace Debrief
         internal struct Puff { public float Alpha, Size, Speed, Life, Shorten; public static Puff Of(float alpha) => new Puff { Alpha = alpha, Size = float.NaN, Speed = float.NaN, Life = float.NaN }; }
         private struct Left { public int Number; public Vector3 Pos, Out, Vel; public Puff Puff; }
 
+        /// <summary>
+        /// The effect's own range for a number, copied out once. Unity's curves and gradients point straight into the memory of the
+        /// effect they came from, so using them after that effect is gone crashes the whole game.
+        /// </summary>
+        private readonly struct Span
+        {
+            private readonly float low, high;
+            public Span(ParticleSystem.MinMaxCurve c) { low = c.Evaluate(0, 0); high = c.Evaluate(0, 1); }
+            public float At(float chance) => low + (high - low) * chance;
+            public float Most => Mathf.Max(low, high);
+        }
+
         private readonly ParticleSystem system;
         private readonly Func<float, Core.Pose> path;
         private readonly float from, until; private readonly int salt;
@@ -24,8 +36,8 @@ namespace Debrief
         private readonly float rate, longest;
         private readonly Left[] puffs;
         private readonly ParticleSystem.Particle[] shown;
-        private readonly ParticleSystem.MinMaxCurve life, size, speed, turn;
-        private readonly ParticleSystem.MinMaxGradient color;
+        private readonly Span life, size, speed, turn;
+        private readonly Color[] colors = new Color[17];
         private readonly float spread;
         private bool visible = true;
 
@@ -42,8 +54,10 @@ namespace Debrief
             source.transform.SetParent(air, true);
             system = source;
             var main = system.main;
-            life = main.startLifetime; size = main.startSize; speed = main.startSpeed; turn = main.startRotation; color = main.startColor;
-            longest = Mathf.Clamp(Mathf.Max(life.Evaluate(0, 0), life.Evaluate(0, 1)), 0.05f, 40f);
+            life = new Span(main.startLifetime); size = new Span(main.startSize); speed = new Span(main.startSpeed); turn = new Span(main.startRotation);
+            var tint = main.startColor;
+            for (int i = 0; i < colors.Length; i++) colors[i] = tint.Evaluate(0, i / (colors.Length - 1f));
+            longest = Mathf.Clamp(life.Most, 0.05f, 40f);
             this.rate = Mathf.Clamp(rate, 0.5f, Mathf.Min(200f, 1500f / longest));
             puffs = new Left[Mathf.CeilToInt(this.rate * longest) + 2];
             for (int i = 0; i < puffs.Length; i++) puffs[i].Number = int.MinValue;
@@ -64,14 +78,17 @@ namespace Debrief
             system.Play(false); system.Pause(false);
         }
 
+        public bool Uses(GameObject g) => system != null && system.gameObject == g;
+
         public void Hide()
         {
-            if (!visible) return;
+            if (!visible || system == null) return;
             visible = false; system.gameObject.SetActive(false);
         }
 
         public void Show(float t, Vector3 origin)
         {
+            if (system == null) return;
             float end = until;
             if (t < from || t > end + longest) { Hide(); return; }
             if (!visible) { visible = true; system.gameObject.SetActive(true); }
@@ -94,10 +111,10 @@ namespace Debrief
                     }
                 }
                 if (puff.Puff.Alpha <= 0.004f) continue;
-                float lives = float.IsNaN(puff.Puff.Life) ? life.Evaluate(0, chance) : puff.Puff.Life;
+                float lives = float.IsNaN(puff.Puff.Life) ? life.At(chance) : puff.Puff.Life;
                 if (puff.Puff.Shorten > 1f) lives /= puff.Puff.Shorten;
                 if (age >= lives) continue;
-                float fast = float.IsNaN(puff.Puff.Speed) ? speed.Evaluate(0, chance2) : puff.Puff.Speed;
+                float fast = float.IsNaN(puff.Puff.Speed) ? speed.At(chance2) : puff.Puff.Speed;
                 Vector3 pos, vel;
                 if (attached) { var rot = U.Q(now.Rot); vel = rot * direction * fast; pos = U.V(now.Pos) + rot * offset + vel * age; }
                 else if (carried)
@@ -114,11 +131,12 @@ namespace Debrief
                     float early = Mathf.Min(age, 2.5f);
                     pos = puff.Pos + (vel + push) * age + pull * (early * (age - early * 0.5f));
                 }
-                Color c = color.Evaluate(0, chance2); c.a *= Mathf.Clamp01(puff.Puff.Alpha);
+                float shade = chance2 * (colors.Length - 1); int hue = Mathf.Min((int)shade, colors.Length - 2);
+                Color c = Color.Lerp(colors[hue], colors[hue + 1], shade - hue); c.a *= Mathf.Clamp01(puff.Puff.Alpha);
                 shown[n++] = new ParticleSystem.Particle
                 {
                     position = pos + origin, velocity = vel, startLifetime = lives, remainingLifetime = lives - age, startColor = c, randomSeed = seed | 1u,
-                    startSize = float.IsNaN(puff.Puff.Size) ? size.Evaluate(0, chance) : puff.Puff.Size, rotation = turn.Evaluate(0, chance2) * Mathf.Rad2Deg
+                    startSize = float.IsNaN(puff.Puff.Size) ? size.At(chance) : puff.Puff.Size, rotation = turn.At(chance2) * Mathf.Rad2Deg
                 };
             }
             system.SetParticles(shown, n);

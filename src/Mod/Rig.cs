@@ -192,6 +192,7 @@ namespace Debrief
                     bool local = GameBridge.Read(e, "localSpace") is bool b && b, transonic = GameBridge.Read(e, "transonic") is bool c && c, contrail = GameBridge.Read(e, "contrail") is bool d && d;
                     float often = GameBridge.Value(e, "emitFrequency"), rate = local ? source.emission.rateOverTime.Evaluate(0, 0.5f) : Mathf.Min(50f, often);
                     var keys = curve != null ? curve.keys : new Keyframe[0];
+                    curve = new AnimationCurve(keys);   // our own copy, which stays valid whatever happens to the original
                     float Wet(Track k, float t)
                     {
                         if (t < k.Start || t >= k.DestroyedAt) return 0f;

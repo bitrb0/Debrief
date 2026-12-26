@@ -1,8 +1,8 @@
-# Debrief 0.4.0
+# Debrief 0.4.1
 
 An in-game replay mode for Nuclear Option with two modes: **Cinematic** (a clean picture with film cameras) and **Tactical** (labels, numbers and lists).
 
-Version 0.3.0 was tried in the game. What is new in 0.4.0 passed its tests outside the game and was checked against the game's files, but has not been seen in the game yet.
+Version 0.4.0 could crash the game while a fire or smoke effect was on screen. 0.4.1 fixes that: the replay kept using an effect after it had been removed. The fix was checked outside the game and has not been seen in the game yet.
 
 ## Install
 1. You need BepInEx 5, the mod loader that Nuclear Option mods use. If other mods already work, you have it.
@@ -40,7 +40,7 @@ Replays freeze time, so they only open in single player. Start any single player
 
 "Tacview file" in the list saves a copy that opens in the real Tacview.
 
-## Known gaps in 0.4.0
+## Known gaps in 0.4.1
 - Swing wings, tilting engines, weapon bay doors and gun turrets do not move.
 - Nuclear explosions miss their shock wave.
 - Sound: no sonic booms or voices. An aircraft with several kinds of guns uses the sound of the first.
