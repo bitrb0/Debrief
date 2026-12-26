@@ -41,6 +41,20 @@ namespace Debrief
             if (shelf != null) Object.Destroy(shelf);
         }
 
+        private readonly HashSet<Track> absent = new HashSet<Track>();
+        /// <summary>Finds the recorded buildings that do not stand on the map now, because another mission put them there or they were destroyed since.</summary>
+        public int FindAbsent(Recording rec)
+        {
+            var standing = GameBridge.Standing();
+            foreach (var k in rec.Tracks)
+            {
+                if (k.Kind != UnitKind.Building || k.Samples.Count == 0 || !models.TryGetValue(k.ModelKey, out var model) || model == null) continue;
+                var at = U.V(k.Samples[0].Pos);
+                if (!standing.TryGetValue(k.ModelKey, out var places) || !places.Exists(p => (p - at).sqrMagnitude < 900f)) absent.Add(k);
+            }
+            return absent.Count;
+        }
+
         /// <summary>Puts every puppet where its unit was at time t.</summary>
         public void Show(Recording rec, float t, Vector3 origin, Vector3 eye, bool film)
         {
@@ -48,8 +62,8 @@ namespace Debrief
             bool shifted = origin != lastOrigin; lastOrigin = origin; frame++;
             foreach (var track in rec.Tracks)
             {
-                if (track.Kind == UnitKind.Building) continue;   // the map's own buildings stay in place
-                bool visible = track.ExistsAt(t);
+                if (track.Kind == UnitKind.Building && !absent.Contains(track)) continue;   // the map's own buildings stay in place
+                bool visible = track.ExistsAt(t) && !(track.Kind == UnitKind.Building && t >= track.DestroyedAt);
                 if (track.Kind == UnitKind.Missile && t > Mathf.Min(track.LastSample + 0.1f, float.IsNaN(track.DestroyedAt) ? float.MaxValue : track.DestroyedAt)) visible = false;
                 if (!made.TryGetValue(track, out var g))
                 {

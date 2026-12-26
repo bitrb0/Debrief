@@ -7,16 +7,19 @@ using Object = UnityEngine.Object;
 
 namespace Debrief
 {
-    /// <summary>The game's own fires, smoke and bursts on damaged units, placed where the recording says they started.</summary>
+    /// <summary>
+    /// The game's own fires, smoke and bursts on damaged units, placed where the recording says they started. Unity runs the
+    /// fires as it does in the game, with their own drag, wind and growth, only on the replay's clock.
+    /// </summary>
     internal sealed class Fires
     {
-        private const int Most = 10;
+        private const int Most = 12;
         private const float Reach = 9000f;
 
         private sealed class Fire
         {
-            public Burning Source; public GameObject Effect; public Func<float, Core.Pose> Path; public float Until, Lasts = 60f;
-            public bool Tried; public readonly List<Plume> Plumes = new List<Plume>(); public Light Light; public float Bright, LightFor; public Explosion Burst; public float Distance;
+            public Burning Source; public GameObject Effect; public Func<float, Core.Pose> Path; public float Lasts = 60f, Distance;
+            public bool Tried; public Blaze Blaze; public Explosion Burst;
         }
 
         private readonly List<Fire> all = new List<Fire>(), near = new List<Fire>();
@@ -25,7 +28,8 @@ namespace Debrief
         private readonly Recording rec;
         private readonly Puppets puppets;
         private readonly Transform world;
-        private readonly GameObject air = new GameObject("Debrief fires");
+        private readonly Vector3 wind = GameBridge.Wind;
+        private int turn;
 
         public Fires(Recording rec, Puppets puppets, Transform world)
         {
@@ -37,19 +41,19 @@ namespace Debrief
                 else if (missing.Add(b.Effect)) Plugin.Log.LogWarning("The game's effect '" + b.Effect + "' was not found, so it will not show.");
         }
 
-        public void Destroy() { foreach (var f in all) f.Burst?.Destroy(); Object.Destroy(air); }
+        public void Destroy() { foreach (var f in all) { f.Burst?.Destroy(); f.Blaze?.Destroy(); } }
 
         /// <summary>Each game effect that makes a sound when it goes off, with when and where.</summary>
         public IEnumerable<(GameObject Effect, float T, Vector3 At)> Bursts() => all.Where(f => !GameBridge.IsFire(f.Effect)).Select(f => (f.Effect, f.Source.T, U.V(f.Source.Place)));
 
-        public void Show(float t, Vector3 origin, Vector3 eye)
+        public void Show(float t, Vector3 eye)
         {
             near.Clear();
             foreach (var f in all)
             {
                 float age = t - f.Source.T;
                 if (age < 0 || f.Tried && age > f.Lasts || age > 900f) continue;
-                var at = f.Path != null ? U.V(f.Path(Mathf.Min(t, f.Until)).Pos) : U.V(f.Source.Place);
+                var at = f.Path != null ? U.V(f.Path(t).Pos) : U.V(f.Source.Place);
                 f.Distance = (at - eye).sqrMagnitude;
                 if (f.Distance < Reach * Reach) near.Add(f);
             }
@@ -57,34 +61,28 @@ namespace Debrief
             if (near.Count > Most) { near.Sort((a, b) => a.Distance.CompareTo(b.Distance)); near.RemoveRange(Most, near.Count - Most); }
             foreach (var f in shown) if (!near.Contains(f)) Hide(f);
             shown.Clear();
-            foreach (var f in near)
+            // After a jump every fire has to be worked out again. One per frame keeps that from being felt.
+            bool spare = true; turn++;
+            for (int i = 0; i < near.Count; i++)
             {
-                if (!f.Tried) { f.Tried = true; try { Build(f); } catch (Exception e) { Plugin.Log.LogWarning("Effect '" + f.Source.Effect + "' failed: " + e); f.Plumes.Clear(); f.Lasts = 0; } }
+                var f = near[(i + turn) % near.Count];
                 shown.Add(f);
                 // One bad effect is no reason to end the whole replay.
-                try { Show(f, t, origin); }
-                catch (Exception e) { Plugin.Log.LogWarning("Effect '" + f.Source.Effect + "' failed: " + e); Hide(f); f.Plumes.Clear(); f.Burst = null; f.Light = null; f.Lasts = 0; }
+                try
+                {
+                    if (!f.Tried) { f.Tried = true; Build(f); }
+                    f.Burst?.Show(t - f.Source.T);
+                    if (f.Blaze != null && (f.Blaze.Follows(t) || spare)) { if (!f.Blaze.Follows(t)) spare = false; f.Blaze.Show(t); }
+                }
+                catch (Exception e)
+                {
+                    Plugin.Log.LogWarning("Effect '" + f.Source.Effect + "' failed: " + e);
+                    f.Burst?.Destroy(); f.Blaze?.Destroy(); f.Burst = null; f.Blaze = null; f.Lasts = 0;
+                }
             }
         }
 
-        private static void Show(Fire f, float t, Vector3 origin)
-        {
-            f.Burst?.Show(t - f.Source.T);
-            foreach (var p in f.Plumes) p.Show(t, origin);
-            if (f.Light == null) return;
-            bool on = t - f.Source.T < f.LightFor;
-            f.Light.enabled = on;
-            if (!on) return;
-            f.Light.transform.position = U.V(f.Path(t).Pos) + origin;
-            f.Light.intensity = f.Bright * Mathf.PerlinNoise(f.Source.T + t * 3f, 0.5f);
-        }
-
-        private static void Hide(Fire f)
-        {
-            f.Burst?.Show(-1f);
-            foreach (var p in f.Plumes) p.Hide();
-            if (f.Light != null) f.Light.enabled = false;
-        }
+        private static void Hide(Fire f) { f.Burst?.Show(-1f); f.Blaze?.Hide(); }
 
         private void Build(Fire f)
         {
@@ -93,45 +91,13 @@ namespace Debrief
             {
                 var at = Path(b, false)(b.T);
                 f.Path = t => new Core.Pose { Pos = b.Place, Rot = Quat.Identity };
-                f.Until = b.T; f.Lasts = 20f;
+                f.Lasts = 25f;
                 f.Burst = new Explosion(f.Effect, puppets.Shelf, world, U.V(b.Place), U.Q(at.Rot), (uint)(b.T * 1000f));
                 return;
             }
-            var shell = Object.Instantiate(f.Effect, puppets.Shelf);
-            shell.transform.localPosition = Vector3.zero; shell.transform.localRotation = Quaternion.identity;
-            var script = GameBridge.Find(shell, "DamageParticles").First();
-            bool upright = GameBridge.Read(script, "orientUpward") is bool u && u, stops = GameBridge.Read(script, "stopWhenParentCulled") is bool s && s;
-            f.Path = Path(b, upright);
-            float gone = LastMoment(b);
-            var systems = new List<(ParticleSystem, float, float, float, float)>();
-            foreach (var o in GameBridge.List(script, "systemBehaviours"))
-                if (GameBridge.Read(o, "system") is ParticleSystem p && p != null)
-                    systems.Add((p, GameBridge.Value(o, "fadeDuration"), GameBridge.Value(o, "increaseRateWithSpeed"), GameBridge.Value(o, "reduceOpacityWithSpeed"), GameBridge.Value(o, "reduceLifeWithSpeed")));
-            f.Light = GameBridge.Read(script, "fireLight") as Light; f.LightFor = GameBridge.Value(script, "fireLifetime");
-            if (f.Light != null) { f.Bright = f.Light.intensity; if (f.LightFor <= 0) f.LightFor = 30f; }
-            Shell.Strip(shell); Shell.Quiet(shell);
-            if (f.Light != null) f.Light.transform.SetParent(air.transform, true);
-            float fastest = Mathf.Clamp(f.Path(b.T).Vel.Length, 0f, 400f);
-            f.Until = b.T; f.Lasts = 0;
-            foreach (var (system, fade, moreRate, lessOpacity, lessLife) in systems)
-            {
-                var main = system.main; var emission = system.emission;
-                float length = main.loop && fade <= 0 ? 600f : main.duration, baseRate = emission.rateOverTime.Evaluate(0, 0.5f) + emission.rateOverDistance.Evaluate(0, 0.5f) * fastest, most = baseRate + fastest * moreRate;
-                if (most < 0.01f) continue;
-                float until = stops ? Mathf.Min(b.T + length, gone) : b.T + length;
-                f.Until = Mathf.Max(f.Until, until); f.Lasts = Mathf.Max(f.Lasts, until - b.T + Mathf.Min(40f, main.startLifetime.Evaluate(0, 1f)));
-                var path = f.Path;
-                f.Plumes.Add(new Plume(system, system.transform, shell.transform, air.transform, path, b.T, until, (int)(b.T * 100f) + f.Plumes.Count, most, false, false, true, (t, chance) =>
-                {
-                    float speed = path(t).Vel.Length;
-                    if (chance * most > baseRate + speed * moreRate) return default;
-                    float left = fade > 0 ? Mathf.Clamp01((b.T + length - t) / fade) : 1f;
-                    var puff = Plume.Puff.Of(left / (1f + lessOpacity * speed * 0.01f)); puff.Shorten = speed * lessLife;
-                    return puff;
-                }));
-            }
-            // In some of these effects the outermost object is itself a flame or smoke. That one lives on; an empty shell can go.
-            if (!f.Plumes.Exists(p => p.Uses(shell))) Object.Destroy(shell);
+            f.Path = Path(b, GameBridge.Read(GameBridge.Find(f.Effect, "DamageParticles").First(), "orientUpward") is bool u && u);
+            f.Blaze = new Blaze(f.Effect, puppets.Shelf, world, f.Path, b.T, LastMoment(b), wind);
+            f.Lasts = f.Blaze.Lasts;
         }
 
         private Track UnitOf(Burning b) => b.Unit >= 0 && b.Unit < rec.Tracks.Count && rec.Tracks[b.Unit].Samples.Count > 0 && rec.Tracks[b.Unit].Kind != UnitKind.Building ? rec.Tracks[b.Unit] : null;

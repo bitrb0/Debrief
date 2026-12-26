@@ -13,7 +13,10 @@ namespace Debrief
     internal sealed partial class Theater : MonoBehaviour
     {
         public Recorder Recorder;
-        private sealed class FileRow { public string Path, Title, Detail, Map; }
+        private sealed class FileRow { public string Path, Title, Detail, Map, Mission = ""; public DateTime From, To; }
+
+        // A replay opened from the main menu needs its map first.
+        private FileRow launch; private float launchAt, launchReady; private bool launched, back;
 
         private static readonly float[] speeds = { 0.1f, 0.25f, 0.5f, 1f, 2f, 4f, 8f, 16f };
         private bool picker;
@@ -26,14 +29,17 @@ namespace Debrief
         private Stage stage; private Puppets puppets; private Effects effects; private Look look; private Sounds sounds; private float reflectionsAt, mouseMovedAt; private Vector3 mouseWas;
         private bool Film => Settings.Cinematic.Value;
         private readonly CameraRig rig = new CameraRig();
-        private float time; private int speed = 3; private bool playing, reverse, director, following, panels = true, labels = true, map, dragging, inputTaken;
+        private float time; private int speed = 3; private bool playing, reverse, director, following, panels = true, map, dragging, inputTaken;
+
+        private int labels = 2;   // 0 none, 1 aircraft and missiles, 2 everything
+        private int looking; private Track chosen;   // what the chase camera looks at: 0 nothing special, 1 the current target, 2 the chosen one
 
         public bool Active => stage != null;
 
         // Where the time goes, for the log.
         private readonly System.Diagnostics.Stopwatch watch = new System.Diagnostics.Stopwatch();
         private readonly string[] jobs = { "game", "models", "effects", "sound", "screen" };
-        private readonly double[,] spent = new double[2, 5]; private readonly double[] frames = new double[2], frameTime = new double[2];
+        private readonly double[,] spent = new double[2, 5]; private readonly double[] frames = new double[2], frameTime = new double[2]; private readonly float[] slowest = new float[2];
         private void Spent(int job) { spent[Film ? 1 : 0, job] += watch.Elapsed.TotalMilliseconds; watch.Restart(); }
 
         private void Awake() => useGUILayout = false;   // this mod places everything by hand, which saves a whole extra pass per frame
@@ -45,7 +51,8 @@ namespace Debrief
         {
             try
             {
-                if (Plugin.OpenKey.Value.IsDown()) { if (Active) Close(); else { picker = !picker; message = ""; if (picker) ListFiles(); else GameBridge.RefreshCursor(); } }
+                if (Plugin.OpenKey.Value.IsDown()) { if (Active) Leave(); else if (launch == null) { picker = !picker; message = ""; if (picker) ListFiles(); else GameBridge.RefreshCursor(); } }
+                Launching();
                 if (loading != null && loading.IsCompleted) Loaded();
                 if (exporting != null && exporting.IsCompleted) { message = exporting.IsFaulted ? "Export failed: " + exporting.Exception.GetBaseException().Message : exporting.Result; exporting = null; }
                 if (Active) Keys();
@@ -62,7 +69,7 @@ namespace Debrief
             try
             {
                 if (stage.Broken) { Plugin.Log.LogInfo("The map was unloaded, so the replay closed."); Close(); return; }
-                watch.Restart(); frames[Film ? 1 : 0]++; frameTime[Film ? 1 : 0] += Time.unscaledDeltaTime * 1000.0;
+                watch.Restart(); frames[Film ? 1 : 0]++; frameTime[Film ? 1 : 0] += Time.unscaledDeltaTime * 1000.0; slowest[Film ? 1 : 0] = Mathf.Max(slowest[Film ? 1 : 0], Time.unscaledDeltaTime * 1000f);
                 stage.Hold();
                 if (Input.mousePosition != mouseWas || Input.GetMouseButton(0)) { mouseWas = Input.mousePosition; mouseMovedAt = Time.unscaledTime; }
                 float pace = playing ? speeds[speed] * HitPace() * (reverse ? -1 : 1) : 0f;
@@ -73,6 +80,7 @@ namespace Debrief
                     time = Mathf.Clamp(time, 0, rec.Duration);
                 }
                 if (director) Direct();
+                rig.Look = LookedAt;
                 var origin = GameBridge.Origin;
                 rig.Input(Mathf.Min(Time.unscaledDeltaTime, 0.1f), !MouseOnPanel, dragging);
                 rig.Place(time, origin, Film);
@@ -83,8 +91,11 @@ namespace Debrief
                 origin = GameBridge.Origin;
                 stage.Aim(rig.Position + origin, rig.Rotation, rig.Lens);
                 look.Show(Film, rig.Reach, rig.Lens); Spent(0);
-                puppets.Show(rec, time, origin, stage.Camera.transform.position, Film); Spent(1);
-                effects.Show(rec, time, origin, stage.Camera, Film); Spent(2);
+                // Trouble with one of these spoils part of the picture, which is no reason to end the replay.
+                if (trouble[0] < Enough) try { puppets.Show(rec, time, origin, stage.Camera.transform.position, Film); } catch (Exception e) { Trouble(0, "models", e); }
+                Spent(1);
+                if (trouble[1] < Enough) try { effects.Show(rec, time, origin, stage.Camera, Film); } catch (Exception e) { Trouble(1, "effects", e); }
+                Spent(2);
                 if (sounds != null)
                     try { sounds.Show(time, pace, origin, stage.Camera.transform.position); }
                     catch (Exception e) { Plugin.Log.LogError("Sound is off for this replay: " + e); sounds.Destroy(); sounds = null; }
@@ -98,6 +109,17 @@ namespace Debrief
         {
             if (Active && !stage.Broken) stage.Aim(rig.Position + GameBridge.Origin, rig.Rotation, rig.Lens);
         }
+
+        private const int Enough = 200;
+        private readonly int[] trouble = new int[2];
+        private void Trouble(int job, string what, Exception e)
+        {
+            if (++trouble[job] <= 3) Plugin.Log.LogError("Problem with the " + what + ", the replay goes on: " + e);
+            if (trouble[job] == Enough) Plugin.Log.LogError("The " + what + " are off for the rest of this replay.");
+        }
+
+        /// <summary>What the chase camera should keep in sight, if anything.</summary>
+        private Track LookedAt => director || looking == 0 || rig.Subject == null ? null : looking == 2 ? chosen : analysis.TargetOf(rec, rig.Subject, time);
 
         private void Fail(Exception e)
         {
@@ -132,16 +154,31 @@ namespace Debrief
 
         private void ListFiles()
         {
-            files = new List<FileRow>();
-            if (!Directory.Exists(Plugin.Folder)) return;
-            foreach (var f in new DirectoryInfo(Plugin.Folder).GetFiles("*" + ReplayFile.Extension).OrderByDescending(f => f.LastWriteTimeUtc).Take(200))
+            files = new List<FileRow>(); doomed = null;
+            if (Directory.Exists(Plugin.Folder))
+                foreach (var f in new DirectoryInfo(Plugin.Folder).GetFiles("*" + ReplayFile.Extension))
+                {
+                    if (Recorder.Recording && f.FullName == Path.GetFullPath(Recorder.CurrentFile)) continue;
+                    var row = new FileRow { Path = f.FullName, Title = Path.GetFileNameWithoutExtension(f.Name), From = f.CreationTime, To = f.LastWriteTime };
+                    if (row.Title.Length > 19 && DateTime.TryParseExact(row.Title.Substring(0, 19), "yyyy-MM-dd HH-mm-ss", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var named)) row.From = named;
+                    try { var h = ReplayFile.LoadHeader(f.FullName); row.Map = h.Map; row.Mission = h.Mission; row.Detail = "Map: " + ShortMap(h.Map) + "   " + (f.Length / 1048576f).ToString("0.0") + " MB"; }
+                    catch (Exception e) { row.Detail = e.Message; }
+                    files.Add(row);
+                }
+            files.Sort((a, b) => b.From.CompareTo(a.From));
+            Arrange();
+        }
+
+        /// <summary>Removes a recording for good. The window has asked twice by now.</summary>
+        private void Delete(FileRow row)
+        {
+            try
             {
-                if (Recorder.Recording && f.FullName == Path.GetFullPath(Recorder.CurrentFile)) continue;
-                var row = new FileRow { Path = f.FullName, Title = Path.GetFileNameWithoutExtension(f.Name) };
-                try { var h = ReplayFile.LoadHeader(f.FullName); row.Map = h.Map; row.Detail = "Map: " + ShortMap(h.Map) + "   " + (f.Length / 1048576f).ToString("0.0") + " MB"; }
-                catch (Exception e) { row.Detail = e.Message; }
-                files.Add(row);
+                if (Recorder.Recording && string.Equals(row.Path, Path.GetFullPath(Recorder.CurrentFile), StringComparison.OrdinalIgnoreCase)) return;
+                File.Delete(row.Path); message = "Deleted " + row.Title + ".";
             }
+            catch (Exception e) { message = "Could not delete it: " + e.Message; }
+            ListFiles();
         }
 
         private static string ShortMap(string map) => string.IsNullOrEmpty(map) ? "unknown" : Path.GetFileNameWithoutExtension(map.TrimEnd('/', '\\'));
@@ -149,26 +186,79 @@ namespace Debrief
         private bool CanWatch(out string why)
         {
             why = "";
-            if (GameBridge.IsMultiplayer) why = "Replays freeze time, so they only open in single player. Leave this match, start any single player mission on the same map, then press " + Plugin.OpenKey.Value + ".";
-            else if (!GameBridge.MissionRunning || GameBridge.MainCamera == null) why = "Start any single player mission on the replay's map first, then press " + Plugin.OpenKey.Value + ".";
+            if (GameBridge.Loading) why = "The game is still loading.";
+            else if (GameBridge.IsMultiplayer) why = "Replays freeze time, so they only open in single player. Leave this match, start any single player mission on the same map, then press " + Plugin.OpenKey.Value + ".";
+            else if (!GameBridge.MissionRunning || GameBridge.MainCamera == null) why = "Replays open from the main menu or from a running single player mission.";
             return why == "";
         }
 
         private void Watch(FileRow row)
         {
-            if (loading != null) return;
+            if (loading != null || launch != null) return;
+            if (GameBridge.InMenu) { Launch(row); return; }
             if (!CanWatch(out message)) return;
             loadingRow = row; message = "Loading " + row.Title + "...";
             string path = row.Path; var wishes = Settings.ForDirector();
             loading = Task.Run(() => { var r = ReplayFile.Load(path); var a = Analysis.Of(r); return (r, a, Director.Plan(r, a, wishes)); });
         }
 
+        // ---- from the main menu ----
+
+        private void Launch(FileRow row)
+        {
+            Recorder.Off = true;
+            try { GameBridge.StartMap(row.Map, row.Mission); }
+            catch (Exception e)
+            {
+                e = e is System.Reflection.TargetInvocationException && e.InnerException != null ? e.InnerException : e;
+                Recorder.Off = false; Plugin.Log.LogError("The map did not start: " + e); message = "Could not load the map: " + e.Message; return;
+            }
+            launch = row; launchAt = Time.unscaledTime; launchReady = float.NaN; launched = true; picker = false;
+        }
+
+        private void Launching()
+        {
+            bool menu = (launched || Recorder.Off || back) && GameBridge.InMenu;
+            if (launch == null)
+            {
+                if (!menu) return;
+                launched = false; Recorder.Off = false;
+                if (back) { back = false; picker = true; message = ""; ListFiles(); }
+                return;
+            }
+            float waited = Time.unscaledTime - launchAt;
+            if (waited > 240f || waited > 10f && menu)
+            {
+                launch = null; launched = !menu; picker = true; ListFiles(); message = "The map did not load. Details are in the game's log.";
+                return;
+            }
+            if (GameBridge.Loading || !GameBridge.MissionRunning || GameBridge.MainCamera == null) { launchReady = float.NaN; return; }
+            // Give the mission a moment to put up its buildings and screens.
+            if (float.IsNaN(launchReady)) launchReady = Time.unscaledTime;
+            if (Time.unscaledTime - launchReady < 2.5f) return;
+            var row = launch; launch = null; picker = true; Watch(row);
+        }
+
+        /// <summary>Ends the replay. One that was opened from the main menu goes back there.</summary>
+        private void Leave()
+        {
+            Close(); picker = false;
+            if (launched) ToMenu();
+        }
+
+        private void ToMenu()
+        {
+            launched = false; back = true; picker = false;
+            try { GameBridge.LeaveMission(); } catch (Exception e) { back = false; Plugin.Log.LogError("Could not go back to the main menu: " + e); }
+        }
+
         private void WatchCurrent()
         {
             if (!CanWatch(out message)) return;
             string path = Recorder.CurrentFile;
-            Recorder.Paused = true; Recorder.Stop();
+            Recorder.Pause();
             Watch(new FileRow { Path = path, Title = "this match", Map = GameBridge.MapName });
+            if (loading == null) Recorder.Resume();
         }
 
         private void Export(FileRow row)
@@ -186,12 +276,12 @@ namespace Debrief
         private void Loaded()
         {
             var done = loading; loading = null;
-            Recorder.Paused = false;   // recording goes on if the replay does not open
+            Recorder.Resume();   // recording goes on if the replay does not open
             if (done.IsFaulted) { message = "Could not open it: " + done.Exception.GetBaseException().Message; return; }
             if (!CanWatch(out message)) return;
             (rec, analysis, cuts) = done.Result;
             if (rec.Duration < 1f || rec.Tracks.Count == 0) { message = "That recording is empty."; return; }
-            Recorder.Paused = true; Recorder.Stop();
+            Recorder.Pause();
             Palette.Reset(rec.Tracks.Where(k => k.Player != "" && k.Player == rec.LocalPlayer).Select(k => k.Side).FirstOrDefault(s => s != ""));
             foreach (var k in rec.Tracks) Palette.Of(k.Side);
             stage = new Stage(GameBridge.MainCamera);
@@ -199,10 +289,11 @@ namespace Debrief
             puppets = new Puppets();
             // Pipelines, cranes and tunnels stand on the map already, so they need no look-alike. Older recordings do not say so.
             foreach (var k in rec.Tracks) if (k.Kind == UnitKind.Other && puppets.Models.TryGetValue(k.ModelKey, out var m) && GameBridge.KindOf(m) == UnitKind.Building) k.Kind = UnitKind.Building;
+            int absent = puppets.FindAbsent(rec); if (absent > 0) Plugin.Log.LogInfo(absent + " recorded buildings are not on the map now, so they get look-alikes.");
             effects = new Effects(rec, puppets);
             look = new Look(GameBridge.LookLayer);
             try { sounds = new Sounds(rec, puppets, effects); } catch (Exception e) { Plugin.Log.LogError("This replay has no sound: " + e); }
-            Array.Clear(spent, 0, spent.Length); Array.Clear(frames, 0, 2); Array.Clear(frameTime, 0, 2); PrepareMap(); opened.Clear(); rowsAt = -1f; following = false;
+            Array.Clear(spent, 0, spent.Length); Array.Clear(frames, 0, 2); Array.Clear(frameTime, 0, 2); Array.Clear(slowest, 0, 2); Array.Clear(trouble, 0, 2); looking = 0; chosen = null; lookOpen = false; PrepareMap(); opened.Clear(); rowsAt = -1f; following = false;
             Settings.HoldSaving(true); reflectionsAt = 0; mouseMovedAt = Time.unscaledTime; setup = false;
             picker = false; time = 0; playing = true; reverse = false; speed = 3; map = false; panels = true;
             rig.Subject = rec.Tracks.Where(k => k.IsFlyer && k.Samples.Count > 1).OrderByDescending(k => k.Player != "" && k.Player == rec.LocalPlayer).ThenByDescending(k => k.Player != "").FirstOrDefault()
@@ -222,7 +313,7 @@ namespace Debrief
             if (stage != null) Plugin.Log.LogInfo("Replay closed. Units shown as plain shapes: " + (puppets != null ? puppets.StandIns : 0) + ".");
             // Each step on its own: whatever else goes wrong, the game must get its camera and clock back.
             for (int m = 0; stage != null && m < 2; m++)
-                if (frames[m] > 0) Plugin.Log.LogInfo("Average frame in " + (m == 1 ? "Cinematic" : "Tactical") + ": " + (frameTime[m] / frames[m]).ToString("0.0") + " ms. Debrief's share: " + string.Join(", ", jobs.Select((j, i) => j + " " + (spent[m, i] / frames[m]).ToString("0.00"))) + ".");
+                if (frames[m] > 0) Plugin.Log.LogInfo("Average frame in " + (m == 1 ? "Cinematic" : "Tactical") + ": " + (frameTime[m] / frames[m]).ToString("0.0") + " ms over " + frames[m] + " frames, slowest " + slowest[m].ToString("0") + " ms. Debrief's share: " + string.Join(", ", jobs.Select((j, i) => j + " " + (spent[m, i] / frames[m]).ToString("0.00"))) + ".");
             if (stage != null) try { Settings.HoldSaving(false); } catch (Exception e) { Plugin.Log.LogError(e); }
             try { look?.Destroy(); } catch (Exception e) { Plugin.Log.LogError(e); }
             try { sounds?.Destroy(); } catch (Exception e) { Plugin.Log.LogError(e); }
@@ -230,7 +321,7 @@ namespace Debrief
             try { puppets?.Destroy(); } catch (Exception e) { Plugin.Log.LogError(e); }
             try { stage?.Close(); } catch (Exception e) { Plugin.Log.LogError(e); Time.timeScale = 1f; }
             effects = null; look = null; sounds = null; puppets = null; stage = null; rec = null; analysis = null; cuts = null;
-            if (Recorder != null) Recorder.Paused = false;
+            if (Recorder != null) Recorder.Resume();
         }
 
         // ---- controls ----
@@ -249,7 +340,7 @@ namespace Debrief
             if (Input.GetKeyDown(KeyCode.N)) NextEvent();
             if (Input.GetKeyDown(KeyCode.Tab)) NextUnit(Input.GetKey(KeyCode.LeftShift) ? -1 : 1);
             if (Input.GetKeyDown(KeyCode.H)) panels = !panels;
-            if (Input.GetKeyDown(KeyCode.L)) labels = !labels;
+            if (Input.GetKeyDown(KeyCode.L)) labels = (labels + 2) % 3;
             if (Input.GetKeyDown(KeyCode.T)) effects.Trails = !effects.Trails;
             if (Input.GetKeyDown(KeyCode.M)) map = !map;
             if (Input.GetKeyDown(KeyCode.Alpha1)) Use(CameraKind.Chase);
@@ -261,7 +352,8 @@ namespace Debrief
             if (Input.GetKeyDown(KeyCode.Alpha0)) director = !director;
             if (Input.GetKeyDown(KeyCode.F)) following = !following;
             if (Input.GetKeyDown(KeyCode.C)) Settings.Cinematic.Value = !Film;
-            if (Input.GetKeyDown(KeyCode.V)) setup = !setup;
+            if (Input.GetKeyDown(KeyCode.V)) { setup = !setup; lookOpen = false; }
+            if (Input.GetKeyDown(KeyCode.G)) LookAt(looking == 0 ? 1 : 0, null);
         }
 
         private static float Step => Input.GetKey(KeyCode.LeftShift) ? 1f : 10f;
@@ -280,6 +372,14 @@ namespace Debrief
             if (k.Kind == UnitKind.Missile && k.Owner >= 0 && k.Owner < rec.Tracks.Count) opened.Add(rec.Tracks[k.Owner]);
             rowsAt = -1f;
             if (rig.Kind == CameraKind.Free) rig.Kind = CameraKind.Chase;
+        }
+
+        /// <summary>Only the chase camera can keep something else in sight, so choosing something switches to it.</summary>
+        private void LookAt(int what, Track whom)
+        {
+            looking = what; chosen = whom;
+            if (what == 0) return;
+            director = false; rig.Kind = CameraKind.Chase; rig.ResetView();
         }
 
         private void NextEvent()

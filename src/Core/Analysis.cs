@@ -66,6 +66,35 @@ namespace Debrief.Core
             return s;
         }
 
+        /// <summary>
+        /// Whom a unit is after at a moment. A missile has its own target. A pilot has the one they selected; where that was not
+        /// recorded, the target of a shot that is in the air or about to be fired counts, and otherwise the nearest enemy.
+        /// </summary>
+        public Track TargetOf(Recording rec, Track k, float t)
+        {
+            if (k == null || k.Samples.Count == 0) return null;
+            if (k.Kind == UnitKind.Missile) { var own = Find(rec, k.Target); return own != null && own.ExistsAt(t) ? own : null; }
+            var aim = Find(rec, k.AimAt(t));
+            if (aim != null && aim.ExistsAt(t)) return aim;
+            Track best = null; float when = float.MaxValue;
+            foreach (var s in Shots)
+                if (s.Shooter == k && s.Target != null && s.Target.ExistsAt(t) && t > s.Launch - 8f && t < s.End + 2f && Math.Abs(t - s.Launch) < when) { when = Math.Abs(t - s.Launch); best = s.Target; }
+            return best ?? NearestEnemy(rec, k, t);
+        }
+
+        /// <summary>Aircraft count before anything on the ground.</summary>
+        public static Track NearestEnemy(Recording rec, Track me, float t)
+        {
+            Track best = null; float bestD = float.MaxValue; var from = me.At(t).Pos;
+            foreach (var k in rec.Tracks)
+            {
+                if (k == me || k.Kind == UnitKind.Missile || k.Kind == UnitKind.Building || k.Kind == UnitKind.Other || k.Side == me.Side || k.Side == "" || !k.AliveAt(t)) continue;
+                float d = Vec3.Distance(k.At(t).Pos, from) + (k.IsFlyer ? 0f : 100000f);
+                if (d < bestD) { bestD = d; best = k; }
+            }
+            return best;
+        }
+
         private static void Closest(Track m, Track target, float from, float to, float step, Shot s)
         {
             int n = (int)Math.Ceiling((to - from) / step);

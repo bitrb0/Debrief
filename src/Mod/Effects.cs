@@ -24,6 +24,7 @@ namespace Debrief
         private readonly Gunfire guns;
         private readonly Transform world = new GameObject("Debrief explosions").transform;
         private readonly Puppets puppets;
+        private readonly Recording rec;
         private readonly Fires fires;
         /// <summary>Units whose damage was recorded, so that nothing has to be made up for them.</summary>
         private readonly HashSet<int> told = new HashSet<int>();
@@ -31,7 +32,7 @@ namespace Debrief
 
         public Effects(Recording rec, Puppets puppets)
         {
-            this.puppets = puppets;
+            this.puppets = puppets; this.rec = rec;
             lineLook = new Material(U.FlatShader);
             glow = new Texture2D(64, 64, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
             for (int y = 0; y < 64; y++)
@@ -55,7 +56,9 @@ namespace Debrief
                 if (k.Samples.Count == 0) continue;
                 float t = k.DestroyedAt;
                 if (k.Kind == UnitKind.Missile) { if (float.IsNaN(t)) t = k.RemovedAt; }
-                if (float.IsNaN(t) || k.IsFlyer && told.Contains(k.Index)) continue;
+                if (float.IsNaN(t)) continue;
+                // Newer recordings hold every effect the game made when something was destroyed, so nothing is made up on top of that.
+                if (k.Kind != UnitKind.Missile && (told.Contains(k.Index) || rec.Fires.Count > 0)) continue;
                 blasts.Add(new Blast { T = t, At = U.V(k.At(Mathf.Min(t, k.LastSample)).Pos), Size = k.Kind == UnitKind.Missile ? 9f : Mathf.Clamp(k.Size * 1.3f, 8f, 90f), ModelKey = k.Kind == UnitKind.Missile ? k.ModelKey : "" });
             }
         }
@@ -75,7 +78,7 @@ namespace Debrief
             Vector3 pace = gone > 0.001f && gone < 0.2f ? (eye - lastEye) / (t - lastTime) : Vector3.zero;
             lastEye = eye; lastTime = t;
             guns.Show(rec, t, origin, cam, pace.sqrMagnitude < 4e6f ? pace : Vector3.zero);
-            fires.Show(t, origin, eye);
+            fires.Show(t, eye);
             foreach (var k in rec.Tracks)
             {
                 bool missile = k.Kind == UnitKind.Missile;
@@ -106,7 +109,7 @@ namespace Debrief
             }
             foreach (var b in blasts)
             {
-                bool real = film && Real(b, t, eye);
+                bool real = Real(b, t, eye);
                 if (!real) b.Real?.Show(-1f);
                 Draw(b, real ? -1f : t, origin, cam);
             }
@@ -139,9 +142,18 @@ namespace Debrief
             bool ground = Physics.Raycast(at + Vector3.up * 25f, Vector3.down, out var hit, 40f, ~0, QueryTriggerInteraction.Ignore) && hit.rigidbody == null && hit.point.y > world.position.y + 0.5f;
             bool low = ground && at.y - hit.point.y < 8f, sea = !ground && b.At.y < 6f;
             if (low) up = hit.normal;
-            b.Effect = (sea ? GameBridge.Blast(from, b.At.y < 0.5f ? "underwaterEffect" : "waterSurfaceEffect") : low ? GameBridge.Blast(from, "terrainEffect") : null) ?? GameBridge.Blast(from, "airEffect") ?? GameBridge.Blast(from, "armorEffect");
+            // What a direct hit on something solid looks like is much smaller than a hit on the ground next to it.
+            var hitArmor = b.ModelKey != "" && Struck(b) ? GameBridge.Blast(from, "armorEffect") : null;
+            b.Effect = hitArmor ?? (sea ? GameBridge.Blast(from, b.At.y < 0.5f ? "underwaterEffect" : "waterSurfaceEffect") : low ? GameBridge.Blast(from, "terrainEffect") : null) ?? GameBridge.Blast(from, "airEffect") ?? GameBridge.Blast(from, "armorEffect");
             b.Spot = low ? hit.point - world.position : b.At; b.Facing = sea ? Quaternion.identity : Quaternion.LookRotation(up);
             return b.Effect != null;
+        }
+
+        private bool Struck(Blast b)
+        {
+            foreach (var k in rec.Tracks)
+                if (k.Kind != UnitKind.Missile && k.Kind != UnitKind.Building && k.ExistsAt(b.T) && Vector3.Distance(U.V(k.At(b.T).Pos), b.At) < k.Size * 0.6f) return true;
+            return false;
         }
 
         /// <summary>Everything that goes off between two moments, for the sound.</summary>

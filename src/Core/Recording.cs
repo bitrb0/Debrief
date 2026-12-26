@@ -106,6 +106,15 @@ namespace Debrief.Core
 
         public readonly List<Piece> Pieces = new List<Piece>();
 
+        /// <summary>Whom its pilot had selected from each moment on: the index of a track, or -1 for nobody.</summary>
+        public readonly List<KeyValuePair<float, int>> Aims = new List<KeyValuePair<float, int>>();
+        public int AimAt(float t)
+        {
+            int lo = 0, hi = Aims.Count;
+            while (lo < hi) { int mid = (lo + hi) / 2; if (Aims[mid].Key <= t) lo = mid + 1; else hi = mid; }
+            return lo == 0 ? -1 : Aims[lo - 1].Value;
+        }
+
         private int hint;
 
         public string Label => !string.IsNullOrEmpty(Player) ? Player + " (" + TypeLabel + ")" : !string.IsNullOrEmpty(Name) ? Name : TypeLabel;

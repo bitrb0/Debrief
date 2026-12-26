@@ -10,6 +10,7 @@ namespace Debrief
     {
         public static ConfigEntry<bool> Cinematic, SlowHits, Launches, Missiles, Kills, Flying, PlayersOnly;
         public static ConfigEntry<float> Distance, Height, Side, Lens, Delay, Shake, MotionBlur, Focus, Detail, Volume, ShotLength;
+        public static ConfigEntry<ChaseStyle> Chase;
         public static readonly Dictionary<CameraKind, ConfigEntry<bool>> Angles = new Dictionary<CameraKind, ConfigEntry<bool>>();
         private static ConfigFile file;
 
@@ -22,6 +23,7 @@ namespace Debrief
             Distance = Range("Camera", "Distance", 1f, 0.4f, 4f, "How far the camera stands from what it follows.");
             Height = Range("Camera", "Height", 0f, -1f, 1f, "Lower or higher than normal.");
             Side = Range("Camera", "Side", 0f, -180f, 180f, "Turns the chase camera around the aircraft, in degrees.");
+            Chase = f.Bind("Camera", "ChaseStyle", ChaseStyle.Follow, "Follow: the chase camera rolls and pitches with the aircraft. Level: it keeps the horizon level and only follows the heading. Unlocked: it keeps its own direction.");
             Lens = Range("Camera", "Zoom", 45f, 12f, 100f, "Field of view in degrees. Smaller zooms in.");
             Delay = Range("Camera", "Delay", 0.35f, 0f, 1.5f, "How late the chase camera follows turns, in seconds.");
             Shake = Range("Camera", "Shake", 0.25f, 0f, 1f, "Camera shake in Cinematic mode.");

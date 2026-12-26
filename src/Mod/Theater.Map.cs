@@ -39,9 +39,9 @@ namespace Debrief
         private void DrawMap()
         {
             var ev = Event.current; bool paint = ev.type == EventType.Repaint;
-            float high = viewH - 200, wide = Film ? W - 380 : W - 376 - 362 - 16;
+            float high = viewH - 200, wide = Film ? W - 450 : W - 376 - 432 - 16;
             if (Film && !following) wide = W - 48;
-            mapArea = new Rect(Film && !following ? 24 : 362, 72, wide, high);
+            mapArea = new Rect(Film && !following ? 24 : 432, 72, wide, high);
             var frame = new Rect(mapArea.x - 4, mapArea.y - 4, mapArea.width + 8, mapArea.height + 8);
             coveredNext.Add(frame);
             if (mapFollows && rig.Subject != null && rig.Subject.Samples.Count > 0) { var p = rig.Subject.At(time).Pos; mapMiddle = new Vector2(p.X, p.Z); }
@@ -52,7 +52,7 @@ namespace Debrief
             Rect fit = new Rect(bx, by, 90, 30), follow = new Rect(bx + 96, by, 130, 30), less = new Rect(bx + 232, by, 42, 30), more = new Rect(bx + 280, by, 42, 30);
             if (!paint) MapButtons(fit, follow, less, more);
             // The settings panel lies on top of the map.
-            if (!(setup && setupArea.Contains(ev.mousePosition) && !mapHeld)) MapMouse(ev);
+            if (!((setup && setupArea.Contains(ev.mousePosition) || lookOpen && lookArea.Contains(ev.mousePosition)) && !mapHeld)) MapMouse(ev);
             if (!paint && ev.type != EventType.MouseUp) return;
 
             if (paint)

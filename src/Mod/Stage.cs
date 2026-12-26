@@ -54,20 +54,27 @@ namespace Debrief
             foreach (var r in Object.FindObjectsOfType<ParticleSystemRenderer>()) Hide(r);
             foreach (var r in Object.FindObjectsOfType<TrailRenderer>()) Hide(r);
             // The game's screens are made see-through and not switched off: their scripts keep running and need them.
-            foreach (var c in Object.FindObjectsOfType<Canvas>())
-            {
-                if (!c.isRootCanvas || !c.enabled) continue;
-                var group = c.GetComponent<CanvasGroup>();
-                bool mine = group == null;
-                if (mine) group = c.gameObject.AddComponent<CanvasGroup>();
-                screens.Add(new Screen { Group = group, Added = mine, Alpha = group.alpha, Clicks = group.blocksRaycasts, Active = group.interactable });
-            }
+            HideScreens(); lateScreens = Time.unscaledTime + 10f;
             if (Patches.CanHoldCamera) Patches.CameraHeld = true; else if (manager != null) manager.enabled = false;
             if (cockpit != null) cockpit.enabled = false;
             Camera.transform.SetParent(null, true);
             Camera.nearClipPlane = 0.3f;
             GameBridge.CameraMode = GameBridge.OutsideCameraMode;
             Hold();
+        }
+
+        private float lateScreens, nextLook;
+        private void HideScreens()
+        {
+            foreach (var c in Object.FindObjectsOfType<Canvas>())
+            {
+                if (!c.isRootCanvas || !c.enabled) continue;
+                var group = c.GetComponent<CanvasGroup>();
+                if (group != null && screens.Exists(s => s.Group == group)) continue;
+                bool mine = group == null;
+                if (mine) group = c.gameObject.AddComponent<CanvasGroup>();
+                screens.Add(new Screen { Group = group, Added = mine, Alpha = group.alpha, Clicks = group.blocksRaycasts, Active = group.interactable });
+            }
         }
 
         private static void Hide(Renderer r) { if (r.enabled) { r.enabled = false; hidden.Add(r); } }
@@ -77,6 +84,8 @@ namespace Debrief
         {
             Time.timeScale = 0f;
             AudioListener.pause = true;
+            // A mission that has just started may still be putting up screens.
+            if (Time.unscaledTime < lateScreens && Time.unscaledTime > nextLook) { nextLook = Time.unscaledTime + 0.5f; HideScreens(); }
             foreach (var s in screens) if (s.Group != null) { s.Group.alpha = 0f; s.Group.blocksRaycasts = false; s.Group.interactable = false; }
         }
 

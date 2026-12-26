@@ -21,7 +21,7 @@ namespace Debrief
         private static readonly Dictionary<string, Type> types = new Dictionary<string, Type>();
         private static readonly Dictionary<(Type, string), MemberInfo> members = new Dictionary<(Type, string), MemberInfo>();
         private static readonly List<string> report = new List<string>();
-        private static Type unit, registry, aircraft, missile, ship, vehicle, building, scenery, rotor, definition, cameras, missions, game, datum, cursor, exposure, level, part, fire, mapSettings, sound, rewired, hardpoint, weapon, mount, encyclopedia, assets, bullets, probes;
+        private static Type unit, registry, aircraft, missile, ship, vehicle, building, scenery, rotor, definition, cameras, missions, game, datum, cursor, exposure, level, part, fire, mapSettings, sound, rewired, hardpoint, weapon, mount, encyclopedia, assets, bullets, probes, network, loader;
 
         /// <summary>True when there is enough of the game to record with.</summary>
         public static bool CanRecord { get; private set; }
@@ -45,13 +45,13 @@ namespace Debrief
             if (cameras != null) foreach (var n in new[] { "CheckOriginShift", "cameraMode", "sunObject", "moonObject" }) Note("CameraStateManager." + n, Member(cameras, n) != null);
             part = Need("UnitPart", "damageMaterial", "hitPoints", "parentUnit", "disintegrateObjects", "disintegrationEffects");
             foreach (var n in new[] { "InvokeDamage", "Break", "UnitPart_OnParentDetach", "SpawnFragments" }) Note("UnitPart." + n, MethodOf("UnitPart", n) != null);
-            fire = Need("DamageParticles", "systemBehaviours", "fireLight", "orientUpward", "Awake"); mapSettings = Need("MapSettings", "MapImage", "MapSize"); if (level != null) Note("LevelInfo.LoadedMapSettings", Member(level, "LoadedMapSettings") != null);
+            fire = Need("DamageParticles", "systemBehaviours", "fireLight", "fireLifetime", "orientUpward", "stopWhenParentCulled", "Awake"); if (level != null) Note("LevelInfo.windVelocity", Member(level, "windVelocity") != null); mapSettings = Need("MapSettings", "MapImage", "MapSize"); if (level != null) Note("LevelInfo.LoadedMapSettings", Member(level, "LoadedMapSettings") != null);
             if (definition != null) foreach (var n in new[] { "mapIcon", "mapOrient", "mapIconSize", "width" }) Note("UnitDefinition." + n, Member(definition, n) != null);
             sound = Need("SoundManager", "i", "EffectsMixer", "HeavyEffectsMixer"); Need("ExplosionAudio", "explosionSounds"); Need("AudioMixerVolume"); Note("AudioMixerVolume.SetEffectsAudioFilterStrength", MethodOf("AudioMixerVolume", "SetEffectsAudioFilterStrength") != null);
             Need("Turbojet", "turbineSpoolAudio", "turbineIntakeAudio", "exteriorSpoolSound", "turbineAudioBasePitch", "turbineAudioPitchRange", "turbineAudioVolume"); Need("Turbofan", "turbineSpoolAudio", "turbineIntakeAudio", "exteriorSpoolSound", "turbineAudioBasePitch", "turbineAudioPitchRange", "turbineAudioVolume");
-            Need("DuctedFan", "fanSource", "exteriorSound", "unthrottledVolume", "throttledVolume", "pitch"); Need("Gun", "fireSounds", "fireStart", "fireSustained", "fireEnd", "volume", "pitch");
+            Need("DuctedFan", "fanSource", "exteriorSound", "unthrottledVolume", "throttledVolume", "pitch"); Need("Gun", "fireSounds", "fireStart", "fireSustained", "fireEnd", "volume", "pitch", "pitchVariation", "fireRate");
             if (unit != null) foreach (var n in new[] { "partLookup", "unitState" }) Note("Unit." + n, Member(unit, n) != null);
-            if (aircraft != null) foreach (var n in new[] { "cockpitRenderers", "exteriorRenderers" }) Note("Aircraft." + n, Member(aircraft, n) != null);
+            if (aircraft != null) foreach (var n in new[] { "cockpitRenderers", "exteriorRenderers", "distantAudio", "useDirectionalAudio", "turbineAirAudio", "turbineAirExteriorSound", "intakeAirAudio", "intakeAirDistantAudio", "exhaustAirMaxAudio", "exhaustAirMinAudio", "exhaustAirDistantAudio", "turbineAirBasePitch", "turbineAirPitchRange", "flightSoundVolume" }) Note("Aircraft." + n, Member(aircraft, n) != null);
             if (definition != null) Note("UnitDefinition.unitPrefab", Member(definition, "unitPrefab") != null);
             if (aircraft != null) foreach (var n in new[] { "GetInputs", "weaponManager" }) Note("Aircraft." + n, Member(aircraft, n) != null);
             Need("LandingGear", "gearHinge", "hingeFoldMotion", "hingeBaseAngles", "foldDegrees", "foldSpeed", "strutRotationTransform", "strutRotation", "unsprung", "gearDoors", "movingParts");
@@ -61,13 +61,16 @@ namespace Debrief
             Need("JetNozzle", "afterburners", "heatHaze"); Need("TurbineEngine", "heatHazeParticles", "volume"); Need("VaporEffect", "emitters");
             Need("TrailEmitter", "trailSystem", "emitTransform", "emitDelay", "emitLifetime", "segmentLength", "opacity", "opacityVariation", "scaleVariation");
             Need("VaporEmitter", "particles", "alphaThresholdVelocity", "localSpace", "transonic", "contrail", "emitFrequency", "emitTransforms");
-            if (missile != null) foreach (var n in new[] { "motors", "foldingFins", "warhead", "flightSound" }) Note("Missile." + n, Member(missile, n) != null);
+            if (missile != null) foreach (var n in new[] { "motors", "foldingFins", "warhead", "flightSound", "basePitch", "pitchRange", "maxPitchSpeed" }) Note("Missile." + n, Member(missile, n) != null);
             Need("ControlInputs", "pitch", "roll", "yaw", "throttle", "brake", "customAxis1");
-            Need("WeaponManager", "hardpointSets"); Need("HardpointSet", "hardpoints"); hardpoint = Need("Hardpoint", "mount", "spawnedPrefab", "transform"); Note("Hardpoint.ShowPylon", MethodOf("Hardpoint", "ShowPylon") != null); weapon = Need("Weapon");
-            mount = Need("WeaponMount", "jsonKey", "prefab", "Cargo"); encyclopedia = Need("Encyclopedia", "WeaponLookup"); assets = Need("GameAssets", "i", "tracer");
+            Need("WeaponManager", "hardpointSets", "targetList"); Need("HardpointSet", "hardpoints"); hardpoint = Need("Hardpoint", "mount", "spawnedPrefab", "transform"); Note("Hardpoint.ShowPylon", MethodOf("Hardpoint", "ShowPylon") != null); weapon = Need("Weapon");
+            mount = Need("WeaponMount", "jsonKey", "prefab", "Cargo"); encyclopedia = Need("Encyclopedia", "WeaponLookup"); assets = Need("GameAssets", "i", "tracer", "sonicBoom");
             bullets = Need("BulletSim", "bullets", "owner"); Note("BulletSim.AddBullet", MethodOf("BulletSim", "AddBullet") != null); probes = Need("ReflectionProbeManager", "i", "UpdateReflectionProbe");
             rewired = Type.GetType("Rewired.ReInput, Rewired_Core"); Note("Rewired.ReInput.controllers", rewired != null && Member(rewired, "controllers") != null);
             if (unit != null) foreach (var n in new[] { "disabled", "unitName", "definition", "persistentID", "NetworkHQ" }) Note("Unit." + n, Member(unit, n) != null);
+            network = Need("NetworkManagerNuclearOption", "i", "IsLoadingScene"); loader = Need("MapLoader", "i"); Need("MissionGroup", "AllGroups"); Need("MissionKey", "Name"); Need("Mission", "MapKey"); Need("MapKey", "Path"); Need("MapDetails", "JsonKey"); Need("NewMissionConfig");
+            foreach (var (t, m) in new[] { ("MissionGroup", "Init"), ("MissionSaveLoad", "TryLoad"), ("MissionManager", "SetMission"), ("MissionManager", "NewMission"), ("MapLoader", "TryResolveKey"), ("NewMissionConfig", "DefaultMission"), ("NetworkManagerNuclearOption", "StartHost"), ("NetworkManagerNuclearOption", "Stop") }) Note(t + "." + m + "()", MethodOf(t, m) != null);
+            Note("HostOptions()", NewHost() != null); if (game != null) Note("GameManager.eventSystem", Member(game, "eventSystem") != null);
             CanRecord = unit != null && registry != null && Member(registry, "allUnits") != null;
         }
 
@@ -153,6 +156,65 @@ namespace Debrief
         /// <summary>The game slides the whole world around to keep numbers small. This is where the map's true origin is now.</summary>
         public static Vector3 Origin => Read(datum, null, "originPosition") is Vector3 v ? v : Vector3.zero;
 
+        public static Vector3 Wind => Vector(Read(level, null, "i"), "windVelocity");
+
+        // ---- starting a mission to watch a replay in ----
+
+        public static bool InMenu => Text(Read(game, null, "gameState")) == "Menu" && !Loading;
+        public static bool Loading => Read(network, null, "IsLoadingScene") is bool b && b;
+
+        private static ConstructorInfo NewHost()
+        {
+            if (!types.TryGetValue("HostOptions", out var host) || !types.TryGetValue("SocketType", out var socket) || !types.TryGetValue("GameState", out var state) || !types.TryGetValue("MapKey", out var key)) return null;
+            return host.GetConstructor(new[] { socket, state, key });
+        }
+
+        private static object MapFor(string path)
+        {
+            var key = Activator.CreateInstance(types["MapKey"]); Write(types["MapKey"], key, "Path", path);
+            var args = new[] { key, null };
+            return MethodOf("MapLoader", "TryResolveKey").Invoke(Read(loader, null, "i"), args) is bool ok && ok ? args[1] : null;
+        }
+
+        /// <summary>
+        /// Starts single player on a map, the way the game's own mission menu does: with the recorded mission if it is still there,
+        /// because that brings the same buildings, weather and time of day, and otherwise with an empty one.
+        /// </summary>
+        public static void StartMap(string map, string missionName)
+        {
+            // Recordings of a mission without a map of its own carry the name of the game's standard scene.
+            var place = MapFor(map) ?? (map == "GameWorld" ? MapFor("") : null);
+            if (place == null) throw new InvalidOperationException("The map '" + map + "' is not installed.");
+            object chosen = null;
+            MethodOf("MissionGroup", "Init").Invoke(null, null);
+            foreach (var group in (IEnumerable)Read(types["MissionGroup"], null, "AllGroups"))
+            {
+                if (chosen != null || missionName == "") break;
+                // One group that cannot be read (the Steam workshop, say) should not hide the others.
+                try
+                {
+                    foreach (var key in (IEnumerable)Read(group, "GetMissions"))
+                    {
+                        if (Text(Read(key, "Name")) != missionName) continue;
+                        var args = new[] { key, null, null };
+                        if (!(MethodOf("MissionSaveLoad", "TryLoad").Invoke(null, args) is bool ok && ok) || args[1] == null) continue;
+                        if (!ReferenceEquals(MapFor(Text(Read(Read(args[1], "MapKey"), "Path"))), place)) continue;
+                        chosen = args[1]; break;
+                    }
+                }
+                catch (Exception e) { Plugin.Log.LogInfo("Skipped a group of missions: " + (e.InnerException ?? e).Message); }
+            }
+            var spot = Read(place, "JsonKey");
+            if (chosen != null) MethodOf("MissionManager", "SetMission").Invoke(null, new[] { chosen, false });
+            else MethodOf("MissionManager", "NewMission").Invoke(null, new[] { MethodOf("NewMissionConfig", "DefaultMission").Invoke(null, new[] { spot }) });
+            Plugin.Log.LogInfo("Starting " + (chosen != null ? "the mission '" + missionName + "'" : "an empty mission") + " on " + Text(Read(spot, "Path")) + " for a replay.");
+            var options = NewHost().Invoke(new[] { Enum.Parse(types["SocketType"], "Offline"), Enum.Parse(types["GameState"], "SinglePlayer"), spot });
+            MethodOf("NetworkManagerNuclearOption", "StartHost").Invoke(Read(network, null, "i"), new[] { options });
+        }
+
+        /// <summary>Back to the main menu, as the game's own quit button does it.</summary>
+        public static void LeaveMission() => MethodOf("NetworkManagerNuclearOption", "Stop").Invoke(Read(network, null, "i"), new object[] { true });
+
         // ---- units ----
 
         public static IEnumerable<Component> Units()
@@ -197,6 +259,13 @@ namespace Debrief
         public static uint GameId(Component u) => IdOf(Read(u, "persistentID"));
         public static uint OwnerId(Component u) => IdOf(Read(u, "ownerID"));
         public static uint TargetId(Component u) => IdOf(Read(u, "targetID"));
+
+        /// <summary>Whom the pilot has selected first.</summary>
+        public static uint AimOf(Component u)
+        {
+            foreach (var o in List(Read(u, "weaponManager"), "targetList")) if (o is Component c) return GameId(c);
+            return 0;
+        }
 
         public static string SideOf(Component u)
         {
@@ -294,16 +363,21 @@ namespace Debrief
         public static object CameraMode { get => Read(cameras, null, "cameraMode"); set { if (value != null) Write(cameras, null, "cameraMode", value); } }
         public static object OutsideCameraMode { get { var now = CameraMode; try { return now == null ? null : Enum.Parse(now.GetType(), "tv"); } catch (ArgumentException) { return null; } } }
 
+        private static Behaviour menus;
         private static readonly List<object> silenced = new List<object>();
         /// <summary>Switches the game's own controls, so replay keys and clicks do not also fly the aircraft or fire.</summary>
         public static void SetGameInput(bool on)
         {
             if (on)
             {
+                if (menus != null) menus.enabled = true;
+                menus = null;
                 foreach (var c in silenced) Write(c.GetType(), c, "enabled", true);
                 silenced.Clear();
                 return;
             }
+            // Otherwise a click on our window would also press the game's button behind it.
+            if (menus == null && Read(game, null, "eventSystem") is Behaviour e && e != null && e.enabled) { menus = e; e.enabled = false; }
             var all = Read(rewired, null, "controllers");
             if (all == null) return;
             var list = new List<object> { Read(all, "Keyboard"), Read(all, "Mouse") };
@@ -316,6 +390,20 @@ namespace Debrief
         public static IEnumerable<Component> UnitsInScene()
         {
             if (unit != null) foreach (var o in UnityEngine.Object.FindObjectsOfType(unit)) if (o is Component c) yield return c;
+        }
+
+        /// <summary>Where buildings stand on the map now, by type.</summary>
+        public static Dictionary<string, List<Vector3>> Standing()
+        {
+            var found = new Dictionary<string, List<Vector3>>(); var origin = Origin;
+            foreach (var u in UnitsInScene())
+            {
+                if (KindOf(u) != UnitKind.Building || IsDisabled(u)) continue;
+                string key = ModelKey(DefinitionOf(u));
+                if (!found.TryGetValue(key, out var list)) found[key] = list = new List<Vector3>();
+                list.Add(u.transform.position - origin);
+            }
+            return found;
         }
 
         // ---- moving parts and paint, for the look-alikes in Puppets.cs ----
@@ -429,8 +517,18 @@ namespace Debrief
         // ---- sound ----
 
         public static UnityEngine.Audio.AudioMixerGroup Mixer(bool heavy) => Read(Read(sound, null, "i"), heavy ? "HeavyEffectsMixer" : "EffectsMixer") as UnityEngine.Audio.AudioMixerGroup;
-        /// <summary>Takes away the muffled sound of a pilot under high G.</summary>
-        public static void ClearHearing() { try { MethodOf("AudioMixerVolume", "SetEffectsAudioFilterStrength")?.Invoke(null, new object[] { 22000f, 1f }); } catch (TargetInvocationException) { } }
+        /// <summary>How muffled outside sound is and how much of it gets through: the game changes both in the cockpit and under high G.</summary>
+        public static float[] Hearing { get { var m = Mixer(false); return m != null && m.audioMixer.GetFloat("EffectLowPassCutoff", out float cut) && m.audioMixer.GetFloat("EffectChorusDryMix", out float dry) ? new[] { cut, dry } : null; } }
+        public static void SetHearing(float cutoff, float dry) { try { MethodOf("AudioMixerVolume", "SetEffectsAudioFilterStrength")?.Invoke(null, new object[] { cutoff, dry }); } catch (TargetInvocationException) { } }
+        private static readonly Dictionary<GameObject, float> yields = new Dictionary<GameObject, float>();
+        /// <summary>The strength of an explosion, as its sound sees it.</summary>
+        public static float LoudestYield(GameObject effect)
+        {
+            if (yields.TryGetValue(effect, out float most)) return most;
+            foreach (var a in Find(effect, "ExplosionAudio")) foreach (var s in List(a, "explosionSounds")) most = Mathf.Max(most, Value(s, "yield"));
+            return yields[effect] = most;
+        }
+        public static AudioClip SonicBoom => Clip(Read(assets, null, "i"), "sonicBoom");
         public static AudioSource Speaker(object from, string name) => Read(from, name) is AudioSource s && s != null ? s : null;
         public static AudioClip Clip(object from, string name) => Read(from, name) is AudioClip s && s != null ? s : null;
 

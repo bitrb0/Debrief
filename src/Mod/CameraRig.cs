@@ -4,6 +4,9 @@ using UnityEngine;
 
 namespace Debrief
 {
+    /// <summary>What the chase camera turns with: the aircraft, only its heading, or nothing.</summary>
+    internal enum ChaseStyle { Follow, Level, Unlocked }
+
     /// <summary>
     /// The replay cameras. Except for the free camera, every view is worked out from the replay time alone, so
     /// pausing, slow motion, jumping and playing backwards all show the same picture for the same moment.
@@ -16,7 +19,11 @@ namespace Debrief
         private float yaw, pitch, zoom = 1f, speed = 150f, freeYaw, freePitch, freeLens = 50f;
         private Vector3 lastMouse; private bool wasLooking;
 
-        public void ResetView() { yaw = pitch = 0; zoom = 1f; }
+        /// <summary>What the chase camera keeps in sight behind the subject, or nothing.</summary>
+        public Track Look;
+        private float bearing = float.NaN;   // where the unlocked camera looks, in degrees
+
+        public void ResetView() { yaw = pitch = 0; zoom = 1f; bearing = float.NaN; }
 
         public void StartFree()
         {
@@ -83,12 +90,21 @@ namespace Debrief
                 {
                     // Swing behind slightly late, like a camera on a long arm.
                     Quaternion late = Facing(Mathf.Max(Subject.Start, t - Settings.Delay.Value));
+                    bool looks = Look != null && Look != Subject && Look.ExistsAt(t);
+                    var style = Settings.Chase.Value;
+                    if (style != ChaseStyle.Unlocked || looks) bearing = float.NaN;
+                    Vector3 up = Vector3.up, ahead = late * Vector3.forward;
+                    if (looks) { ahead = U.V(Look.At(t).Pos) - at; if (ahead.sqrMagnitude < 1f) ahead = late * Vector3.forward; }
+                    else if (style == ChaseStyle.Unlocked) { if (float.IsNaN(bearing)) bearing = Quaternion.LookRotation(Level(t, late)).eulerAngles.y; ahead = Quaternion.Euler(0, bearing, 0) * Vector3.forward; }
                     // Missiles spin around their own axis, which says nothing about which way is up.
-                    Vector3 up = Subject.IsFlyer ? Vector3.Slerp(Vector3.up, late * Vector3.up, 0.45f) : Vector3.up;
-                    Quaternion arm = Quaternion.LookRotation(late * Vector3.forward, up) * Quaternion.Euler(pitch, yaw + side, 0);
+                    else if (style == ChaseStyle.Follow) up = Subject.IsFlyer ? late * Vector3.up : Vector3.up;
+                    else if (Subject.IsFlyer) ahead = Level(t, late);
+                    Quaternion arm = Quaternion.LookRotation(ahead, up) * Quaternion.Euler(pitch, yaw + side, 0);
                     float d = (size * 1.5f + 5f) * zoom;
                     Position = at + arm * new Vector3(0, (0.24f + high * 0.5f) * d, -d);
-                    Rotation = Quaternion.LookRotation(at + arm * new Vector3(0, 0.06f * d, size * 0.8f) - Position, up);
+                    // Turned by hand, the camera goes around the aircraft; left alone it points at what it looks for.
+                    Vector3 goal = looks && Mathf.Abs(yaw) + Mathf.Abs(pitch) + Mathf.Abs(side) < 1f ? U.V(Look.At(t).Pos) : at + arm * new Vector3(0, 0.06f * d, size * 0.8f);
+                    Rotation = Quaternion.LookRotation(goal - Position, up);
                     break;
                 }
                 case CameraKind.Nose:
@@ -129,6 +145,14 @@ namespace Debrief
                     break;
                 }
             }
+        }
+
+        /// <summary>The compass direction the subject flies in. Straight up or down has none, so then the last one counts.</summary>
+        private Vector3 Level(float t, Quaternion late)
+        {
+            var flat = late * Vector3.forward; flat.y = 0;
+            for (float s = t; flat.sqrMagnitude < 0.03f && s > Subject.Start && s > t - 20f; s -= 0.25f) { flat = U.Q(Subject.At(s).Rot) * Vector3.forward; flat.y = 0; }
+            return flat.sqrMagnitude > 1e-4f ? flat.normalized : Vector3.forward;
         }
 
         /// <summary>Which way the subject is going. A wreck tumbles, so there the path counts and not the nose.</summary>

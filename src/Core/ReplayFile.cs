@@ -10,12 +10,12 @@ namespace Debrief.Core
     //   "DBRF", format version (int32), header block, then any number of data blocks.
     //   Block = compressed length (int32), checksum of the compressed bytes (uint32), compressed bytes.
     // Each block stands alone, so a crash can only lose the last couple of seconds.
-    internal enum Op : byte { Track = 1, Sample = 2, Destroyed = 3, Removed = 4, Links = 5, Clock = 6, End = 7, Identity = 8, LocalPlayer = 9, Controls = 10, Loadout = 11, Spent = 12, Tracer = 13, Piece = 14, PieceState = 15, PieceSample = 16, Burning = 17 }
+    internal enum Op : byte { Track = 1, Sample = 2, Destroyed = 3, Removed = 4, Links = 5, Clock = 6, End = 7, Identity = 8, LocalPlayer = 9, Controls = 10, Loadout = 11, Spent = 12, Tracer = 13, Piece = 14, PieceState = 15, PieceSample = 16, Burning = 17, Aim = 18 }
 
     public static class ReplayFile
     {
         public const string Extension = ".debrief";
-        public const int FormatVersion = 3;
+        public const int FormatVersion = 4;
         internal static readonly byte[] Magic = { (byte)'D', (byte)'B', (byte)'R', (byte)'F' };
         private const int MaxBlock = 64 * 1024 * 1024;
 
@@ -146,6 +146,7 @@ namespace Debrief.Core
                         Get(rec, r.ReadInt32()).Inputs.Add(new Controls { T = clock, Pitch = r.ReadSByte() / 100f, Roll = r.ReadSByte() / 100f, Yaw = r.ReadSByte() / 100f,
                             Throttle = r.ReadSByte() / 100f, Brake = r.ReadSByte() / 100f, Axis = r.ReadSByte() / 100f });
                         break;
+                    case Op.Aim: { var k = Get(rec, r.ReadInt32()); k.Aims.Add(new KeyValuePair<float, int>(clock, r.ReadInt32())); break; }
                     case Op.Loadout: Get(rec, r.ReadInt32()).Loadout = r.ReadString(); break;
                     case Op.Spent: { var k = Get(rec, r.ReadInt32()); k.Spent.Add(new KeyValuePair<float, byte[]>(clock, r.ReadBytes(r.ReadByte()))); break; }
                     case Op.Tracer:
@@ -206,7 +207,7 @@ namespace Debrief.Core
     /// <summary>Writes a recording as it happens. Not thread safe: call it from one thread.</summary>
     public sealed class ReplayWriter : IDisposable
     {
-        private sealed class State { public Sample Last; public float LastSeen; public bool Any, Destroyed, Removed; public int Owner = -1, Target = -1; public sbyte[] Controls; public string Loadout = ""; public byte[] Spent; public readonly List<State> Pieces = new List<State>(); }
+        private sealed class State { public Sample Last; public float LastSeen; public bool Any, Destroyed, Removed; public int Owner = -1, Target = -1, Aim = -1; public sbyte[] Controls; public string Loadout = ""; public byte[] Spent; public readonly List<State> Pieces = new List<State>(); }
 
         private readonly Stream file;
         private readonly MemoryStream block = new MemoryStream();
@@ -345,11 +346,18 @@ namespace Debrief.Core
             foreach (var v in new[] { t.From, t.Velocity, t.To }) { w.Write(v.X); w.Write(v.Y); w.Write(v.Z); }
         }
 
+        /// <summary>Whom the pilot has selected, -1 for nobody.</summary>
+        public void SetAim(int track, int target)
+        { var s = states[track]; if (s.Aim == target) return; s.Aim = target; w.Write((byte)Op.Aim); w.Write(track); w.Write(target); }
+
         public void MarkDestroyed(int track)
         { var s = states[track]; if (s.Destroyed) return; s.Destroyed = true; w.Write((byte)Op.Destroyed); w.Write(track); }
 
         public void MarkRemoved(int track)
         { var s = states[track]; if (s.Removed) return; s.Removed = true; w.Write((byte)Op.Removed); w.Write(track); }
+
+        /// <summary>Puts everything so far in the file, so that it can be opened while recording goes on later.</summary>
+        public void Sync() { Flush(); blockStart = Math.Max(0, clock); }
 
         private void Flush()
         {

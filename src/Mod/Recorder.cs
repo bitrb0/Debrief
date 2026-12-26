@@ -26,7 +26,11 @@ namespace Debrief
         private float clock, nextFast, nextSlow, nextIdentity;
         private int errors, nameTries;
 
-        public bool Paused;
+        /// <summary>True while a replay is open. The file stays open too, so one mission is one recording however often it is watched.</summary>
+        public bool Paused { get; private set; }
+        /// <summary>True for a mission that was only started to watch a replay in.</summary>
+        public bool Off;
+        private const float Shortest = 5f;
         public bool Recording => writer != null;
         public float Clock => clock;
         public int UnitCount => units.Count;
@@ -44,11 +48,14 @@ namespace Debrief
             }
         }
 
+        public void Pause() { Paused = true; if (writer != null) writer.Sync(); }
+        public void Resume() => Paused = false;
+
         private void OnApplicationQuit() => Stop();
 
         private void Step()
         {
-            if (!GameBridge.CanRecord || !Plugin.AutoRecord.Value || !GameBridge.MissionRunning) { Stop(); return; }
+            if (Off || !GameBridge.CanRecord || !Plugin.AutoRecord.Value || !GameBridge.MissionRunning) { Stop(); return; }
             var now = GameBridge.Mission;
             if (writer != null && !ReferenceEquals(now, mission)) Stop();
             if (writer == null)
@@ -101,7 +108,12 @@ namespace Debrief
             int tracks = writer.TrackCount;
             foreach (var r in rounds.Values) Finish(r, r.From + r.Velocity * Mathf.Clamp(clock - r.Start, 0f, 3f));
             rounds.Clear();
-            try { writer.Dispose(); Plugin.Log.LogInfo("Recording finished: " + clock.ToString("0") + " s, " + tracks + " units, " + writer.BytesWritten / 1024 + " KB."); }
+            try
+            {
+                writer.Dispose();
+                if (clock < Shortest) { File.Delete(CurrentFile); Plugin.Log.LogInfo("That mission was over within " + Shortest + " s, so its recording was not kept."); }
+                else Plugin.Log.LogInfo("Recording finished: " + clock.ToString("0") + " s, " + tracks + " units, " + writer.BytesWritten / 1024 + " KB.");
+            }
             catch (Exception e) { Plugin.Log.LogError("Could not finish the recording: " + e.Message); }
             writer = null; mission = null;
             units.Clear();
@@ -145,7 +157,7 @@ namespace Debrief
                 {
                     var c = GameBridge.InputsOf(u);
                     if (c != null) writer.SetControls(s.Track, GameBridge.Value(c, "pitch"), GameBridge.Value(c, "roll"), GameBridge.Value(c, "yaw"), GameBridge.Value(c, "throttle"), GameBridge.Value(c, "brake"), GameBridge.Value(c, "customAxis1"));
-                    if (slow) Weapons(u, s);
+                    if (slow) { Weapons(u, s); writer.SetAim(s.Track, TrackOf(GameBridge.AimOf(u))); }
                 }
                 writer.AddSample(s.Track, new Vec3(p.x, p.y, p.z), new Quat(r.x, r.y, r.z, r.w), flags);
                 if (down) writer.MarkDestroyed(s.Track);   // only the first call counts
@@ -231,7 +243,7 @@ namespace Debrief
 
         public void RoundFired(object gunfire, Vector3 muzzle, float size, Color color)
         {
-            if (writer == null || roundErrors >= 5 || rounds.Count > 5000) return;
+            if (writer == null || Paused || roundErrors >= 5 || rounds.Count > 5000) return;
             var round = GameBridge.NewestRound(gunfire);
             if (round == null || rounds.ContainsKey(round)) return;
             var owner = GameBridge.RoundOwner(gunfire);
@@ -241,7 +253,7 @@ namespace Debrief
 
         public void RoundEnded(object round)
         {
-            if (writer == null || !rounds.TryGetValue(round, out var r)) return;
+            if (writer == null || Paused || !rounds.TryGetValue(round, out var r)) return;
             rounds.Remove(round);
             Finish(r, U.V(GameBridge.RoundPosition(round)));
         }

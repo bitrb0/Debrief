@@ -46,6 +46,9 @@ static class Tests
             w.SetControls(a, 0, 0, 0, i < 200 ? 0.5f : 1f, 0, 0);
             if (i == 10) { w.SetLoadout(a, "0\t0\taam\n"); w.SetSpent(a, new byte[] { 0, 0 }); }
             if (i == 200) w.SetSpent(a, new byte[] { 0, 2 });
+            if (i == 100) w.SetAim(a, b);
+            if (i == 160) w.SetAim(a, -1);
+            if (i == 700) w.Sync();   // someone watches the match so far, then flies on
             if (i == 220) w.AddTracer(new Tracer { Shooter = a, Start = 10.5f, Seconds = 2, Size = 1, R = 3, From = new Vec3(0, 100, 0), Velocity = new Vec3(1000, 0, 0), To = new Vec3(1800, 80, 0) });
             w.AddSample(truck, i < 1000 ? new Vec3(1, 10, 1) : new Vec3(1 + (t - 50) * 10, 10, 1), Quat.Identity, 0);
             if (i == 200) { m1 = w.AddTrack(20, UnitKind.Missile, 3, "", "AAM", "AAM", "aam", "Boscali", ""); w.SetLinks(m1, a, b); }
@@ -116,6 +119,10 @@ static class Tests
         Near(s1.ShooterSpeed, 200, 1, "shooter speed");
         Check(an.Events.Count(e => e.Kind == EventKind.Kill) == 1 && an.Events.Single(e => e.Kind == EventKind.Kill).Other == A, "one kill, credited to A");
 
+        // What an aircraft is aiming at: its own choice first, then where its missile is heading.
+        Check(A.AimAt(4) == -1 && A.AimAt(6) == rec.Tracks.IndexOf(B) && A.AimAt(9) == -1, "chosen target is kept");
+        Check(an.TargetOf(rec, A, 6) == B, "look at the chosen target"); Check(an.TargetOf(rec, s1.Weapon, 15) == B, "a missile's target is what it flies at");
+
         // Automatic director: covers the whole replay, no overlaps, subjects exist.
         Check(A.ControlsAt(5, out var c5) && Math.Abs(c5.Throttle - .5f) < .011, "throttle held"); Check(A.ControlsAt(20, out var c20) && Math.Abs(c20.Throttle - 1f) < .011, "throttle later"); Check(!M1.ControlsAt(12, out _), "missiles have no stick");
         Check(A.Loadout == "0\t0\taam\n" && !A.IsSpent(9, 9) && A.IsSpent(9, 11) && !A.IsSpent(8, 11), "weapons and when they left");
@@ -132,6 +139,14 @@ static class Tests
         var full = Fight(out var openBytes, close: false).ToArray(); Check(openBytes > 1000, "data reaches the disk during recording");
         foreach (var keep in new[] { full.Length, full.Length * 3 / 4, full.Length / 2 })
         { var part = ReplayFile.Load(new MemoryStream(full, 0, keep)); Check(!part.Complete && part.Duration > 60.0 * keep / full.Length * .5 - 4, $"cut file keeps {part.Duration:0} s"); }
+        var live = new MemoryStream(); using (var w = new ReplayWriter(live, "m", "", "", "", DateTime.UtcNow))
+        {
+            w.SetClock(0); int u = w.AddTrack(1, UnitKind.Aircraft, 10, "u", "", "", "", "a", "");
+            for (int i = 0; i <= 100; i++) { w.SetClock(i * .05f); w.AddSample(u, new Vec3(i * 10, 100, 0), Quat.Identity, 0); }
+            w.Sync(); var soFar = ReplayFile.Load(new MemoryStream(live.ToArray())); Near(soFar.Duration, 5, .06, "watching mid-match shows everything so far");
+            for (int i = 101; i <= 200; i++) { w.SetClock(i * .05f); w.AddSample(u, new Vec3(i * 10, 100, 0), Quat.Identity, 0); }
+        }
+        var whole = ReplayFile.Load(new MemoryStream(live.ToArray())); Check(whole.Complete && whole.Tracks.Count == 1, "still one recording afterwards"); Near(whole.Duration, 10, .06, "and it goes on to the end"); Near(whole.Tracks[0].At(7.5f).Pos.X, 1500, 1, "without a gap");
         var bad = (byte[])full.Clone(); bad[full.Length / 2] ^= 0xFF; Check(ReplayFile.Load(new MemoryStream(bad)).Duration > 5, "damaged file plays up to the damage");
         try { ReplayFile.Load(new MemoryStream(new byte[100])); Check(false, "junk refused"); } catch (InvalidDataException) { Check(true, ""); }
 

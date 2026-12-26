@@ -39,7 +39,7 @@ namespace Debrief
 
         private static void Tell(Action what)
         {
-            if (Recorder == null || !Recorder.Recording) return;
+            if (Recorder == null || !Recorder.Recording || Recorder.Paused) return;
             try { what(); } catch (Exception e) { Recorder.DamageTrouble(e); }
         }
         private static void AfterHit(Component __instance) => Tell(() => Recorder.PartChanged(__instance, false, false));
