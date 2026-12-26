@@ -21,6 +21,14 @@ namespace Debrief
 
         /// <summary>What the chase camera keeps in sight behind the subject, or nothing.</summary>
         public Track Look;
+        /// <summary>The hit that is being shown right now, if any. It takes the place of the chosen camera.</summary>
+        public Strike Strike
+        {
+            get => strike;
+            // Each of the two views starts with its own picture, not with how the other one was turned.
+            set { if (strike == value) return; strike = value; yaw = pitch = 0; bearing = float.NaN; hitZoom = 1f; }
+        }
+        private Strike strike; private float hitZoom = 1f;
         /// <summary>Who fired the missile that is being followed, so that the camera can keep clear of them.</summary>
         public Track Launcher;
         // Going from one thing to look at to the next: where the camera arm and the picture were before, and since when.
@@ -30,14 +38,14 @@ namespace Debrief
         public void ResetView(bool keepZoom = false) { yaw = pitch = 0; if (!keepZoom) zoom = 1f; bearing = float.NaN; }
 
         /// <summary>True for cameras that get closer when zooming. The others stay where they are and only narrow the view.</summary>
-        private bool Moves => Kind == CameraKind.Chase || Kind == CameraKind.Wing || Kind == CameraKind.Front;
+        private bool Moves => strike == null && (Kind == CameraKind.Chase || Kind == CameraKind.Wing || Kind == CameraKind.Front);
         public float Closest => Moves ? 0.04f : 0.1f;
         public float Widest => Moves ? 100f : 1.8f;
         /// <summary>1 is the normal view, less is closer.</summary>
         public float Zoom
         {
-            get => Kind == CameraKind.Free ? freeLens / 50f : zoom;
-            set { value = Mathf.Clamp(value, Closest, Widest); if (Kind == CameraKind.Free) Lens = freeLens = value * 50f; else zoom = value; }
+            get => Kind == CameraKind.Free ? freeLens / 50f : strike != null ? hitZoom : zoom;
+            set { value = Mathf.Clamp(value, Closest, Widest); if (Kind == CameraKind.Free) Lens = freeLens = value * 50f; else if (strike != null) hitZoom = value; else zoom = value; }
         }
 
         public void StartFree()
@@ -58,7 +66,7 @@ namespace Debrief
             if (Kind != CameraKind.Free)
             {
                 yaw = Mathf.DeltaAngle(0f, yaw + dx); pitch = Mathf.Clamp(pitch - dy, -80f, 80f);
-                if (wheel != 0f) Zoom = zoom * Mathf.Pow(0.85f, wheel);
+                if (wheel != 0f) Zoom *= Mathf.Pow(0.85f, wheel);
                 // After a look around by hand, the camera turns back to what it should keep in sight.
                 if (looking) letGo = Time.unscaledTime;
                 else if (Look != null && Kind == CameraKind.Chase && Time.unscaledTime - letGo > 1.2f) { float ease = Mathf.Exp(-3.5f * dt); yaw *= ease; pitch *= ease; }
@@ -80,17 +88,39 @@ namespace Debrief
 
         public void Place(float t, Vector3 origin, bool film)
         {
+            if (strike != null) { Witness(t, origin, film); return; }
             if (Kind != CameraKind.Free && Subject != null && Subject.Samples.Count > 0) Follow(Mathf.Clamp(t, Subject.Start, Mathf.Min(Subject.End, Mathf.Max(Subject.LastSample, Subject.Start))));
             if (Subject != null && Subject.Samples.Count > 0) Reach = Vector3.Distance(Position, U.V(Subject.At(t).Pos));
             Position.y = Mathf.Max(Position.y, Ground(Position, origin) + 1.5f);
             if (film && Kind != CameraKind.Free && Settings.Shake.Value > 0.01f && Subject != null) Rotation *= Tremble(t);
         }
 
+        /// <summary>The impact camera. Zooming only narrows its lens, so that it never ends up inside the fire. Dragging turns it around the target.</summary>
+        private void Witness(float t, Vector3 origin, bool film)
+        {
+            Vector3 middle = U.V(strike.Middle(t)), side = Quaternion.Euler(0, yaw, 0) * U.V(strike.Side), across = Vector3.Cross(Vector3.up, side).normalized;
+            if (pitch != 0f) { float up = Mathf.Asin(Mathf.Clamp(side.y, -1f, 1f)) * Mathf.Rad2Deg; side = Quaternion.AngleAxis(-(Mathf.Clamp(up + pitch, -30f, 85f) - up), across) * side; }
+            Position = U.V(strike.Place(t, U.V(side), Mathf.Clamp(Settings.Distance.Value, 0.7f, 3f)));
+            Position.y = Mathf.Max(Position.y, Ground(Position, origin) + 4f);
+            Rotation = Quaternion.LookRotation(U.V(strike.Aim(t)) - Position);
+            Lens = Mathf.Clamp(Settings.Lens.Value * hitZoom, 4f, 100f);
+            Reach = Vector3.Distance(Position, middle);
+            if (!film || Settings.Shake.Value <= 0.01f) return;
+            // Still until the blast arrives.
+            float since = t - strike.Impact, amount = Settings.Shake.Value * (0.1f + (since > 0f ? 2.2f * Mathf.Exp(-3f * since) : 0f)) * Lens / 50f;
+            Rotation *= Shiver(t, amount);
+        }
+
+        private static Quaternion Shiver(float t, float amount)
+        {
+            float Wave(float row) => (Mathf.PerlinNoise(t * 9f, row) + 0.5f * Mathf.PerlinNoise(t * 23f, row + 5f) - 0.75f) * amount;
+            return Quaternion.Euler(Wave(1.3f), Wave(11.7f), Wave(23.1f) * 1.5f);
+        }
+
         private Quaternion Tremble(float t)
         {
             float amount = Settings.Shake.Value * (0.12f + Mathf.Clamp01(Subject.At(t).Vel.Length / 400f) * 0.5f + Mathf.Clamp01((Mathf.Abs(Subject.LoadFactor(t)) - 2f) / 7f)) * Lens / 50f;
-            float Wave(float row) => (Mathf.PerlinNoise(t * 9f, row) + 0.5f * Mathf.PerlinNoise(t * 23f, row + 5f) - 0.75f) * amount;
-            return Quaternion.Euler(Wave(1.3f), Wave(11.7f), Wave(23.1f) * 1.5f);
+            return Shiver(t, amount);
         }
 
         /// <summary>Close to the subject the camera stops before it is inside, and zooms in with its lens from there.</summary>

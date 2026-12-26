@@ -11,15 +11,14 @@ namespace Debrief
     {
         private const float W = 1920f;
         private float viewH = 1080f;
-        private GUIStyle text, small, right, title, button, row, field;
-        private Texture2D white;
+        private static GUIStyle text => Skin.Text; private static GUIStyle small => Skin.Small; private static GUIStyle right => Skin.Right; private static GUIStyle title => Skin.Title;
         private Vector2 fileScroll, unitScroll, shotScroll;
         private int unitFilter, listTab;
-        private bool scrubbing, setup; private static readonly Rect setupArea = new Rect(W / 2 - 480, 72, 960, 640);
+        private bool scrubbing, setup; private static readonly Rect setupArea = new Rect(W / 2 - 480, 76, 960, 622);
         private bool lookOpen; private Rect lookArea; private Vector2 lookScroll; private int lookFilter; private readonly List<Track> lookRows = new List<Track>(); private float lookAtRows = -1f;
         private readonly List<Rect> covered = new List<Rect>(), coveredNext = new List<Rect>();
         private static readonly string[] unitFilters = { "All", "Enemies", "Friendly", "Air", "Ground" };
-        private static readonly Color panelColor = new Color(0.05f, 0.07f, 0.09f, 0.82f), accent = new Color(0.55f, 0.85f, 1f);
+        private static Color accent => Skin.Accent;
 
         private Vector2 Mouse => new Vector2(Input.mousePosition.x * W / Screen.width, (Screen.height - Input.mousePosition.y) * W / Screen.width);
         private bool MouseOnPanel { get { var m = Mouse; foreach (var r in covered) if (r.Contains(m)) return true; return false; } }
@@ -27,14 +26,14 @@ namespace Debrief
         private void OnGUI()
         {
             if (!picker && !Active && !Covered) return;
-            Styles();
+            if (!Skin.Ready) Skin.Make();
             viewH = W * Screen.height / Screen.width;
             GUI.matrix = Matrix4x4.Scale(new Vector3(Screen.width / W, Screen.width / W, 1));
             // Reading the mouse and keys does not need a picture, so only do the work for events that matter here.
             var kind = Event.current.type;
             if (kind == EventType.Layout || (kind == EventType.KeyDown || kind == EventType.KeyUp) && !(picker && renaming != null)) return;
             if (Active) watch.Restart();
-            coveredNext.Clear();
+            coveredNext.Clear(); var skin = GUI.skin; GUI.skin = Skin.Own;
             try
             {
                 if (Covered) DrawCover();
@@ -53,39 +52,82 @@ namespace Debrief
                         if (map) DrawMap();
                         DrawUnits(); DrawReadout(); DrawLists(); DrawModes(); if (setup) DrawSetup(); if (lookOpen) DrawLook(); DrawZoom(); DrawBar();
                     }
-                    if (message != "") GUI.Label(new Rect(420, 70, 1080, 30), message, title);
+                    if (message != "")
+                    {
+                        float wide = text.CalcSize(new GUIContent(message)).x + 32; var note = new Rect(W / 2 - wide / 2, viewH - 172, wide, 34);
+                        Shape(note, Skin.Panel); GUI.Label(note, message, Skin.Middle);
+                    }
                 }
             }
             catch (ExitGUIException) { throw; }
             catch (Exception e) { Plugin.Log.LogError("Screen problem: " + e); panels = false; }
+            finally { GUI.skin = skin; }
             if (Active) Spent(4);
             if (Event.current.type == EventType.Repaint) { covered.Clear(); covered.AddRange(coveredNext); }
         }
 
-        private void Styles()
+        // ---- building blocks ----
+
+        private static bool Painting => Event.current.type == EventType.Repaint;
+        private void Panel(Rect r, bool solid = false) { Shape(r, solid ? Skin.Sheet : Skin.Panel); coveredNext.Add(r); }
+        private static void Shape(Rect r, GUIStyle s) { if (Painting) s.Draw(r, false, false, false, false); }
+        private static void Shape(Rect r, GUIStyle s, Color c) { if (!Painting) return; var old = GUI.color; GUI.color = c; s.Draw(r, false, false, false, false); GUI.color = old; }
+        private static void Fill(Rect r, Color c) { if (!Painting) return; var old = GUI.color; GUI.color = c; GUI.DrawTexture(r, Skin.White); GUI.color = old; }
+        private static void Write(Rect r, string s, GUIStyle style, Color c) { if (!Painting) return; var old = GUI.color; GUI.color = c * old; GUI.Label(r, s, style); GUI.color = old; }
+        private static void Sign(Rect r, string name, float size, Color c)
         {
-            if (text != null && white != null) return;
-            white = new Texture2D(1, 1) { hideFlags = HideFlags.HideAndDontSave }; white.SetPixel(0, 0, Color.white); white.Apply();
-            text = new GUIStyle(GUI.skin.label) { fontSize = 17, wordWrap = false, clipping = TextClipping.Clip, padding = new RectOffset(0, 0, 0, 0) };
-            small = new GUIStyle(text) { fontSize = 14 };
-            right = new GUIStyle(text) { alignment = TextAnchor.UpperRight };
-            title = new GUIStyle(text) { fontSize = 20, fontStyle = FontStyle.Bold };
-            field = new GUIStyle(GUI.skin.textField) { fontSize = 17, alignment = TextAnchor.MiddleLeft, padding = new RectOffset(8, 8, 2, 2) };
-            button = new GUIStyle(GUI.skin.button) { fontSize = 16 };
-            row = new GUIStyle(text) { padding = new RectOffset(8, 4, 4, 4), fontSize = 16 };
+            if (!Painting) return;
+            var old = GUI.color; GUI.color = c; GUI.DrawTexture(new Rect(Mathf.Round(r.center.x - size / 2), Mathf.Round(r.center.y - size / 2), size, size), Skin.Sign(name)); GUI.color = old;
         }
 
-        private void Panel(Rect r) { Fill(r, panelColor); coveredNext.Add(r); }
-        private void Fill(Rect r, Color c) { var old = GUI.color; GUI.color = c; GUI.DrawTexture(r, white); GUI.color = old; }
-        private void Write(Rect r, string s, GUIStyle style, Color c) { var old = GUI.color; GUI.color = c; GUI.Label(r, s, style); GUI.color = old; }
-        private bool Button(Rect r, string s, bool lit = false)
+        private static bool Press(Rect r, string s, GUIStyle style)
         {
-            var old = GUI.backgroundColor; if (lit) GUI.backgroundColor = accent;
-            bool hit = GUI.Button(r, s, button); GUI.backgroundColor = old;
+            bool hit = GUI.Button(r, s, style);
             // Otherwise Space would press the last clicked button again.
             if (hit) GUIUtility.keyboardControl = 0;
             return hit;
         }
+        private static bool Button(Rect r, string s, bool lit = false) => Press(r, s, lit ? Skin.Lit : Skin.Button);
+        private static bool SignButton(Rect r, string sign, bool lit = false, float size = 16) { bool hit = Press(r, "", lit ? Skin.Lit : Skin.Button); Sign(r, sign, size, lit ? Skin.Lit.normal.textColor : Skin.Ink); return hit; }
+
+        /// <summary>A button that shows its key on the right.</summary>
+        private static bool KeyButton(Rect r, string s, string key, bool lit)
+        {
+            bool hit = Press(r, "", lit ? Skin.Lit : Skin.Button);
+            var chip = new Rect(r.xMax - 28, r.y + (r.height - 20) / 2, 20, 20);
+            Write(new Rect(r.x + 4, r.y, r.width - 34, r.height - 1), s, Skin.Middle, lit ? Skin.Accent : Color.white);
+            Shape(chip, Skin.Inset); Write(new Rect(chip.x, chip.y + 2, 20, 16), key, Skin.SmallMiddle, Skin.Muted);
+            return hit;
+        }
+
+        /// <summary>One of several: a dark strip in which the chosen one stands out.</summary>
+        private static int Tabs(Rect r, int now, params string[] names)
+        {
+            Shape(r, Skin.Inset); float w = (r.width - 6) / names.Length; int pick = now;
+            for (int i = 0; i < names.Length; i++) if (Press(new Rect(r.x + 3 + i * w, r.y + 3, w, r.height - 6), names[i], i == now ? Skin.TabLit : Skin.Tab)) pick = i;
+            return pick;
+        }
+
+        private static bool Check(Rect r, string name, bool on)
+        {
+            bool hit = Press(r, "", Skin.Button); var box = new Rect(r.x + 9, r.y + (r.height - 16) / 2, 16, 16);
+            Shape(box, Skin.Tile, on ? Skin.Accent : Skin.Edge); if (on) Sign(box, "check", 14, Skin.Well);
+            Write(new Rect(r.x + 34, r.y + (r.height - 22) / 2, r.width - 38, 22), name, text, on ? Color.white : Skin.Muted);
+            return hit;
+        }
+
+        private static float Slider(Rect r, float now, float from, float to, float normal)
+        {
+            const float knob = 16; float Along(float v) => r.x + knob / 2 + (r.width - knob) * Mathf.InverseLerp(from, to, v);
+            var line = new Rect(r.x, r.y + r.height / 2 - 2, r.width, 4); Shape(line, Skin.Track, Skin.Edge);
+            // Filled from the normal value, so that it shows which way and how far it was moved.
+            float a = Along(normal), b = Along(now); if (Mathf.Abs(a - b) > 6) Shape(new Rect(Mathf.Min(a, b), line.y, Mathf.Abs(a - b), 4), Skin.Track, Skin.Accent);
+            Fill(new Rect(a - 1, line.y - 4, 2, 12), Skin.Muted);
+            return GUI.HorizontalSlider(new Rect(r.x, r.y + r.height / 2 - 8, r.width, 16), now, from, to, Skin.None, Skin.Thumb);
+        }
+
+        private static void Caption(float x, float y, string s) => GUI.Label(new Rect(x, y, 430, 18), s.ToUpperInvariant(), Skin.Caption);
+
         private static string Clock(float t) => (int)t / 60 + ":" + ((int)t % 60).ToString("00");
         private static string Speed(float ms) => float.IsNaN(ms) ? "?" : Plugin.Imperial.Value ? (ms * 1.94384f).ToString("0") + " kt" : (ms * 3.6f).ToString("0") + " km/h";
         private static string Height(float m) => float.IsNaN(m) ? "?" : Plugin.Imperial.Value ? (m * 3.28084f).ToString("#,0") + " ft" : m.ToString("#,0") + " m";
@@ -96,29 +138,31 @@ namespace Debrief
 
         private void DrawCover()
         {
-            Fill(new Rect(0, 0, W, viewH), new Color(0.05f, 0.07f, 0.09f, 1f));
-            float waited = Time.unscaledTime - launchAt, y = viewH / 2;
-            GUI.Label(new Rect(W / 2 - 300, y - 46, 600, 30), launch != null ? "Loading the map for this replay" : "Opening the replay", new GUIStyle(title) { alignment = TextAnchor.UpperCenter });
-            string name = launch != null ? launch.Title : loadingRow?.Title ?? "";
-            GUI.Label(new Rect(W / 2 - 300, y - 14, 600, 24), name, new GUIStyle(text) { alignment = TextAnchor.UpperCenter });
+            Fill(new Rect(0, 0, W, viewH), new Color(Skin.Base.r, Skin.Base.g, Skin.Base.b, 1f));
+            float waited = Time.unscaledTime - launchAt, y = viewH / 2; var box = new Rect(W / 2 - 320, y - 90, 640, 180); Shape(box, Skin.Inset);
+            void Line(float at, string s, GUIStyle look, Color c) => Write(new Rect(box.x, at, box.width, 30), s, new GUIStyle(look) { alignment = TextAnchor.UpperCenter }, c);
+            Line(y - 58, launch != null ? "Loading the map for this replay" : "Opening the replay", title, Color.white);
+            Line(y - 24, launch != null ? launch.Title : loadingRow?.Title ?? "", text, Skin.Muted);
             // How long it takes is not known, so the light only runs to and fro.
-            var bar = new Rect(W / 2 - 200, y + 26, 400, 4); Fill(bar, new Color(1, 1, 1, 0.12f));
-            Fill(new Rect(bar.x + (bar.width - 90) * (0.5f - 0.5f * Mathf.Cos(waited * 2.2f)), bar.y, 90, bar.height), accent);
-            if (launch != null && waited > PatienceS) GUI.Label(new Rect(W / 2 - 300, y + 50, 600, 24), "This takes unusually long. " + Plugin.OpenKey.Value + " stops waiting.", new GUIStyle(text) { alignment = TextAnchor.UpperCenter });
+            var bar = new Rect(W / 2 - 200, y + 20, 400, 4); Shape(bar, Skin.Track, Skin.Edge);
+            Shape(new Rect(bar.x + (bar.width - 90) * (0.5f - 0.5f * Mathf.Cos(waited * 2.2f)), bar.y, 90, bar.height), Skin.Track, accent);
+            if (launch != null && waited > PatienceS) Line(y + 42, "This takes unusually long. " + Plugin.OpenKey.Value + " stops waiting.", text, Skin.Amber);
         }
 
         /// <summary>A slim slider between the picture and the numbers. Up is closer.</summary>
         private void DrawZoom()
         {
             if (map || setup) return;
-            var r = new Rect(Film ? W - 50 : 1498, viewH / 2 - 170, 34, 340); Panel(r);
+            var r = new Rect(Film ? W - 56 : 1492, viewH / 2 - 180, 40, 360); Panel(r);
             float near = Mathf.Log(rig.Closest, 2f), far = Mathf.Log(rig.Widest, 2f), now = Mathf.Log(rig.Zoom, 2f);
-            if (Button(new Rect(r.x + 3, r.y + 3, 28, 28), "+")) rig.Zoom /= 1.5f;
-            if (Button(new Rect(r.x + 3, r.yMax - 31, 28, 28), "-")) rig.Zoom *= 1.5f;
-            var track = new Rect(r.x + 11, r.y + 38, 14, r.height - 76);
+            if (SignButton(new Rect(r.x + 5, r.y + 5, 30, 30), "plus")) rig.Zoom /= 1.5f;
+            if (SignButton(new Rect(r.x + 5, r.yMax - 35, 30, 30), "minus")) rig.Zoom *= 1.5f;
+            var track = new Rect(r.x + 12, r.y + 44, 16, r.height - 88); float Along(float v) => track.y + 8 + (track.height - 16) * Mathf.InverseLerp(near, far, v);
+            Shape(new Rect(track.center.x - 2, track.y, 4, track.height), Skin.Track, Skin.Edge);
+            float a = Along(0f), b = Along(now); if (Mathf.Abs(a - b) > 6) Shape(new Rect(track.center.x - 2, Mathf.Min(a, b), 4, Mathf.Abs(a - b)), Skin.Track, accent);
             // A mark at the normal view.
-            Fill(new Rect(r.x + 4, track.y + 6 + (track.height - 12) * (0f - near) / (far - near), 5, 2), accent);
-            float to = GUI.VerticalSlider(track, now, near, far);
+            Fill(new Rect(track.center.x - 7, a - 1, 14, 2), Skin.Muted);
+            float to = GUI.VerticalSlider(track, now, near, far, Skin.None, Skin.Thumb);
             if (Mathf.Abs(to - now) > 0.002f) rig.Zoom = Mathf.Pow(2f, Mathf.Abs(to) < 0.15f ? 0f : to);
         }
 
@@ -126,41 +170,41 @@ namespace Debrief
 
         private void DrawModes()
         {
-            float wide = Film ? 1442 : 1092; var r = new Rect(Mathf.Max(W / 2 - wide / 2, 424), 12, wide, 48); Panel(r);
-            if (Button(new Rect(r.x + 6, r.y + 6, 130, 36), "Cinematic", Film)) Settings.Cinematic.Value = true;
-            if (Button(new Rect(r.x + 142, r.y + 6, 130, 36), "Tactical", !Film)) Settings.Cinematic.Value = false;
-            if (Button(new Rect(r.x + 290, r.y + 6, 204, 36), "Camera and director", setup)) { setup = !setup; lookOpen = false; }
-            var at = new Rect(r.x + 500, r.y + 6, 250, 36); var seen = looking == 1 ? LookedAt : chosen;
-            if (Button(at, "Look at: " + (looking == 0 ? "ahead" : (looking == 1 ? "target, " + (seen == null ? "none now" : "") : "") + (seen != null ? seen.TypeLabel : "")), looking > 0 || lookOpen)) { lookOpen = !lookOpen; setup = false; lookAtRows = -1f; }
-            lookArea = new Rect(at.x, r.yMax + 4, 420, 560);
-            if (Button(new Rect(r.x + 756, r.y + 6, 162, 36), "Ride missiles (B)", !director && Settings.RideMissiles.Value)) Along(Settings.RideMissiles);
-            if (Button(new Rect(r.x + 924, r.y + 6, 162, 36), "Follow target (J)", !director && Settings.FollowTarget.Value)) Along(Settings.FollowTarget);
-            if (Film && Button(new Rect(r.x + 1092, r.y + 6, 344, 36), "Following: " + (rig.Subject != null ? rig.Subject.Label : "nothing"), following)) following = !following;
+            float wide = Film ? 1394 : 1060; var r = new Rect(Film && !following ? W / 2 - wide / 2 : 432, 16, wide, 52); Panel(r);
+            float x = r.x + 8; Rect Next(float w) { var at = new Rect(x, r.y + 8, w, 36); x += w + 6; return at; }
+            int mode = Tabs(Next(204), Film ? 0 : 1, "Cinematic", "Tactical"); if (mode != (Film ? 0 : 1)) Settings.Cinematic.Value = mode == 0;
+            x += 6;
+            if (Button(Next(158), "Camera & director", setup)) { setup = !setup; lookOpen = false; }
+            var look = Next(226); var seen = looking == 1 ? LookedAt : chosen;
+            if (Button(look, "Look at: " + (looking == 0 ? "ahead" : looking == 1 ? seen == null ? "no target now" : seen.TypeLabel : seen != null ? seen.TypeLabel : ""), looking > 0 || lookOpen)) { lookOpen = !lookOpen; setup = false; lookAtRows = -1f; }
+            lookArea = new Rect(look.x, r.yMax + 6, 420, 560);
+            x += 6;
+            if (KeyButton(Next(142), "Ride missiles", "B", !director && Settings.RideMissiles.Value)) Along(Settings.RideMissiles);
+            if (KeyButton(Next(142), "Follow target", "J", !director && Settings.FollowTarget.Value)) Along(Settings.FollowTarget);
+            if (KeyButton(Next(130), "Impact view", "I", Settings.ImpactView.Value)) ToggleImpact();
+            if (Film && Button(Next(r.xMax - 8 - x), "Following: " + (rig.Subject != null ? rig.Subject.Label : "nothing"), following)) following = !following;
         }
 
         /// <summary>What the chase camera should keep in sight.</summary>
         private void DrawLook()
         {
-            var r = lookArea; Panel(r); Fill(r, panelColor);
+            var r = lookArea; Panel(r, true);
             if (Button(new Rect(r.x + 10, r.y + 10, 196, 32), "Straight ahead", looking == 0)) { LookAt(0, null); lookOpen = false; return; }
-            if (Button(new Rect(r.x + 214, r.y + 10, 196, 32), "Current target (G)", looking == 1)) { LookAt(1, null); lookOpen = false; return; }
-            int filter = GUI.Toolbar(new Rect(r.x + 10, r.y + 50, r.width - 20, 30), lookFilter, lookFilters, button);
+            if (Button(new Rect(r.x + 214, r.y + 10, 196, 32), "Current target  (G)", looking == 1)) { LookAt(1, null); lookOpen = false; return; }
+            int filter = Tabs(new Rect(r.x + 10, r.y + 50, r.width - 20, 32), lookFilter, lookFilters);
             if (filter != lookFilter || Time.unscaledTime - lookAtRows > 1f)
             {
                 lookFilter = filter; lookAtRows = Time.unscaledTime; lookRows.Clear(); var from = MeasuredFrom;
                 lookRows.AddRange(rec.Tracks.Where(k => k != rig.Subject && k.AliveAt(time) && k.Kind != UnitKind.Building && k.Kind != UnitKind.Other && (filter == 0 ? Enemy(k) && k.Kind != UnitKind.Missile : filter == 1 ? k.IsFlyer : filter == 2 ? k.Kind == UnitKind.Missile : filter == 3 ? k.Kind == UnitKind.Ship || k.Kind == UnitKind.Vehicle : true)).OrderBy(k => Vec3.Distance(k.At(time).Pos, from)));
             }
             var area = new Rect(r.x + 10, r.y + 90, r.width - 20, r.height - 100);
-            if (lookRows.Count == 0) { GUI.Label(area, "Nothing of this kind right now.", text); return; }
+            if (lookRows.Count == 0) { Write(area, "Nothing of this kind right now.", text, Skin.Muted); return; }
             lookScroll = GUI.BeginScrollView(area, lookScroll, new Rect(0, 0, area.width - 18, lookRows.Count * 30));
             Track pick = null; int first = Mathf.Max(0, (int)(lookScroll.y / 30)), end = Mathf.Min(lookRows.Count, first + (int)(area.height / 30) + 2);
             for (int i = first; i < end; i++)
             {
                 var k = lookRows[i]; var at = new Rect(0, i * 30, area.width - 18, 28);
-                if (looking == 2 && k == chosen) Fill(at, new Color(accent.r, accent.g, accent.b, 0.25f));
-                Fill(new Rect(at.x, at.y, 4, at.height), Palette.Of(k.Side));
-                if (GUI.Button(new Rect(at.x, at.y, at.width - 82, at.height), k.Label, row)) pick = k;
-                GUI.Label(new Rect(at.xMax - 80, at.y + 4, 76, 22), Miles(k), right);
+                if (UnitRow(at, k, k.Label, looking == 2 && k == chosen, 0)) pick = k;
             }
             GUI.EndScrollView();
             if (pick != null) { LookAt(2, pick); lookOpen = false; }
@@ -174,21 +218,19 @@ namespace Debrief
 
         private void DrawSetup()
         {
-            var r = setupArea; Panel(r);
-            // Mostly solid, so that the numbers stay readable over a bright sky.
-            Fill(r, panelColor);
-            float x = r.x + 24, y = r.y + 16;
-            void Head(string s) { GUI.Label(new Rect(x, y, 420, 28), s, title); y += 36; }
+            var r = setupArea; Panel(r, true);
+            float x = r.x + 24, y = r.y + 20;
+            void Head(string s) { Caption(x, y, s); y += 28; }
             void Slide(string name, BepInEx.Configuration.ConfigEntry<float> e, float from, float to, string shown)
             {
                 GUI.Label(new Rect(x, y, 170, 24), name, text);
-                float v = GUI.HorizontalSlider(new Rect(x + 175, y + 6, 180, 20), e.Value, from, to);
+                float v = Slider(new Rect(x + 168, y, 200, 24), e.Value, from, to, (float)e.DefaultValue);
                 if (Mathf.Abs(v - e.Value) > (to - from) * 0.001f) e.Value = v;
-                GUI.Label(new Rect(x + 366, y, 80, 24), shown, text); y += 34;
+                Write(new Rect(x + 374, y, 62, 24), shown, right, e.Value == (float)e.DefaultValue ? Skin.Muted : Color.white); y += 34;
             }
             bool Tick(string name, BepInEx.Configuration.ConfigEntry<bool> e, float dx)
             {
-                if (!Button(new Rect(x + dx, y, 205, 32), (e.Value ? "\u2713  " : "      ") + name, e.Value)) return false;
+                if (!Check(new Rect(x + dx, y, 206, 32), name, e.Value)) return false;
                 e.Value = !e.Value; return true;
             }
             string Percent(float v) => (v * 100f).ToString("0") + "%";
@@ -199,51 +241,58 @@ namespace Debrief
             Slide("Turn around", Settings.Side, -180f, 180f, Settings.Side.Value.ToString("0") + "\u00b0");
             Slide("Field of view", Settings.Lens, 12f, 100f, Settings.Lens.Value.ToString("0") + "\u00b0");
             Slide("Follow delay", Settings.Delay, 0f, 1.5f, Settings.Delay.Value.ToString("0.0") + " s");
-            GUI.Label(new Rect(x, y + 4, 170, 24), "Chase camera", text);
-            for (int i = 0; i < 3; i++) if (Button(new Rect(x + 130 + i * 106, y, 102, 30), chaseNames[i], (int)Settings.Chase.Value == i)) { Settings.Chase.Value = (ChaseStyle)i; rig.ResetView(); }
-            y += 38;
-            y += 10; Head("Look (Cinematic only)");
+            GUI.Label(new Rect(x, y + 6, 170, 24), "Chase camera", text);
+            int style = Tabs(new Rect(x + 118, y, 318, 34), (int)Settings.Chase.Value, chaseNames);
+            if (style != (int)Settings.Chase.Value) { Settings.Chase.Value = (ChaseStyle)style; rig.ResetView(); }
+            y += 54; Head("Picture and sound");
             Slide("Shake", Settings.Shake, 0f, 1f, Percent(Settings.Shake.Value));
             Slide("Motion blur", Settings.MotionBlur, 0f, 1f, Percent(Settings.MotionBlur.Value));
             Slide("Background blur", Settings.Focus, 0f, 1f, Percent(Settings.Focus.Value));
-            Slide("Far detail (costs FPS)", Settings.Detail, 1f, 4f, Settings.Detail.Value.ToString("0.0") + "x");
+            Slide("Far detail", Settings.Detail, 1f, 4f, Settings.Detail.Value.ToString("0.0") + "x");
             Slide("Engine glow", Settings.EngineGlow, 0f, 1.5f, Percent(Settings.EngineGlow.Value));
             Slide("Sound volume", Settings.Volume, 0f, 1f, Percent(Settings.Volume.Value));
-            Slide("Trail width (Tactical)", Settings.TrailWidth, 0.3f, 4f, Settings.TrailWidth.Value.ToString("0.0") + "x");
-            if (Button(new Rect(x, r.yMax - 48, 200, 34), "Reset sliders")) Settings.ResetCamera();
+            Slide("Trail width", Settings.TrailWidth, 0.3f, 4f, Settings.TrailWidth.Value.ToString("0.0") + "x");
+            if (Button(new Rect(x, r.yMax - 54, 140, 34), "Reset sliders")) Settings.ResetCamera();
+            Write(new Rect(x + 156, r.yMax - 54, 300, 36), "Shake, blur and far detail only work in Cinematic. More far detail costs frame rate.", Skin.WrapSmall, Skin.Muted);
 
-            x = r.x + 500; y = r.y + 16; bool changed = false;
+            Fill(new Rect(r.x + 484, r.y + 20, 1, r.height - 40), Skin.Edge);
+            x = r.x + 510; y = r.y + 20; bool changed = false;
             Head("Director may use these angles");
             int n = 0;
-            foreach (var a in Settings.Angles) { changed |= Tick(a.Key.ToString(), a.Value, n % 2 * 215); if (n++ % 2 == 1) y += 38; }
+            foreach (var a in Settings.Angles) { changed |= Tick(a.Key.ToString(), a.Value, n % 2 * 214); if (n++ % 2 == 1) y += 38; }
             if (n % 2 == 1) y += 38;
-            y += 10; Head("Director shows");
-            changed |= Tick("Launches", Settings.Launches, 0); changed |= Tick("Missile rides", Settings.Missiles, 215); y += 38;
-            changed |= Tick("Hits", Settings.Kills, 0); changed |= Tick("Flying", Settings.Flying, 215); y += 38;
-            changed |= Tick("Only players' fights", Settings.PlayersOnly, 0); Tick("Slow motion on hits", Settings.SlowHits, 215); y += 48;
+            y += 16; Head("Director shows");
+            changed |= Tick("Launches", Settings.Launches, 0); changed |= Tick("Missile rides", Settings.Missiles, 214); y += 38;
+            changed |= Tick("Hits", Settings.Kills, 0); changed |= Tick("Flying", Settings.Flying, 214); y += 38;
+            changed |= Tick("Only players' fights", Settings.PlayersOnly, 0); Tick("Slow motion on hits", Settings.SlowHits, 214); y += 48;
             float before = Settings.ShotLength.Value;
             Slide("Shot length", Settings.ShotLength, 3f, 25f, Settings.ShotLength.Value.ToString("0") + " s");
             changed |= before != Settings.ShotLength.Value;
+            y += 16; Head("When a missile arrives");
+            if (Check(new Rect(x, y, 420, 32), "Show the hit and the wreck from the side", Settings.ImpactView.Value)) ToggleImpact();
+            y += 40; Write(new Rect(x, y, 420, 40), "Works for missiles you follow or ride, and for the director. The key is I.", Skin.WrapSmall, Skin.Muted);
             if (changed) Replan();
         }
 
-        private static readonly string[] chaseNames = { "With aircraft", "Level", "Unlocked" };
+        private static readonly string[] chaseNames = { "Aircraft", "Level", "Unlocked" };
 
         // ---- file list ----
 
         private void DrawPicker()
         {
             var r = new Rect(W / 2 - 480, viewH / 2 - 340, 960, 680);
-            Panel(r);
-            GUI.Label(new Rect(r.x + 24, r.y + 18, 500, 30), "Debrief replays", title);
-            if (Button(new Rect(r.xMax - 104, r.y + 16, 80, 32), "Close")) { picker = false; GameBridge.RefreshCursor(); return; }
+            Panel(r, true);
+            GUI.Label(new Rect(r.x + 24, r.y + 18, 500, 34), "Debrief", Skin.Big);
+            if (SignButton(new Rect(r.xMax - 56, r.y + 18, 32, 32), "cross")) { picker = false; GameBridge.RefreshCursor(); return; }
             string state = !GameBridge.CanRecord ? "Recording is unavailable: this game version hides something Debrief needs. See BepInEx/LogOutput.log."
                 : Recorder.Recording ? "Recording now: " + Clock(Recorder.Clock) + ", " + Recorder.UnitCount + " units" : "Not recording. It starts by itself when a mission does.";
-            GUI.Label(new Rect(r.x + 24, r.y + 56, 700, 26), state, text);
-            if (Recorder.Recording && Button(new Rect(r.xMax - 254, r.y + 56, 230, 32), "Watch this match so far")) WatchCurrent();
-            if (launched && Button(new Rect(r.xMax - 254, r.y + 56, 230, 32), "Back to main menu")) { ToMenu(); return; }
-            var area = new Rect(r.x + 24, r.y + 104, r.width - 48, r.height - 190);
-            if (files.Count == 0) GUI.Label(area, "No finished recordings yet.", text);
+            Fill(new Rect(r.x + 24, r.y + 96, r.width - 48, 1), Skin.Edge);
+            if (Recorder.Recording) Shape(new Rect(r.x + 26, r.y + 66, 10, 10), Skin.Track, Skin.Red);
+            Write(new Rect(r.x + (Recorder.Recording ? 44 : 24), r.y + 60, 660, 26), state, text, Skin.Muted);
+            if (Recorder.Recording && Press(new Rect(r.xMax - 304, r.y + 56, 280, 32), "Watch this match so far", Skin.Primary)) WatchCurrent();
+            if (launched && Button(new Rect(r.xMax - 304, r.y + 56, 280, 32), "Back to main menu")) { ToMenu(); return; }
+            var area = new Rect(r.x + 24, r.y + 110, r.width - 48, r.height - 200);
+            if (files.Count == 0) Write(area, "No finished recordings yet. Fly a mission and it will be here.", text, Skin.Muted);
             float wide = area.width - 20;
             fileScroll = GUI.BeginScrollView(area, fileScroll, new Rect(0, 0, wide, shelfHeight));
             string toggle = null; FileRow flip = null, named = null; float y = 0;
@@ -253,48 +302,50 @@ namespace Debrief
                 if (at.yMax < fileScroll.y || at.y > fileScroll.y + area.height) continue;
                 if (l.File == null)
                 {
-                    Fill(at, l.Indent == 0 ? new Color(accent.r, accent.g, accent.b, 0.16f) : new Color(1, 1, 1, 0.1f));
-                    if (GUI.Button(at, (openGroups.Contains(l.Key) ? "-   " : "+   ") + l.Text, l.Indent == 0 ? title : row)) toggle = l.Key;
+                    if (l.Indent > 0) Shape(at, Skin.Tile, Skin.Card);
+                    if (GUI.Button(at, "", Skin.Row)) toggle = l.Key;
+                    Sign(new Rect(at.x + 4, at.y, 24, at.height), openGroups.Contains(l.Key) ? "open" : "closed", 14, accent);
+                    Write(new Rect(at.x + 32, at.y + (l.Indent == 0 ? 5 : 7), at.width - 36, 28), l.Text, l.Indent == 0 ? title : text, Color.white);
                     continue;
                 }
                 var f = l.File;
-                Fill(at, new Color(1, 1, 1, 0.06f));
+                Shape(at, Skin.Tile, Skin.Card);
                 // The lock is a checkbox: ticked recordings are never deleted.
-                if (Button(new Rect(at.x + 8, at.y + 11, 84, 32), (f.Saved ? "\u2713  " : "      ") + "Lock", f.Saved)) flip = f;
+                if (Check(new Rect(at.x + 8, at.y + 11, 84, 32), "Lock", f.Saved)) flip = f;
                 if (renaming == f)
                 {
                     var ev = Event.current;
                     if (ev.type == EventType.KeyDown && (ev.keyCode == KeyCode.Return || ev.keyCode == KeyCode.KeypadEnter)) { ev.Use(); named = f; }
                     else if (ev.type == EventType.KeyDown && ev.keyCode == KeyCode.Escape) { ev.Use(); renaming = null; continue; }
                     GUI.SetNextControlName("Debrief name");
-                    newName = GUI.TextField(new Rect(at.x + 104, at.y + 11, at.width - 320, 32), newName, 60, field);
+                    newName = GUI.TextField(new Rect(at.x + 104, at.y + 11, at.width - 320, 32), newName, 60, Skin.Field);
                     if (focusName) { GUI.FocusControl("Debrief name"); if (ev.type == EventType.Repaint) focusName = false; }
-                    if (Button(new Rect(at.xMax - 206, at.y + 11, 96, 32), "Save name")) named = f;
+                    if (Press(new Rect(at.xMax - 206, at.y + 11, 96, 32), "Save name", Skin.Primary)) named = f;
                     if (Button(new Rect(at.xMax - 100, at.y + 11, 90, 32), "Cancel")) renaming = null;
                     continue;
                 }
-                GUI.Label(new Rect(at.x + 104, at.y + 6, at.width - 450, 24), l.Text, text); GUI.Label(new Rect(at.x + 104, at.y + 30, at.width - 450, 20), f.Detail, small);
+                GUI.Label(new Rect(at.x + 104, at.y + 6, at.width - 450, 24), l.Text, text); Write(new Rect(at.x + 104, at.y + 30, at.width - 450, 20), f.Detail, small, Skin.Muted);
                 if (doomed == f)
                 {
                     GUI.Label(new Rect(at.xMax - 390, at.y + 16, 180, 24), "Delete it for good?", text);
-                    if (Button(new Rect(at.xMax - 196, at.y + 11, 90, 32), "Delete")) { doomed = null; GUI.EndScrollView(); Delete(f); return; }
+                    if (Press(new Rect(at.xMax - 196, at.y + 11, 90, 32), "Delete", Skin.Danger)) { doomed = null; GUI.EndScrollView(); Delete(f); return; }
                     if (Button(new Rect(at.xMax - 100, at.y + 11, 90, 32), "Keep")) doomed = null;
                     continue;
                 }
                 if (!f.Saved && Button(new Rect(at.xMax - 86, at.y + 11, 78, 32), "Delete")) doomed = f;
                 if (Button(new Rect(at.xMax - 170, at.y + 11, 80, 32), "Rename")) { renaming = f; newName = NameOf(f); focusName = true; doomed = null; }
                 if (f.Map == null) continue;
-                if (Button(new Rect(at.xMax - 336, at.y + 11, 78, 32), "Watch")) Watch(f);
+                if (Press(new Rect(at.xMax - 336, at.y + 11, 78, 32), "Watch", Skin.Primary)) Watch(f);
                 if (Button(new Rect(at.xMax - 254, at.y + 11, 80, 32), "Tacview")) Export(f);
             }
             GUI.EndScrollView();
             if (flip != null) { Lock(flip); return; }
             if (named != null) { Rename(named, newName); return; }
             if (toggle != null) { if (!openGroups.Remove(toggle)) openGroups.Add(toggle); Arrange(); }
-            var wrap = new GUIStyle(text) { wordWrap = true };
-            GUI.Label(new Rect(r.x + 24, r.yMax - 76, r.width - 340, 66), message, wrap);
+            Fill(new Rect(r.x + 24, r.yMax - 80, r.width - 48, 1), Skin.Edge);
+            Write(new Rect(r.x + 24, r.yMax - 66, r.width - 350, 50), message, Skin.Wrap, Skin.Amber);
             int days = Settings.KeepDays.Value;
-            if (Button(new Rect(r.xMax - 304, r.yMax - 48, 280, 32), days > 0 ? "Delete unlocked after: " + days + " days" : "Delete unlocked after: never")) { Settings.KeepDays.Value = keepChoices[(Array.IndexOf(keepChoices, days) + 1) % keepChoices.Length]; ListFiles(); }
+            if (Button(new Rect(r.xMax - 304, r.yMax - 58, 280, 34), days > 0 ? "Delete unlocked after: " + days + " days" : "Delete unlocked after: never")) { Settings.KeepDays.Value = keepChoices[(Array.IndexOf(keepChoices, days) + 1) % keepChoices.Length]; ListFiles(); }
         }
 
         // Days, sessions within a day, and the recordings of a session, each foldable.
@@ -343,18 +394,20 @@ namespace Debrief
 
         private void DrawBar()
         {
-            var bar = new Rect(0, viewH - 112, W, 112);
-            Panel(bar);
-            var line = new Rect(24, bar.y + 18, W - 48, 18);
-            Fill(line, new Color(1, 1, 1, 0.12f));
-            Fill(new Rect(line.x, line.y, line.width * time / rec.Duration, line.height), new Color(accent.r, accent.g, accent.b, 0.35f));
+            var bar = new Rect(16, viewH - 124, W - 32, 108); Panel(bar);
+            // The time, the length, and the line between them.
+            string now = Clock(time) + (playing ? "" : (Mathf.Floor(time % 1f * 100f) / 100f).ToString(".00", System.Globalization.CultureInfo.InvariantCulture));
+            Write(new Rect(bar.x + 18, bar.y + 12, 90, 28), now, title, Color.white); Write(new Rect(bar.xMax - 88, bar.y + 14, 70, 24), Clock(rec.Duration), right, Skin.Muted);
+            var line = new Rect(bar.x + 112, bar.y + 22, bar.width - 112 - 90, 8); float head = line.x + line.width * time / rec.Duration;
+            Shape(line, Skin.Track, Skin.Edge);
+            if (head - line.x > 6) Shape(new Rect(line.x, line.y, head - line.x, line.height), Skin.Track, Skin.ChosenEdge);
             foreach (var e in analysis.Events)
             {
-                if (e.Kind == EventKind.Launch) Fill(new Rect(line.x + line.width * e.T / rec.Duration, line.y + 11, 1.5f, 7), new Color(1, 0.85f, 0.4f, 0.8f));
-                else if (e.Subject.IsFlyer) Fill(new Rect(line.x + line.width * e.T / rec.Duration - 1.5f, line.y - 5, 3, 23), Palette.Of(e.Subject.Side));
+                if (e.Kind == EventKind.Launch) Fill(new Rect(line.x + line.width * e.T / rec.Duration, line.yMax + 3, 1.5f, 6), Skin.Amber);
+                else if (e.Subject.IsFlyer) Sign(new Rect(line.x + line.width * e.T / rec.Duration - 6, line.y - 13, 12, 12), "diamond", 11, Palette.Of(e.Subject.Side));
             }
-            Fill(new Rect(line.x + line.width * time / rec.Duration - 1.5f, line.y - 6, 3, 30), Color.white);
-            var grab = new Rect(line.x, line.y - 10, line.width, 38); var ev = Event.current;
+            Shape(new Rect(head - 8, line.center.y - 8, 16, 16), Skin.Knob);
+            var grab = new Rect(line.x, line.y - 14, line.width, 34); var ev = Event.current;
             if (ev.type == EventType.MouseDown && ev.button == 0 && grab.Contains(ev.mousePosition)) { scrubbing = true; ev.Use(); }
             if (scrubbing) { Jump((Mouse.x - line.x) / line.width * rec.Duration); if (!Input.GetMouseButton(0)) scrubbing = false; }
             else if (grab.Contains(ev.mousePosition))
@@ -362,37 +415,45 @@ namespace Debrief
                 float at = (ev.mousePosition.x - line.x) / line.width * rec.Duration, reach = rec.Duration * 6f / line.width;
                 var near = analysis.Events.Where(e => Mathf.Abs(e.T - at) < reach && (e.Kind == EventKind.Launch || e.Subject.IsFlyer)).OrderBy(e => e.Kind == EventKind.Launch).ThenBy(e => Mathf.Abs(e.T - at)).FirstOrDefault();
                 string tip = Clock(at) + (near != null ? "   " + near.Text : ""); float w = text.CalcSize(new GUIContent(tip)).x + 20;
-                var box = new Rect(Mathf.Clamp(ev.mousePosition.x - w / 2, 8, W - w - 8), bar.y - 36, w, 30);
-                Fill(box, panelColor); GUI.Label(new Rect(box.x + 10, box.y + 4, w, 24), tip, text);
+                var box = new Rect(Mathf.Clamp(ev.mousePosition.x - w / 2, 16, W - w - 16), bar.y - 38, w, 32);
+                Shape(box, Skin.Panel); GUI.Label(box, tip, Skin.Middle);
             }
 
-            float x = 24, y = bar.y + 56;
-            bool Next(string s, float w, bool lit = false) { bool hit = Button(new Rect(x, y, w, 36), s, lit); x += w + 6; return hit; }
-            if (Next("-10 s", 64)) Jump(time - 10);
-            void Step(string s, int way)
+            float x = bar.x + 12, y = bar.yMax - 48;
+            Rect At(float w, float gap = 6) { var at = new Rect(x, y, w, 36); x += w + gap; return at; }
+            void Step(string sign, int way)
             {
-                if (GUI.RepeatButton(new Rect(x, y, 44, 36), s, button)) { heldWay = way; heldOn = Time.frameCount; GUIUtility.keyboardControl = 0; }
-                x += 50;
+                var at = At(40); if (GUI.RepeatButton(at, "", Skin.Button)) { heldWay = way; heldOn = Time.frameCount; GUIUtility.keyboardControl = 0; }
+                Sign(at, sign, 16, Skin.Ink);
             }
-            Step("|<", -1);
-            if (Next(playing ? "Pause" : "Play", 78, playing)) TogglePlay();
-            Step(">|", 1);
-            if (Next("+10 s", 64)) Jump(time + 10);
-            if (Next("Reverse", 82, reverse)) { reverse = !reverse; playing = true; }
-            if (Next("Slower", 74)) speed = Mathf.Max(0, speed - 1);
-            GUI.Label(new Rect(x + 4, y + 7, 60, 26), speeds[speed].ToString("0.##") + "x", text); x += 58;
-            if (Next("Faster", 74)) speed = Mathf.Min(speeds.Length - 1, speed + 1);
-            if (Next("Next kill", 92)) NextEvent();
-            GUI.Label(new Rect(x + 8, y + 7, 160, 26), Clock(time) + (playing ? "" : (Mathf.Floor(time % 1f * 100f) / 100f).ToString(".00", System.Globalization.CultureInfo.InvariantCulture)) + " / " + Clock(rec.Duration), text); x += 150;
-            if (Next("Director", 92, director)) director = !director;
-            foreach (CameraKind k in Enum.GetValues(typeof(CameraKind))) if (Next(k.ToString(), 64, !director && rig.Kind == k)) Use(k);
-            x += 14;
-            if (Next("Map", 60, map)) map = !map;
-            if (!Film && Next(labels == 0 ? "Labels: off" : labels == 1 ? "Labels: air" : "Labels: all", 112, labels > 0)) labels = (labels + 2) % 3;
-            if (!Film && Next("Trails", 72, effects.Trails)) effects.Trails = !effects.Trails;
-            if (Next("Hide (H)", 90)) panels = false;
-            if (Button(new Rect(W - 124, y, 100, 36), "Exit")) { Leave(); GUIUtility.ExitGUI(); }
+            // Left: who holds the camera.
+            if (Button(At(84, 10), "Director", director)) director = !director;
+            int camera = Tabs(At(396), director ? -1 : Array.IndexOf(cameras, rig.Kind), cameraNames); if (camera >= 0 && (director || cameras[camera] != rig.Kind)) Use(cameras[camera]);
+            // Middle: playing.
+            x = W / 2 - 298;
+            if (Button(At(58), "\u2212" + "10 s")) Jump(time - 10);
+            Step("back", -1);
+            if (SignButton(At(44), "reverse", reverse)) { reverse = !reverse; playing = true; }
+            var play = At(64); if (Press(play, "", Skin.Primary)) TogglePlay();
+            Sign(play, playing ? "pause" : "play", 20, Skin.Well);
+            Step("forward", 1);
+            if (Button(At(58, 22), "+10 s")) Jump(time + 10);
+            if (SignButton(At(34, 0), "minus")) speed = Mathf.Max(0, speed - 1);
+            GUI.Label(At(56, 0), speeds[speed].ToString("0.##") + "x", Skin.Middle);
+            if (SignButton(At(34, 22), "plus")) speed = Mathf.Min(speeds.Length - 1, speed + 1);
+            var kill = At(110); if (Press(kill, "", Skin.Button)) NextEvent();
+            Write(new Rect(kill.x + 8, kill.y, 72, 35), "Next kill", Skin.Middle, Color.white); Sign(new Rect(kill.xMax - 30, kill.y, 24, 36), "next", 16, Skin.Ink);
+            // Right: what is shown.
+            x = bar.xMax - 12 - (Film ? 60 + 90 + 76 + 12 : 60 + 104 + 72 + 90 + 76 + 24);
+            if (Button(At(60), "Map", map)) map = !map;
+            if (!Film && Button(At(104), labels == 0 ? "Labels: off" : labels == 1 ? "Labels: air" : "Labels: all", labels > 0)) labels = (labels + 2) % 3;
+            if (!Film && Button(At(72), "Trails", effects.Trails)) effects.Trails = !effects.Trails;
+            if (KeyButton(At(90), "Hide", "H", false)) panels = false;
+            if (Button(At(76), "Exit")) { Leave(); GUIUtility.ExitGUI(); }
         }
+
+        private static readonly CameraKind[] cameras = { CameraKind.Chase, CameraKind.Nose, CameraKind.Flyby, CameraKind.Free, CameraKind.Wing, CameraKind.Front };
+        private static readonly string[] cameraNames = cameras.Select(k => k.ToString()).ToArray();
 
         // ---- left: units ----
 
@@ -411,33 +472,52 @@ namespace Debrief
 
         private void DrawUnits()
         {
-            var r = new Rect(16, 16, 400, viewH - 150);
-            Panel(r);
-            unitFilter = GUI.Toolbar(new Rect(r.x + 10, r.y + 10, r.width - 20, 30), unitFilter, unitFilters, button);
             if (Time.unscaledTime - rowsAt > 1f || rowsFor != unitFilter) ListRows();
-            var area = new Rect(r.x + 10, r.y + 50, r.width - 20, r.height - 60);
-            unitScroll = GUI.BeginScrollView(area, unitScroll, new Rect(0, 0, area.width - 18, rows.Count * 30));
+            // Only as tall as the list needs, so that it hides less of the picture.
+            var r = new Rect(16, 16, 400, Mathf.Clamp(rows.Count * 30 + 66, 100, viewH - 156)); Panel(r);
+            unitFilter = Tabs(new Rect(r.x + 10, r.y + 10, r.width - 20, 34), unitFilter, unitFilters);
+            var area = new Rect(r.x + 10, r.y + 52, r.width - 20, r.height - 62); bool rolls = rows.Count * 30 > area.height + 1; float wide = area.width - (rolls ? 14 : 0);
+            unitScroll = GUI.BeginScrollView(area, unitScroll, new Rect(0, 0, wide, rows.Count * 30));
             int from = Mathf.Max(0, (int)(unitScroll.y / 30)), to = Mathf.Min(rows.Count, from + (int)(area.height / 30) + 2);
             Track open = null, pick = null;
             for (int i = from; i < to; i++)
             {
-                var (k, shot, shots) = rows[i]; float indent = shot != null ? 24 : 0; var at = new Rect(indent, i * 30, area.width - 18 - indent, 28);
-                if (k == rig.Subject) Fill(at, new Color(accent.r, accent.g, accent.b, 0.25f));
-                Fill(new Rect(at.x, at.y, 4, at.height), Palette.Of(k.Side));
+                var (k, shot, shots) = rows[i]; float indent = shot != null ? 24 : 0; var at = new Rect(indent, i * 30, wide - indent, 28);
                 // Missiles this aircraft fired fold out below it.
-                if (shots > 0 && Button(new Rect(at.xMax - 134, at.y + 1, 56, 26), (opened.Contains(k) ? "-  " : "+  ") + shots, opened.Contains(k))) open = k;
-                var name = shots > 0 ? new Rect(at.x, at.y, at.width - 138, at.height) : new Rect(at.x, at.y, at.width - 78, at.height);
-                var old = GUI.color; if (!k.AliveAt(time)) GUI.color = new Color(1, 1, 1, 0.5f);
-                if (GUI.Button(name, shot != null ? Clock(shot.Launch) + "  " + k.TypeLabel + "  " + ResultOf(shot) : k.Label, row)) pick = k;
-                GUI.Label(new Rect(at.xMax - 76, at.y + 5, 74, 22), Miles(k), right);
-                GUI.color = old;
+                var fold = new Rect(at.xMax - 126, at.y + 2, 48, 24);
+                if (UnitRow(at, k, shot != null ? Clock(shot.Launch) + "  " + k.TypeLabel : k.Label, k == rig.Subject, shots > 0 ? 54 : shot != null ? 52 : 0)) pick = k;
+                if (shot != null) Badge(new Rect(at.xMax - 128, at.y + 5, 50, 18), shot);
+                if (shots > 0)
+                {
+                    bool on = opened.Contains(k); if (Press(fold, "", on ? Skin.Lit : Skin.Button)) open = k;
+                    Sign(new Rect(fold.x + 4, fold.y, 16, 24), on ? "open" : "closed", 12, Skin.Muted); Write(new Rect(fold.x + 20, fold.y, 24, 23), shots.ToString(), Skin.Middle, Color.white);
+                }
             }
             GUI.EndScrollView();
-            if (open != null) { if (!opened.Remove(open)) opened.Add(open); rowsAt = -1f; }
+            if (open != null) { if (!opened.Remove(open)) opened.Add(open); rowsAt = -1f; return; }
             if (pick == null) return;
             Follow(pick);
             // A missile that is not in the air right now is shown from its launch.
             if (pick.Kind == UnitKind.Missile && !pick.ExistsAt(time)) { rig.Kind = CameraKind.Chase; Jump(pick.Start); playing = true; reverse = false; }
+        }
+
+        /// <summary>One line of a list: the color of its side, its name, and how far away it is.</summary>
+        private bool UnitRow(Rect at, Track k, string name, bool chosen, float taken)
+        {
+            if (chosen) Shape(at, Skin.Tile, Skin.Chosen);
+            var old = GUI.color; if (!k.AliveAt(time)) GUI.color = new Color(1, 1, 1, 0.45f);
+            if (!chosen && at.Contains(Event.current.mousePosition)) Shape(at, Skin.Tile, Skin.CardLit);
+            // Whatever is taken on the right is another button's place.
+            bool hit = Press(new Rect(at.x, at.y, at.width - (taken > 0 ? 80 + taken : 0), at.height), "", Skin.None);
+            Shape(new Rect(at.x + 2, at.y + 5, 4, at.height - 10), Skin.Track, Palette.Of(k.Side) * GUI.color);
+            GUI.Label(new Rect(at.x + 14, at.y + 3, at.width - 92 - taken, 22), name, text); Write(new Rect(at.xMax - 82, at.y + 3, 76, 22), Miles(k), right, Skin.Muted);
+            GUI.color = old; return hit;
+        }
+
+        private static void Badge(Rect r, Shot s)
+        {
+            var c = s.Result == ShotResult.Kill ? Skin.Red : s.Result == ShotResult.NearMiss ? Skin.Amber : Skin.Muted;
+            Shape(r, Skin.Tile, Color.Lerp(Skin.Well, c, 0.14f)); Write(new Rect(r.x, r.y - 1, r.width, r.height), ResultOf(s), Skin.SmallMiddle, c);
         }
 
         private readonly List<(Track, Shot, int)> rows = new List<(Track, Shot, int)>();
@@ -457,7 +537,7 @@ namespace Debrief
             }
         }
 
-        private static string ResultOf(Shot s) => s.Result == ShotResult.Kill ? "KILL" : s.Result == ShotResult.NearMiss ? "close" : s.Result == ShotResult.Miss ? "miss" : "flying";
+        private static string ResultOf(Shot s) => s.Result == ShotResult.Kill ? "kill" : s.Result == ShotResult.NearMiss ? "close" : s.Result == ShotResult.Miss ? "miss" : "flying";
 
         // ---- right: numbers for the followed unit ----
 
@@ -467,23 +547,26 @@ namespace Debrief
             if (k == null) return;
             var r = new Rect(W - 376, 16, 360, 300);
             Panel(r);
-            Write(new Rect(r.x + 14, r.y + 10, r.width - 28, 28), k.Label, title, Palette.Of(k.Side));
-            if (!k.ExistsAt(time)) { GUI.Label(new Rect(r.x + 14, r.y + 44, 330, 26), time < k.Start ? "Not here yet" : "Gone", text); return; }
+            Shape(new Rect(r.x + 14, r.y + 15, 4, 20), Skin.Track, Palette.Of(k.Side)); Write(new Rect(r.x + 26, r.y + 11, r.width - 40, 28), k.Label, title, Color.white);
+            if (!k.ExistsAt(time)) { Write(new Rect(r.x + 26, r.y + 44, 320, 26), time < k.Start ? "Not here yet" : "Gone", text, Skin.Muted); return; }
             var p = k.At(time); p.Rot.ToAttitude(out float pitch, out float roll, out float heading);
-            float y = r.y + 46;
-            void Line(string name, string value) { GUI.Label(new Rect(r.x + 14, y, 180, 24), name, text); GUI.Label(new Rect(r.x + 150, y, r.width - 164, 24), value, right); y += 25; }
-            Line("Speed", Speed(p.Vel.Length));
-            Line("Altitude", Height(p.Pos.Y));
-            Line("Climb", (p.Vel.Y >= 0 ? "+" : "") + p.Vel.Y.ToString("0") + " m/s");
-            Line("Heading", heading.ToString("000") + "\u00b0");
-            Line("Pitch / roll", pitch.ToString("0") + "\u00b0 / " + roll.ToString("0") + "\u00b0");
-            if (k.IsFlyer) Line("Load (estimate)", k.LoadFactor(time).ToString("0.0") + " G");
-            if (k.Flags(time).HasFlag(SampleFlags.GearDown)) Line("Gear", "down");
-            var foe = k.Kind == UnitKind.Missile && k.Target >= 0 ? rec.Tracks[k.Target] : NearestFoe(k, p.Pos);
-            if (foe == null || !foe.ExistsAt(time)) return;
+            float half = (r.width - 28 - 8) / 2, third = (r.width - 28 - 16) / 3, x = r.x + 14, y = r.y + 46;
+            void Number(float w, float h, string name, string value, GUIStyle big)
+            {
+                var box = new Rect(x, y, w, h); Shape(box, Skin.Tile, Skin.Card); Caption(x + 10, y + 6, name); GUI.Label(new Rect(x + 10, y + 21, w - 12, h - 21), value, big); x += w + 8;
+            }
+            void Next(float h) { x = r.x + 14; y += h + 8; }
+            Number(half, 58, "Speed", Speed(p.Vel.Length), Skin.Big); Number(half, 58, "Altitude", Height(p.Pos.Y), Skin.Big); Next(58);
+            Number(third, 48, "Climb", (p.Vel.Y >= 0 ? "+" : "") + p.Vel.Y.ToString("0") + " m/s", text); Number(third, 48, "Heading", heading.ToString("000") + "\u00b0", text); Number(third, 48, "Load (est.)", k.IsFlyer ? k.LoadFactor(time).ToString("0.0") + " G" : "\u2013", text); Next(48);
+            Number(third, 48, "Pitch", pitch.ToString("0") + "\u00b0", text); Number(third, 48, "Roll", roll.ToString("0") + "\u00b0", text); Number(third, 48, "Gear", !k.IsFlyer ? "\u2013" : k.Flags(time).HasFlag(SampleFlags.GearDown) ? "down" : "up", text); Next(48);
+            var foe = k.Kind == UnitKind.Missile && k.Target >= 0 ? rec.Tracks[k.Target] : NearestFoe(k, p.Pos); bool there = foe != null && foe.ExistsAt(time);
+            var strip = new Rect(r.x + 14, y, r.width - 28, r.yMax - 14 - y); Shape(strip, Skin.Tile, Skin.Card); Caption(strip.x + 10, strip.y + 6, k.Kind == UnitKind.Missile ? "Target" : "Nearest enemy aircraft");
+            if (!there) { Write(new Rect(strip.x + 10, strip.y + 24, strip.width - 20, 22), "none", text, Skin.Muted); return; }
             var q = foe.At(time); Vec3 between = q.Pos - p.Pos;
-            Write(new Rect(r.x + 14, y, r.width - 28, 24), (k.Kind == UnitKind.Missile ? "Target: " : "Nearest enemy: ") + foe.Label, small, Palette.Of(foe.Side)); y += 22;
-            Line("Range / closing", Range(between.Length) + " / " + Speed(-Vec3.Dot(q.Vel - p.Vel, between.Normalized)));
+            Write(new Rect(strip.x + 10, strip.y + 22, strip.width - 130, 22), foe.Label, text, Palette.Of(foe.Side));
+            GUI.Label(new Rect(strip.xMax - 122, strip.y + 5, 112, 22), Range(between.Length), right);
+            float closing = -Vec3.Dot(q.Vel - p.Vel, between.Normalized);
+            Write(new Rect(strip.xMax - 132, strip.y + 27, 122, 18), Speed(Mathf.Abs(closing)) + (closing < 0 ? " opening" : " closing"), Skin.SmallRight, Skin.Muted);
         }
 
         private Track NearestFoe(Track me, Vec3 from)
@@ -502,28 +585,28 @@ namespace Debrief
 
         private void DrawLists()
         {
-            var r = new Rect(W - 376, 326, 360, viewH - 326 - 134);
+            var r = new Rect(W - 376, 326, 360, viewH - 326 - 140);
             Panel(r);
-            listTab = GUI.Toolbar(new Rect(r.x + 10, r.y + 10, r.width - 20, 30), listTab, new[] { "Shots", "Kills" }, button);
-            var area = new Rect(r.x + 10, r.y + 48, r.width - 20, r.height - 58);
+            listTab = Tabs(new Rect(r.x + 10, r.y + 10, r.width - 20, 34), listTab, "Shots", "Kills");
+            var area = new Rect(r.x + 10, r.y + 52, r.width - 20, r.height - 62);
             if (listTab == 0) DrawShots(area); else DrawKills(area);
         }
 
         private void DrawShots(Rect area)
         {
             var shots = analysis.Shots;
-            if (shots.Count == 0) { GUI.Label(area, "No missiles or bombs in this recording.", text); return; }
+            if (shots.Count == 0) { Write(area, "No missiles or bombs in this recording.", text, Skin.Muted); return; }
             shotScroll = GUI.BeginScrollView(area, shotScroll, new Rect(0, 0, area.width - 18, shots.Count * 76));
             int from = Mathf.Max(0, (int)(shotScroll.y / 76)), to = Mathf.Min(shots.Count, from + (int)(area.height / 76) + 2);
             for (int i = from; i < to; i++)
             {
                 var s = shots[i]; var at = new Rect(0, i * 76, area.width - 18, 72);
-                Fill(at, new Color(1, 1, 1, time >= s.Launch && time <= s.End ? 0.16f : 0.05f));
-                Write(new Rect(8, at.y + 4, at.width - 100, 22), Clock(s.Launch) + "  " + s.Weapon.TypeLabel, text, Palette.Of(s.Weapon.Side != "" ? s.Weapon.Side : s.Shooter?.Side));
-                string result = ResultOf(s);
-                Write(new Rect(at.width - 90, at.y + 4, 82, 22), result, right, s.Result == ShotResult.Kill ? new Color(1f, 0.6f, 0.4f) : Color.white);
-                GUI.Label(new Rect(8, at.y + 26, at.width - 16, 20), (s.Shooter?.Label ?? "?") + "  >  " + (s.Target?.Label ?? "no target"), small);
-                GUI.Label(new Rect(8, at.y + 47, at.width - 16, 20), "Range " + Range(s.RangeAtLaunch) + "   from " + Height(s.ShooterAltitude) + "   closest " + Range(s.ClosestApproach), small);
+                bool flying = time >= s.Launch && time <= s.End;
+                Shape(at, Skin.Tile, flying ? Skin.CardLit : Skin.Card); if (s.Weapon == rig.Subject) Shape(new Rect(0, at.y + 8, 3, at.height - 16), Skin.Track, accent);
+                Write(new Rect(12, at.y + 6, 42, 22), Clock(s.Launch), text, Skin.Muted); Write(new Rect(54, at.y + 6, at.width - 124, 22), s.Weapon.TypeLabel, text, Palette.Of(s.Weapon.Side != "" ? s.Weapon.Side : s.Shooter?.Side));
+                Badge(new Rect(at.width - 62, at.y + 8, 52, 18), s);
+                GUI.Label(new Rect(12, at.y + 29, at.width - 20, 18), (s.Shooter?.Label ?? "?") + "  \u2192  " + (s.Target?.Label ?? "no target"), small);
+                Write(new Rect(12, at.y + 48, at.width - 20, 18), "Range " + Range(s.RangeAtLaunch) + "    from " + Height(s.ShooterAltitude) + "    closest " + Range(s.ClosestApproach), small, Skin.Muted);
                 if (GUI.Button(at, GUIContent.none, GUIStyle.none)) { Follow(s.Weapon); rig.Kind = CameraKind.Chase; Jump(s.Launch); playing = true; reverse = false; }
             }
             GUI.EndScrollView();
@@ -532,15 +615,14 @@ namespace Debrief
         private void DrawKills(Rect area)
         {
             var list = analysis.Events.Where(e => e.Kind != EventKind.Launch).ToList();
-            if (list.Count == 0) { GUI.Label(area, "Nothing was destroyed.", text); return; }
-            var wrap = new GUIStyle(small) { wordWrap = true };
+            if (list.Count == 0) { Write(area, "Nothing was destroyed.", text, Skin.Muted); return; }
             shotScroll = GUI.BeginScrollView(area, shotScroll, new Rect(0, 0, area.width - 18, list.Count * 50));
             for (int i = 0; i < list.Count; i++)
             {
                 var e = list[i]; var at = new Rect(0, i * 50, area.width - 18, 46);
                 if (at.yMax < shotScroll.y || at.y > shotScroll.y + area.height) continue;
-                Fill(at, new Color(1, 1, 1, 0.05f)); Fill(new Rect(at.x, at.y, 4, at.height), Palette.Of(e.Subject.Side));
-                GUI.Label(new Rect(10, at.y + 4, at.width - 14, 40), Clock(e.T) + "  " + e.Text, wrap);
+                Shape(at, Skin.Tile, Skin.Card); Shape(new Rect(at.x + 4, at.y + 8, 4, at.height - 16), Skin.Track, Palette.Of(e.Subject.Side));
+                Write(new Rect(16, at.y + 5, 42, 20), Clock(e.T), small, Skin.Muted); GUI.Label(new Rect(56, at.y + 5, at.width - 64, 40), e.Text, Skin.WrapSmall);
                 if (GUI.Button(at, GUIContent.none, GUIStyle.none)) { Follow(e.Subject); rig.Kind = CameraKind.Chase; Jump(e.T - 5); playing = true; reverse = false; }
             }
             GUI.EndScrollView();
@@ -579,8 +661,11 @@ namespace Debrief
         private void Label(Track u, Vector3 s, float k, bool named)
         {
             float x = s.x * k, y = (Screen.height - s.y) * k; var c = Palette.Of(u.Side); c.a = Mathf.Lerp(1f, 0.45f, s.z / 40000f);
-            Fill(new Rect(x - 3, y - 3, 6, 6), c);
-            if (named) Write(new Rect(x + 9, y - 10, 340, 20), (u.Kind == UnitKind.Missile ? u.TypeLabel : u.Label) + "  " + Far(s.z), small, c);
+            Sign(new Rect(x - 5, y - 5, 10, 10), "diamond", 10, c);
+            if (!named) return;
+            // A dark shadow keeps the name readable in front of clouds.
+            string name = (u.Kind == UnitKind.Missile ? u.TypeLabel : u.Label) + "  " + Far(s.z);
+            Write(new Rect(x + 11, y - 9, 340, 20), name, small, new Color(0, 0, 0, 0.75f * c.a)); Write(new Rect(x + 10, y - 10, 340, 20), name, small, c);
         }
     }
 

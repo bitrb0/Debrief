@@ -98,14 +98,16 @@ namespace Debrief.Core
         private const float Linger = 4f;
 
         /// <summary>For riding along with everything one unit fires: which weapon to watch when. Of several at once, the first counts.</summary>
-        public List<Cut> RidesOf(Track shooter)
+        public List<Cut> RidesOf(Track shooter, Func<Shot, Strike> strikes = null)
         {
             var rides = new List<Cut>(); float free = 0;
             foreach (var s in Shots.Where(s => s.Shooter == shooter).OrderBy(s => s.Launch))
             {
-                float end = Math.Min(s.End, s.Weapon.LastSample) + 2f;
-                if (s.Clear < free || end - 2f - s.Clear < 0.7f) continue;
-                rides.Add(new Cut { Start = s.Clear, End = end, Subject = s.Weapon }); free = end;
+                float hit = Math.Min(s.End, s.Weapon.LastSample);
+                if (s.Clear < free || hit - s.Clear < 0.7f) continue;
+                // The next weapon does not have to wait until the wreck of the last one has settled.
+                if (rides.Count > 0 && rides[rides.Count - 1].End > s.Clear) { var last = rides[rides.Count - 1]; last.End = s.Clear; rides[rides.Count - 1] = last; }
+                rides.Add(new Cut { Start = s.Clear, End = Math.Max(hit + 2f, strikes?.Invoke(s)?.To ?? 0f), Subject = s.Weapon }); free = hit + 2f;
             }
             return rides;
         }
@@ -154,20 +156,22 @@ namespace Debrief.Core
         }
     }
 
-    public enum CameraKind { Chase, Nose, Flyby, Free, Wing, Front }
+    public enum CameraKind { Chase, Nose, Flyby, Free, Wing, Front, Impact }
 
     public struct Cut
     {
         public float Start, End;
         public CameraKind Camera;
         public Track Subject;
+        /// <summary>For the impact camera: the weapon that arrives.</summary>
+        public Shot Shot;
     }
 
     /// <summary>What the director may show. Everything is on by default except the nose camera.</summary>
     public sealed class DirectorOptions
     {
         public readonly HashSet<CameraKind> Angles = new HashSet<CameraKind> { CameraKind.Flyby, CameraKind.Chase, CameraKind.Wing, CameraKind.Front };
-        public bool Launches = true, Missiles = true, Kills = true, Flying = true, PlayersOnly = false;
+        public bool Launches = true, Missiles = true, Kills = true, Flying = true, PlayersOnly = false, Impact = false;
         public float ShotLength = 9f;
         /// <summary>The wished angle if it is allowed, otherwise any allowed one.</summary>
         internal CameraKind Pick(CameraKind wish)
@@ -200,11 +204,11 @@ namespace Debrief.Core
                 if (open < busyUntil || e.Subject.Kind == UnitKind.Building) continue;
                 if (o.PlayersOnly && e.Subject.Player == "" && (s.Shooter == null || s.Shooter.Player == "")) continue;
                 if (open < ride && o.Launches) cuts.Add(new Cut { Start = open, End = ride, Camera = o.Pick(CameraKind.Chase), Subject = s.Shooter });
-                float cutToVictim = Math.Max(ride, impact - 1.5f);
+                float cutToVictim = Math.Max(ride, impact - (o.Impact ? Strike.Lead : 1.5f));
                 // The missile's own shot always chases it: the other angles are made for aircraft.
                 if (cutToVictim > ride && o.Missiles) cuts.Add(new Cut { Start = ride, End = cutToVictim, Camera = CameraKind.Chase, Subject = s.Weapon });
-                float close = Math.Min(rec.Duration, Math.Max(impact, e.T) + 4f);
-                if (o.Kills) cuts.Add(new Cut { Start = cutToVictim, End = close, Camera = o.Pick(CameraKind.Chase), Subject = e.Subject });
+                float close = Math.Min(rec.Duration, Math.Max(impact, e.T) + (o.Impact ? 6f : 4f));
+                if (o.Kills) cuts.Add(new Cut { Start = cutToVictim, End = close, Camera = o.Impact ? CameraKind.Impact : o.Pick(CameraKind.Chase), Subject = e.Subject, Shot = s });
                 busyUntil = o.Kills ? close : cutToVictim;
             }
             return o.Flying ? FillGaps(rec, cuts, o) : cuts;

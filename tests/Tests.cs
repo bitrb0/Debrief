@@ -129,6 +129,20 @@ static class Tests
         var rides = an.RidesOf(A); Check(rides.Count == 1 && rides[0].Subject == s1.Weapon && rides[0].End > s1.End && an.RidesOf(B).Count == 0, "one ride at a time, and only the shooter's own");
         Check(Director.Plan(rec, an).Where(c => c.Subject == s1.Weapon).All(c => c.Start >= s1.Clear), "the director waits for room too");
 
+        // The impact camera: beside the target, clear of the blast, steady, and still there for the wreck.
+        var hit = Strike.Of(s1, 10f); Check(hit != null && Strike.Of(s2, 10f) == null, "only a shot that arrives gets the impact camera");
+        hit.Choose(new Vec3(5, 0, 0), null); Near(hit.Side.Length, 1, .001, "camera direction"); Check(hit.From < hit.Impact && hit.To > hit.Impact + 2, "seen before and after");
+        double nearest = 1e9, swing = 0; Vec3 looked = default; for (float t = hit.From; t < hit.To; t += 1 / 60f)
+        {
+            var from = hit.Place(t, hit.Side, 1); nearest = Math.Min(nearest, Vec3.Distance(from, hit.Middle(t))); if (t < hit.Impact) nearest = Math.Min(nearest, Vec3.Distance(from, M1.At(t).Pos));
+            var way = (hit.Aim(t) - from).Normalized; if (t > hit.From) swing = Math.Max(swing, Math.Acos(Math.Min(1, Vec3.Dot(way, looked))) * 180 / Math.PI * 60); looked = way;
+        }
+        Check(nearest > 35 && swing < 120, $"impact camera keeps its distance ({nearest:0} m) and is calm ({swing:0} degrees a second)");
+        var left = hit.Side; hit.Choose(new Vec3(5, 0, 0), (a, b) => Vec3.Dot(b - a, left) < 0); Check(Vec3.Dot(hit.Side, left) < 0, "it moves to where the view is free");
+        var film = Director.Plan(rec, an, new DirectorOptions { Impact = true }); var ending = film.Where(c => c.Camera == CameraKind.Impact).ToList(); Check(ending.Count == 1 && ending[0].Shot == s1 && ending[0].Subject == B, "the director ends a missile shot with it");
+        for (int i = 1; i < film.Count; i++) Check(Math.Abs(film[i].Start - film[i - 1].End) < .01, "still no gap at cut " + i);
+        Check(an.RidesOf(A, s => Strike.Of(s, 10f))[0].End >= hit.To - .01, "a ride waits for the wreck");
+
         // Movement survives packing: big jumps, standing still, and every largest part of the rotation.
         var odd = new MemoryStream(); var chance = new Random(5); var put = new List<(float T, Vec3 P, Quat R)>();
         using (var w = new ReplayWriter(odd, "", "", "", "", DateTime.UtcNow))

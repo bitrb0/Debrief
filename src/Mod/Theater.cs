@@ -85,7 +85,7 @@ namespace Debrief
                 }
                 if (director) Direct();
                 Accompany();
-                rig.Look = LookedAt;
+                rig.Look = LookedAt; rig.Strike = Hit();
                 rig.Launcher = rig.Subject != null && rig.Subject.Kind == UnitKind.Missile && rig.Subject.Owner >= 0 && rig.Subject.Owner < rec.Tracks.Count && time < rig.Subject.Start + 8f ? rec.Tracks[rig.Subject.Owner] : null;
                 var origin = GameBridge.Origin;
                 rig.Input(Mathf.Min(Time.unscaledDeltaTime, 0.1f), !MouseOnPanel, dragging);
@@ -133,10 +133,47 @@ namespace Debrief
 
         // ---- going along with missiles and targets, and coming back ----
 
+        private readonly Dictionary<Shot, Strike> strikes = new Dictionary<Shot, Strike>();
+
+        /// <summary>The impact camera for a shot, or nothing when that did not arrive anywhere.</summary>
+        private Strike StrikeOf(Shot s)
+        {
+            if (s == null) return null;
+            if (strikes.TryGetValue(s, out var k)) return k;
+            return strikes[s] = Strike.Of(s, puppets.Models.TryGetValue(s.Weapon.ModelKey, out var m) ? GameBridge.Yield(m) : float.NaN);
+        }
+
+        private readonly HashSet<Strike> chosenPlaces = new HashSet<Strike>();
+        private Strike Hit()
+        {
+            Shot s = null;
+            if (director) { if (rig.Kind == CameraKind.Impact) s = showing; }
+            else if (Settings.ImpactView.Value && rig.Kind != CameraKind.Free && rig.Subject != null && rig.Subject.Kind == UnitKind.Missile) s = ShotOf(rig.Subject);
+            var k = StrikeOf(s);
+            // From the nose of the weapon the last moments are the best ones.
+            if (k == null || time < (rig.Kind == CameraKind.Nose ? k.Impact : k.From)) return null;
+            // Where to stand depends on the hills around it, so that waits until it is needed.
+            if (chosenPlaces.Add(k))
+            {
+                var origin = GameBridge.Origin; float own = s.Target.Size * 0.6f + 3f;
+                k.Choose(U.V(GameBridge.Wind), (a, b) =>
+                {
+                    Vector3 from = U.V(a) + origin, way = U.V(b) - U.V(a); float far = way.magnitude;
+                    // What is right at the target is the target.
+                    return far <= own || !Physics.Raycast(from + way / far * own, way, far - own, ~0, QueryTriggerInteraction.Ignore);
+                });
+            }
+            return k;
+        }
+
+        private Shot showing, lastShot;
+        private Shot ShotOf(Track weapon) => lastShot != null && lastShot.Weapon == weapon ? lastShot : lastShot = analysis.Shots.FirstOrDefault(x => x.Weapon == weapon);
+
         private Track anchor, ridesFor; private List<Cut> rides;   // the unit the player chose, which everything returns to
 
         private void Accompany()
         {
+            if (!director && rig.Kind == CameraKind.Impact) rig.Kind = CameraKind.Chase;
             // The director has its own plan. Whoever it shows last is where the player takes over.
             if (director || rig.Kind == CameraKind.Free || anchor == null) { anchor = rig.Subject; return; }
             var show = anchor;
@@ -145,13 +182,15 @@ namespace Debrief
                 if (Settings.FollowTarget.Value) show = analysis.TargetOf(rec, anchor, time) ?? anchor;
                 if (Settings.RideMissiles.Value)
                 {
-                    if (ridesFor != anchor) { ridesFor = anchor; rides = analysis.RidesOf(anchor); }
+                    if (ridesFor != anchor) { ridesFor = anchor; rides = analysis.RidesOf(anchor, Settings.ImpactView.Value ? StrikeOf : (Func<Shot, Strike>)null); }
                     foreach (var r in rides) if (time >= r.Start && time < r.End) { show = r.Subject; break; }
                 }
             }
             if (show == rig.Subject) return;
             rig.Subject = show; rig.ResetView(true);
         }
+
+        private void ToggleImpact() { Settings.ImpactView.Value = !Settings.ImpactView.Value; ridesFor = null; Replan(); }
 
         private void Along(BepInEx.Configuration.ConfigEntry<bool> what)
         {
@@ -186,6 +225,7 @@ namespace Debrief
             foreach (var c in cuts)
                 if (time >= c.Start && time < c.End)
                 {
+                    showing = c.Shot;
                     if (rig.Subject != c.Subject || rig.Kind != c.Camera) { rig.Subject = c.Subject; rig.Kind = c.Camera; rig.ResetView(); }
                     return;
                 }
@@ -347,7 +387,7 @@ namespace Debrief
             effects = new Effects(rec, puppets);
             look = new Look(GameBridge.LookLayer);
             try { sounds = new Sounds(rec, puppets, effects); } catch (Exception e) { Plugin.Log.LogError("This replay has no sound: " + e); }
-            Array.Clear(spent, 0, spent.Length); Array.Clear(frames, 0, 2); Array.Clear(frameTime, 0, 2); Array.Clear(slowest, 0, 2); Array.Clear(trouble, 0, 2); looking = 0; chosen = null; anchor = ridesFor = null; lookOpen = false; PrepareMap(); opened.Clear(); rowsAt = -1f; following = false;
+            Array.Clear(spent, 0, spent.Length); Array.Clear(frames, 0, 2); Array.Clear(frameTime, 0, 2); Array.Clear(slowest, 0, 2); Array.Clear(trouble, 0, 2); looking = 0; chosen = null; strikes.Clear(); chosenPlaces.Clear(); showing = lastShot = null; anchor = ridesFor = null; lookOpen = false; PrepareMap(); opened.Clear(); rowsAt = -1f; following = false;
             Settings.HoldSaving(true); reflectionsAt = 0; mouseMovedAt = Time.unscaledTime; setup = false;
             picker = false; time = 0; playing = true; reverse = false; speed = 3; map = false; panels = true;
             rig.Subject = rec.Tracks.Where(k => k.IsFlyer && k.Samples.Count > 1).OrderByDescending(k => k.Player != "" && k.Player == rec.LocalPlayer).ThenByDescending(k => k.Player != "").FirstOrDefault()
@@ -411,6 +451,7 @@ namespace Debrief
             if (Input.GetKeyDown(KeyCode.V)) { setup = !setup; lookOpen = false; }
             if (Input.GetKeyDown(KeyCode.B)) Along(Settings.RideMissiles);
             if (Input.GetKeyDown(KeyCode.J)) Along(Settings.FollowTarget);
+            if (Input.GetKeyDown(KeyCode.I)) ToggleImpact();
             if (Input.GetKeyDown(KeyCode.G)) LookAt(looking == 0 ? 1 : 0, null);
         }
 

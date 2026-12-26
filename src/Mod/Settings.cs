@@ -8,7 +8,7 @@ namespace Debrief
     /// <summary>Everything the player can change in the replay itself. Kept in the mod's settings file between games.</summary>
     internal static class Settings
     {
-        public static ConfigEntry<bool> Cinematic, SlowHits, RideMissiles, FollowTarget, Launches, Missiles, Kills, Flying, PlayersOnly;
+        public static ConfigEntry<bool> Cinematic, SlowHits, ImpactView, RideMissiles, FollowTarget, Launches, Missiles, Kills, Flying, PlayersOnly;
         public static ConfigEntry<float> Distance, Height, Side, Lens, Delay, Shake, MotionBlur, Focus, Detail, Volume, ShotLength, TrailWidth, EngineGlow;
         public static ConfigEntry<ChaseStyle> Chase;
         public static ConfigEntry<int> KeepDays;
@@ -22,6 +22,7 @@ namespace Debrief
             Cinematic = f.Bind("Replay", "Cinematic", true, "Start replays in Cinematic mode. Off is Tactical mode.");
             KeepDays = f.Bind("Recording", "KeepDays", 30, "Recordings that are not locked are deleted when they are older than this many days. 0 keeps everything.");
             RideMissiles = f.Bind("Camera", "RideMissiles", false, "With the director off: ride along with what the followed aircraft fires, then return to it.");
+            ImpactView = f.Bind("Camera", "ImpactView", true, "Just before a followed weapon hits, switch to a camera beside the target that shows the hit and the wreck.");
             FollowTarget = f.Bind("Camera", "FollowTarget", false, "With the director off: show the followed aircraft's current target from the same angle, and return when it has none.");
             SlowHits = f.Bind("Director", "SlowMotionOnHits", true, "Slow down for a moment when something is hit, in Cinematic mode with the director on.");
             Distance = Range("Camera", "Distance", 1f, 0.4f, 4f, "How far the camera stands from what it follows.");
@@ -46,7 +47,7 @@ namespace Debrief
 
         public static DirectorOptions ForDirector()
         {
-            var o = new DirectorOptions { Launches = Launches.Value, Missiles = Missiles.Value, Kills = Kills.Value, Flying = Flying.Value, PlayersOnly = PlayersOnly.Value, ShotLength = ShotLength.Value };
+            var o = new DirectorOptions { Launches = Launches.Value, Missiles = Missiles.Value, Kills = Kills.Value, Flying = Flying.Value, PlayersOnly = PlayersOnly.Value, Impact = ImpactView.Value, ShotLength = ShotLength.Value };
             o.Angles.Clear();
             foreach (var a in Angles) if (a.Value.Value) o.Angles.Add(a.Key);
             return o;

@@ -41,9 +41,9 @@ namespace Debrief
         private void DrawMap()
         {
             var ev = Event.current; bool paint = ev.type == EventType.Repaint;
-            float high = viewH - 200, wide = Film ? W - 450 : W - 376 - 432 - 16;
-            if (Film && !following) wide = W - 48;
-            mapArea = new Rect(Film && !following ? 24 : 432, 72, wide, high);
+            float high = viewH - 76 - 140, wide = Film ? W - 452 : W - 376 - 432 - 16;
+            if (Film && !following) wide = W - 40;
+            mapArea = new Rect(Film && !following ? 20 : 436, 80, wide - (Film && !following ? 0 : 4), high);
             var frame = new Rect(mapArea.x - 4, mapArea.y - 4, mapArea.width + 8, mapArea.height + 8);
             coveredNext.Add(frame);
             if (mapFollows && rig.Subject != null && rig.Subject.Samples.Count > 0) { var p = rig.Subject.At(time).Pos; mapMiddle = new Vector2(p.X, p.Z); }
@@ -60,7 +60,7 @@ namespace Debrief
             float grid = 0f;
             if (paint)
             {
-                Fill(frame, new Color(accent.r * 0.45f, accent.g * 0.45f, accent.b * 0.45f, 1f));
+                Shape(frame, Skin.Panel);
                 Fill(mapArea, Chart.Sea);
                 if (chart != null && chart.Works) chart.Draw(mapArea, mapMiddle, mapScale, Screen.width / W); else DrawPicture();
                 Grid(out grid);
@@ -83,11 +83,11 @@ namespace Debrief
             {
                 if (nearest != null && !mapMoved && mapArea.Contains(ev.mousePosition)) Tip(nearest, ev.mousePosition);
                 // The scale, one square long.
-                float unit = grid * mapScale; var bar = new Rect(mapArea.x + 16, mapArea.yMax - 20, unit, 2);
-                Fill(new Rect(mapArea.x, mapArea.yMax - 48, Mathf.Max(unit + 32, 430), 48), new Color(0.05f, 0.07f, 0.09f, 0.72f));
+                float unit = grid * mapScale; var bar = new Rect(mapArea.x + 20, mapArea.yMax - 22, unit, 2);
+                Shape(new Rect(mapArea.x + 6, mapArea.yMax - 54, Mathf.Max(unit + 32, 420), 48), Skin.Panel);
                 Fill(bar, Color.white); Fill(new Rect(bar.x, bar.y - 5, 2, 7), Color.white); Fill(new Rect(bar.xMax - 2, bar.y - 5, 2, 7), Color.white);
                 GUI.Label(new Rect(bar.x, bar.y - 24, 90, 18), (grid / 1852f).ToString("0.##") + " nm", small);
-                Write(new Rect(bar.x + 90, bar.y - 24, 340, 18), "Wheel: zoom    Drag: move    Click: follow", small, new Color(1, 1, 1, 0.6f));
+                Write(new Rect(bar.x + 90, bar.y - 24, 340, 18), "Wheel: zoom    Drag: move    Click: follow", small, Skin.Muted);
                 MapButtons(fit, follow, less, more);
             }
             else if (ev.type == EventType.MouseUp && ev.button == 0 && mapHeld)
@@ -104,8 +104,8 @@ namespace Debrief
         {
             if (Button(fit, "Show all")) FitMap();
             if (Button(follow, "Keep centred", mapFollows)) mapFollows = !mapFollows;
-            if (Button(less, "-")) Zoom(1.5f, mapArea.center);
-            if (Button(more, "+")) Zoom(1f / 1.5f, mapArea.center);
+            if (SignButton(less, "minus")) Zoom(1.5f, mapArea.center);
+            if (SignButton(more, "plus")) Zoom(1f / 1.5f, mapArea.center);
         }
 
         private void Zoom(float by, Vector2 around)
@@ -264,7 +264,7 @@ namespace Debrief
             var p = k.At(time); string line = k.Kind == UnitKind.Building ? k.Side : Speed(p.Vel.Length) + ", " + Height(p.Pos.Y);
             float w = Mathf.Max(text.CalcSize(new GUIContent(k.Label)).x, small.CalcSize(new GUIContent(line)).x) + 20;
             var r = new Rect(Mathf.Min(mouse.x + 16, mapArea.xMax - w), Mathf.Min(mouse.y + 16, mapArea.yMax - 50), w, 48);
-            Fill(r, new Color(0.03f, 0.05f, 0.07f, 0.95f)); Write(new Rect(r.x + 10, r.y + 4, w, 22), k.Label, text, Palette.Of(k.Side)); GUI.Label(new Rect(r.x + 10, r.y + 26, w, 20), line, small);
+            Shape(r, Skin.Panel); Write(new Rect(r.x + 10, r.y + 4, w, 22), k.Label, text, Palette.Of(k.Side)); Write(new Rect(r.x + 10, r.y + 26, w, 20), line, small, Skin.Muted);
         }
     }
 }
