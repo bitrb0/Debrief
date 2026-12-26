@@ -150,6 +150,15 @@ static class Tests
         var bad = (byte[])full.Clone(); bad[full.Length / 2] ^= 0xFF; Check(ReplayFile.Load(new MemoryStream(bad)).Duration > 5, "damaged file plays up to the damage");
         try { ReplayFile.Load(new MemoryStream(new byte[100])); Check(false, "junk refused"); } catch (InvalidDataException) { Check(true, ""); }
 
+        // Map squares: neighbours must fit, sea and land must differ, and level ground must not fill up with lines.
+        float Hill(double x, double z) => (float)(400 * Math.Sin(x / 900) * Math.Cos(z / 700) + 60);
+        byte[] Square(double west, double south, Func<double, double, float> h) { int n = Relief.Side(64); var g = new float[n * n]; for (int z = 0; z < n; z++) for (int x = 0; x < n; x++) g[z * n + x] = h(west + (x - Relief.Apron) * 20, south + (z - Relief.Apron) * 20); return Relief.Paint(g, 64, 20, 256); }
+        var here = Square(0, 0, Hill); var east = Square(1280, 0, Hill); double jump = 0, inside = 0;
+        for (int y = 0; y < 256; y++) { jump += Math.Abs(here[(y * 256 + 255) * 4] - east[y * 256 * 4]); inside += Math.Abs(here[(y * 256 + 255) * 4] - here[(y * 256 + 254) * 4]); }
+        Check(jump < inside * 1.6 + 256, $"map squares fit together ({jump} at the seam, {inside} beside it)");
+        var flat = Square(0, 0, (x, z) => 100f); var sea = Square(0, 0, (x, z) => Relief.NoGround); bool even = true; for (int i = 0; i < flat.Length; i++) even &= flat[i] == flat[i % 4] && sea[i] == sea[i % 4];
+        Check(even, "level ground is one colour"); Check(flat[0] > sea[0] + 20, "land is lighter than sea");
+
         // Empty recording must not break anything.
         var none = new MemoryStream(); new ReplayWriter(none, "", "", "", "", DateTime.UtcNow).Dispose();
         var empty = ReplayFile.Load(new MemoryStream(none.ToArray())); Check(empty.Complete && Director.Plan(empty, Analysis.Of(empty)).Count == 0, "empty recording");

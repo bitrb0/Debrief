@@ -18,7 +18,7 @@ namespace Debrief
         private bool scrubbing, setup; private static readonly Rect setupArea = new Rect(W / 2 - 480, 72, 960, 640);
         private bool lookOpen; private Rect lookArea; private Vector2 lookScroll; private int lookFilter; private readonly List<Track> lookRows = new List<Track>(); private float lookAtRows = -1f;
         private readonly List<Rect> covered = new List<Rect>(), coveredNext = new List<Rect>();
-        private static readonly string[] unitFilters = { "Air", "Ground", "All" };
+        private static readonly string[] unitFilters = { "All", "Enemies", "Friendly", "Air", "Ground" };
         private static readonly Color panelColor = new Color(0.05f, 0.07f, 0.09f, 0.82f), accent = new Color(0.55f, 0.85f, 1f);
 
         private Vector2 Mouse => new Vector2(Input.mousePosition.x * W / Screen.width, (Screen.height - Input.mousePosition.y) * W / Screen.width);
@@ -26,7 +26,7 @@ namespace Debrief
 
         private void OnGUI()
         {
-            if (!picker && !Active) return;
+            if (!picker && !Active && !Covered) return;
             Styles();
             viewH = W * Screen.height / Screen.width;
             GUI.matrix = Matrix4x4.Scale(new Vector3(Screen.width / W, Screen.width / W, 1));
@@ -37,20 +37,21 @@ namespace Debrief
             coveredNext.Clear();
             try
             {
-                if (picker) DrawPicker();
+                if (Covered) DrawCover();
+                else if (picker) DrawPicker();
                 else if (panels)
                 {
                     if (Film)
                     {
                         // A clean picture: the controls only show while the mouse moves.
                         if (map) DrawMap();
-                        if (setup || lookOpen || map || following || scrubbing || Time.unscaledTime - mouseMovedAt < 2.5f) { if (following) DrawUnits(); DrawModes(); if (setup) DrawSetup(); if (lookOpen) DrawLook(); DrawBar(); }
+                        if (setup || lookOpen || map || following || scrubbing || Time.unscaledTime - mouseMovedAt < 2.5f) { if (following) DrawUnits(); DrawModes(); if (setup) DrawSetup(); if (lookOpen) DrawLook(); DrawZoom(); DrawBar(); }
                     }
                     else
                     {
                         if (labels > 0) DrawLabels();
                         if (map) DrawMap();
-                        DrawUnits(); DrawReadout(); DrawLists(); DrawModes(); if (setup) DrawSetup(); if (lookOpen) DrawLook(); DrawBar();
+                        DrawUnits(); DrawReadout(); DrawLists(); DrawModes(); if (setup) DrawSetup(); if (lookOpen) DrawLook(); DrawZoom(); DrawBar();
                     }
                     if (message != "") GUI.Label(new Rect(420, 70, 1080, 30), message, title);
                 }
@@ -89,6 +90,37 @@ namespace Debrief
         private static string Height(float m) => float.IsNaN(m) ? "?" : Plugin.Imperial.Value ? (m * 3.28084f).ToString("#,0") + " ft" : m.ToString("#,0") + " m";
         private static string Range(float m) => float.IsNaN(m) ? "?" : Plugin.Imperial.Value ? (m / 1852f).ToString("0.0") + " nm" : m < 1000 ? m.ToString("0") + " m" : (m / 1000).ToString("0.0") + " km";
 
+        /// <summary>For enemies and other things to fly to: nautical miles, and metres when it is close.</summary>
+        private static string Far(float m) => m < 500f ? m.ToString("0") + " m" : (m / 1852f).ToString("0.0") + " nm";
+
+        private void DrawCover()
+        {
+            Fill(new Rect(0, 0, W, viewH), new Color(0.05f, 0.07f, 0.09f, 1f));
+            float waited = Time.unscaledTime - launchAt, y = viewH / 2;
+            GUI.Label(new Rect(W / 2 - 300, y - 46, 600, 30), launch != null ? "Loading the map for this replay" : "Opening the replay", new GUIStyle(title) { alignment = TextAnchor.UpperCenter });
+            string name = launch != null ? launch.Title : loadingRow?.Title ?? "";
+            GUI.Label(new Rect(W / 2 - 300, y - 14, 600, 24), name, new GUIStyle(text) { alignment = TextAnchor.UpperCenter });
+            // How long it takes is not known, so the light only runs to and fro.
+            var bar = new Rect(W / 2 - 200, y + 26, 400, 4); Fill(bar, new Color(1, 1, 1, 0.12f));
+            Fill(new Rect(bar.x + (bar.width - 90) * (0.5f - 0.5f * Mathf.Cos(waited * 2.2f)), bar.y, 90, bar.height), accent);
+            if (launch != null && waited > PatienceS) GUI.Label(new Rect(W / 2 - 300, y + 50, 600, 24), "This takes unusually long. " + Plugin.OpenKey.Value + " stops waiting.", new GUIStyle(text) { alignment = TextAnchor.UpperCenter });
+        }
+
+        /// <summary>A slim slider between the picture and the numbers. Up is closer.</summary>
+        private void DrawZoom()
+        {
+            if (map || setup) return;
+            var r = new Rect(Film ? W - 50 : 1498, viewH / 2 - 170, 34, 340); Panel(r);
+            float near = Mathf.Log(rig.Closest, 2f), far = Mathf.Log(rig.Widest, 2f), now = Mathf.Log(rig.Zoom, 2f);
+            if (Button(new Rect(r.x + 3, r.y + 3, 28, 28), "+")) rig.Zoom /= 1.5f;
+            if (Button(new Rect(r.x + 3, r.yMax - 31, 28, 28), "-")) rig.Zoom *= 1.5f;
+            var track = new Rect(r.x + 11, r.y + 38, 14, r.height - 76);
+            // A mark at the normal view.
+            Fill(new Rect(r.x + 4, track.y + 6 + (track.height - 12) * (0f - near) / (far - near), 5, 2), accent);
+            float to = GUI.VerticalSlider(track, now, near, far);
+            if (Mathf.Abs(to - now) > 0.002f) rig.Zoom = Mathf.Pow(2f, Mathf.Abs(to) < 0.15f ? 0f : to);
+        }
+
         // ---- mode, camera and director ----
 
         private void DrawModes()
@@ -113,7 +145,7 @@ namespace Debrief
             if (filter != lookFilter || Time.unscaledTime - lookAtRows > 1f)
             {
                 lookFilter = filter; lookAtRows = Time.unscaledTime; lookRows.Clear(); var from = MeasuredFrom;
-                lookRows.AddRange(rec.Tracks.Where(k => k != rig.Subject && k.AliveAt(time) && (filter == 0 ? k.IsFlyer : filter == 1 ? k.Kind == UnitKind.Missile : k.Kind == UnitKind.Ship || k.Kind == UnitKind.Vehicle)).OrderBy(k => Vec3.Distance(k.At(time).Pos, from)));
+                lookRows.AddRange(rec.Tracks.Where(k => k != rig.Subject && k.AliveAt(time) && k.Kind != UnitKind.Building && k.Kind != UnitKind.Other && (filter == 0 ? Enemy(k) && k.Kind != UnitKind.Missile : filter == 1 ? k.IsFlyer : filter == 2 ? k.Kind == UnitKind.Missile : filter == 3 ? k.Kind == UnitKind.Ship || k.Kind == UnitKind.Vehicle : true)).OrderBy(k => Vec3.Distance(k.At(time).Pos, from)));
             }
             var area = new Rect(r.x + 10, r.y + 90, r.width - 20, r.height - 100);
             if (lookRows.Count == 0) { GUI.Label(area, "Nothing of this kind right now.", text); return; }
@@ -131,7 +163,7 @@ namespace Debrief
             if (pick != null) { LookAt(2, pick); lookOpen = false; }
         }
 
-        private static readonly string[] lookFilters = { "Air", "Missiles", "Ground and sea" };
+        private static readonly string[] lookFilters = { "Enemies", "Air", "Missiles", "Ground", "All" };
 
         /// <summary>Distances in the lists are from the followed unit, or from the camera when that flies free.</summary>
         private Vec3 MeasuredFrom => rig.Kind != CameraKind.Free && rig.Subject != null && rig.Subject.Samples.Count > 0 ? rig.Subject.At(time).Pos : U.V(rig.Position);
@@ -173,6 +205,7 @@ namespace Debrief
             Slide("Background blur", Settings.Focus, 0f, 1f, Percent(Settings.Focus.Value));
             Slide("Far detail (costs FPS)", Settings.Detail, 1f, 4f, Settings.Detail.Value.ToString("0.0") + "x");
             Slide("Sound volume", Settings.Volume, 0f, 1f, Percent(Settings.Volume.Value));
+            Slide("Trail width (Tactical)", Settings.TrailWidth, 0.3f, 4f, Settings.TrailWidth.Value.ToString("0.0") + "x");
             if (Button(new Rect(x, r.yMax - 48, 200, 34), "Reset sliders")) Settings.ResetCamera();
 
             x = r.x + 500; y = r.y + 16; bool changed = false;
@@ -327,14 +360,25 @@ namespace Debrief
 
         // ---- left: units ----
 
-        private bool Wanted(Track k) => unitFilter == 0 ? k.IsFlyer : unitFilter == 1 ? k.Kind == UnitKind.Ship || k.Kind == UnitKind.Vehicle : k.Kind != UnitKind.Building && k.Kind != UnitKind.Other;
+        private bool Wanted(Track k)
+        {
+            if (k.Kind == UnitKind.Building || k.Kind == UnitKind.Other) return false;
+            switch (unitFilter)
+            {
+                case 1: return Enemy(k);
+                case 2: return !Enemy(k);
+                case 3: return k.IsFlyer;
+                case 4: return k.Kind == UnitKind.Ship || k.Kind == UnitKind.Vehicle;
+                default: return true;
+            }
+        }
 
         private void DrawUnits()
         {
             var r = new Rect(16, 16, 400, viewH - 150);
             Panel(r);
             unitFilter = GUI.Toolbar(new Rect(r.x + 10, r.y + 10, r.width - 20, 30), unitFilter, unitFilters, button);
-            if (Time.unscaledTime - rowsAt > 0.25f || rowsFor != unitFilter) ListRows();
+            if (Time.unscaledTime - rowsAt > 1f || rowsFor != unitFilter) ListRows();
             var area = new Rect(r.x + 10, r.y + 50, r.width - 20, r.height - 60);
             unitScroll = GUI.BeginScrollView(area, unitScroll, new Rect(0, 0, area.width - 18, rows.Count * 30));
             int from = Mathf.Max(0, (int)(unitScroll.y / 30)), to = Mathf.Min(rows.Count, from + (int)(area.height / 30) + 2);
@@ -366,10 +410,10 @@ namespace Debrief
 
         private void ListRows()
         {
-            rowsAt = Time.unscaledTime; rowsFor = unitFilter; rows.Clear();
+            rowsAt = Time.unscaledTime; rowsFor = unitFilter; rows.Clear(); var here = MeasuredFrom;
             var fired = analysis.Shots.Where(s => s.Shooter != null).ToLookup(s => s.Shooter);
             foreach (var k in rec.Tracks.Where(k => Wanted(k) && k.ExistsAt(time) && !(k.Kind == UnitKind.Missile && k.Owner >= 0))
-                         .OrderBy(k => !k.AliveAt(time)).ThenBy(k => k.Side).ThenByDescending(k => k.Player != "").ThenBy(k => k.Index))
+                         .OrderBy(k => k != rig.Subject).ThenBy(k => !k.AliveAt(time)).ThenBy(k => !k.IsFlyer).ThenBy(k => Vec3.Distance(k.At(time).Pos, here)))
             {
                 int n = fired[k].Count();
                 rows.Add((k, null, n));
@@ -500,7 +544,7 @@ namespace Debrief
         {
             float x = s.x * k, y = (Screen.height - s.y) * k; var c = Palette.Of(u.Side); c.a = Mathf.Lerp(1f, 0.45f, s.z / 40000f);
             Fill(new Rect(x - 3, y - 3, 6, 6), c);
-            if (named) Write(new Rect(x + 9, y - 10, 340, 20), (u.Kind == UnitKind.Missile ? u.TypeLabel : u.Label) + "  " + Range(s.z), small, c);
+            if (named) Write(new Rect(x + 9, y - 10, 340, 20), (u.Kind == UnitKind.Missile ? u.TypeLabel : u.Label) + "  " + Far(s.z), small, c);
         }
     }
 

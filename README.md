@@ -1,8 +1,8 @@
-# Debrief 0.4.1
+# Debrief 0.6.0
 
 An in-game replay mode for Nuclear Option with two modes: **Cinematic** (a clean picture with film cameras) and **Tactical** (labels, numbers and lists).
 
-New in 0.5.0: replays open from the main menu, a look-at selector, a level chase camera, fuller sound, fires at their real size, labels on ground units, and a sorted file list with a delete button. It was checked outside the game and has not been seen in the game yet.
+New in 0.6.0: a redrawn, sharp map; enemies and their distances in the lists; much more zoom, with a slider; thin trails; a look-at camera that finds its target again by itself; and a loading screen when a replay opens from the main menu. It was checked outside the game and has not been seen in the game yet.
 
 ## Install
 1. You need BepInEx 5, the mod loader that Nuclear Option mods use. If other mods already work, you have it.
@@ -12,17 +12,18 @@ New in 0.5.0: replays open from the main menu, a look-at selector, a level chase
 To remove it, delete `BepInEx/plugins/Debrief`. Recordings are in `Debrief Replays` in the game folder and are yours to delete.
 
 ## What to look at in this version
-1. From the main menu, press **F9** and watch a recording. The map loads by itself, and leaving the replay brings you back to the menu.
-2. Record a new flight. Current targets are only recorded from 0.5.0 on; for older files the replay goes by the missile in the air or the nearest enemy.
-3. Listen to engines from the front and from behind, to fast flybys and to far explosions.
-4. Shoot something down and compare the fire with the one you saw while flying.
-5. Follow a missile until it hits. The replay should go on.
-6. If replays stutter, lower **Far detail** under **Camera and director**. When a replay closes, the log says how long each part of Debrief took per frame.
+1. Open the map (**M**) and zoom in and out. The ground sharpens within a second or two.
+2. Look at the unit list: **All**, **Enemies**, **Friendly**, **Air** and **Ground**, each with distances.
+3. Zoom with the wheel or the slider beside the picture. Trails should stay thin.
+4. Keep a target in sight with **Look at**, drag with the right mouse button, and let go. The camera should turn back to it.
+5. If replays stutter, lower **Far detail** under **Camera and director**. When a replay closes, the log says how long each part of Debrief took per frame.
 
 ## Watching a recording
 Press F9 in the main menu or in any single player mission on the same map, and pick a file. Replays freeze time, so they do not open in multiplayer.
 
 One mission is one recording, however often you watch it in between. Missions shorter than 5 seconds are not kept. The list is sorted by day, and restarts of the same mission within half an hour are put together.
+
+Current targets are only recorded from 0.5.0 on. For older files the replay goes by the missile in the air or the nearest enemy.
 
 | Key | Does |
 | --- | --- |
@@ -45,7 +46,7 @@ One mission is one recording, however often you watch it in between. Missions sh
 
 "Tacview file" in the list saves a copy that opens in the real Tacview. "Delete" removes a recording for good, after asking once more.
 
-## Known gaps in 0.5.0
+## Known gaps in 0.6.0
 - Swing wings, tilting engines, weapon bay doors and gun turrets do not move.
 - Nuclear explosions miss their shock wave.
 - Sound: no voices. An aircraft with several kinds of guns uses the sound of the first.

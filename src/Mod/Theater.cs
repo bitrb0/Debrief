@@ -34,12 +34,15 @@ namespace Debrief
         private int labels = 2;   // 0 none, 1 aircraft and missiles, 2 everything
         private int looking; private Track chosen;   // what the chase camera looks at: 0 nothing special, 1 the current target, 2 the chosen one
 
+        private string home = "";   // the side of whoever recorded this
+        private bool Enemy(Track k) => k.Side != "" && home != "" && k.Side != home;
+
         public bool Active => stage != null;
 
         // Where the time goes, for the log.
         private readonly System.Diagnostics.Stopwatch watch = new System.Diagnostics.Stopwatch();
-        private readonly string[] jobs = { "game", "models", "effects", "sound", "screen" };
-        private readonly double[,] spent = new double[2, 5]; private readonly double[] frames = new double[2], frameTime = new double[2]; private readonly float[] slowest = new float[2];
+        private readonly string[] jobs = { "game", "models", "effects", "sound", "screen", "map" };
+        private readonly double[,] spent = new double[2, 6]; private readonly double[] frames = new double[2], frameTime = new double[2]; private readonly float[] slowest = new float[2];
         private void Spent(int job) { spent[Film ? 1 : 0, job] += watch.Elapsed.TotalMilliseconds; watch.Restart(); }
 
         private void Awake() => useGUILayout = false;   // this mod places everything by hand, which saves a whole extra pass per frame
@@ -51,7 +54,7 @@ namespace Debrief
         {
             try
             {
-                if (Plugin.OpenKey.Value.IsDown()) { if (Active) Leave(); else if (launch == null) { picker = !picker; message = ""; if (picker) ListFiles(); else GameBridge.RefreshCursor(); } }
+                if (Plugin.OpenKey.Value.IsDown()) { if (Active) Leave(); else if (launch != null) { if (Time.unscaledTime - launchAt > PatienceS) { launch = null; picker = true; ListFiles(); message = "Stopped waiting for the map."; } } else if (loading == null || !launched) { picker = !picker; message = ""; if (picker) ListFiles(); else GameBridge.RefreshCursor(); } }
                 Launching();
                 if (loading != null && loading.IsCompleted) Loaded();
                 if (exporting != null && exporting.IsCompleted) { message = exporting.IsFaulted ? "Export failed: " + exporting.Exception.GetBaseException().Message : exporting.Result; exporting = null; }
@@ -62,7 +65,7 @@ namespace Debrief
 
         private void LateUpdate()
         {
-            bool ours = picker || Active;
+            bool ours = picker || Active || Covered; Hush(Covered);
             if (ours != inputTaken) { inputTaken = ours; GameBridge.SetGameInput(!ours); }
             if (ours) { Cursor.lockState = CursorLockMode.None; Cursor.visible = true; }
             if (!Active) return;
@@ -100,6 +103,10 @@ namespace Debrief
                     try { sounds.Show(time, pace, origin, stage.Camera.transform.position); }
                     catch (Exception e) { Plugin.Log.LogError("Sound is off for this replay: " + e); sounds.Destroy(); sounds = null; }
                 Spent(3);
+                if (chart != null)
+                    try { chart.Work(map ? 5f : 1f, origin); }
+                    catch (Exception e) { Plugin.Log.LogWarning("The map uses the game's own picture: " + e.Message); chart.Destroy(); }
+                Spent(5);
             }
             catch (Exception e) { Fail(e); }
         }
@@ -216,6 +223,12 @@ namespace Debrief
             launch = row; launchAt = Time.unscaledTime; launchReady = float.NaN; launched = true; picker = false;
         }
 
+        private const float PatienceS = 30f;
+        /// <summary>While a map loads for a replay, a plain screen hides the mission that starts with it.</summary>
+        private bool Covered => launch != null || launched && loading != null;
+        private bool hushed;
+        private void Hush(bool on) { if (on) AudioListener.pause = true; else if (hushed) AudioListener.pause = false; hushed = on; }
+
         private void Launching()
         {
             bool menu = (launched || Recorder.Off || back) && GameBridge.InMenu;
@@ -282,8 +295,10 @@ namespace Debrief
             (rec, analysis, cuts) = done.Result;
             if (rec.Duration < 1f || rec.Tracks.Count == 0) { message = "That recording is empty."; return; }
             Recorder.Pause();
-            Palette.Reset(rec.Tracks.Where(k => k.Player != "" && k.Player == rec.LocalPlayer).Select(k => k.Side).FirstOrDefault(s => s != ""));
+            home = rec.Tracks.Where(k => k.Player != "" && k.Player == rec.LocalPlayer).Select(k => k.Side).FirstOrDefault(s => s != "") ?? rec.Tracks.Where(k => k.IsFlyer).OrderByDescending(k => k.Player != "").Select(k => k.Side).FirstOrDefault(s => s != "") ?? "";
+            Palette.Reset(home);
             foreach (var k in rec.Tracks) Palette.Of(k.Side);
+            Hush(false);   // before the stage remembers how things were
             stage = new Stage(GameBridge.MainCamera);
             stage.Open();
             puppets = new Puppets();
@@ -319,6 +334,7 @@ namespace Debrief
             try { sounds?.Destroy(); } catch (Exception e) { Plugin.Log.LogError(e); }
             try { effects?.Destroy(); } catch (Exception e) { Plugin.Log.LogError(e); }
             try { puppets?.Destroy(); } catch (Exception e) { Plugin.Log.LogError(e); }
+            try { chart?.Destroy(); chart = null; } catch (Exception e) { Plugin.Log.LogError(e); }
             try { stage?.Close(); } catch (Exception e) { Plugin.Log.LogError(e); Time.timeScale = 1f; }
             effects = null; look = null; sounds = null; puppets = null; stage = null; rec = null; analysis = null; cuts = null;
             if (Recorder != null) Recorder.Resume();
@@ -368,7 +384,7 @@ namespace Debrief
 
         private void Follow(Track k)
         {
-            director = false; rig.Subject = k; rig.ResetView();
+            director = false; rig.Subject = k; rig.ResetView(true);
             if (k.Kind == UnitKind.Missile && k.Owner >= 0 && k.Owner < rec.Tracks.Count) opened.Add(rec.Tracks[k.Owner]);
             rowsAt = -1f;
             if (rig.Kind == CameraKind.Free) rig.Kind = CameraKind.Chase;
@@ -379,7 +395,7 @@ namespace Debrief
         {
             looking = what; chosen = whom;
             if (what == 0) return;
-            director = false; rig.Kind = CameraKind.Chase; rig.ResetView();
+            director = false; bool same = rig.Kind == CameraKind.Chase; rig.Kind = CameraKind.Chase; rig.ResetView(same);
         }
 
         private void NextEvent()

@@ -45,7 +45,7 @@ namespace Debrief
             if (cameras != null) foreach (var n in new[] { "CheckOriginShift", "cameraMode", "sunObject", "moonObject" }) Note("CameraStateManager." + n, Member(cameras, n) != null);
             part = Need("UnitPart", "damageMaterial", "hitPoints", "parentUnit", "disintegrateObjects", "disintegrationEffects");
             foreach (var n in new[] { "InvokeDamage", "Break", "UnitPart_OnParentDetach", "SpawnFragments" }) Note("UnitPart." + n, MethodOf("UnitPart", n) != null);
-            fire = Need("DamageParticles", "systemBehaviours", "fireLight", "fireLifetime", "orientUpward", "stopWhenParentCulled", "Awake"); if (level != null) Note("LevelInfo.windVelocity", Member(level, "windVelocity") != null); mapSettings = Need("MapSettings", "MapImage", "MapSize"); if (level != null) Note("LevelInfo.LoadedMapSettings", Member(level, "LoadedMapSettings") != null);
+            fire = Need("DamageParticles", "systemBehaviours", "fireLight", "fireLifetime", "orientUpward", "stopWhenParentCulled", "Awake"); if (level != null) Note("LevelInfo.windVelocity", Member(level, "windVelocity") != null); mapSettings = Need("MapSettings", "MapImage", "MapSize", "RoadNetwork"); Need("RoadNetworkSO", "RoadNetwork"); Need("RoadNetwork", "roads"); Need("Road", "points"); Need("PhysicsLayers", "StaticsMask"); if (level != null) Note("LevelInfo.LoadedMapSettings", Member(level, "LoadedMapSettings") != null);
             if (definition != null) foreach (var n in new[] { "mapIcon", "mapOrient", "mapIconSize", "width" }) Note("UnitDefinition." + n, Member(definition, n) != null);
             sound = Need("SoundManager", "i", "EffectsMixer", "HeavyEffectsMixer"); Need("ExplosionAudio", "explosionSounds"); Need("AudioMixerVolume"); Note("AudioMixerVolume.SetEffectsAudioFilterStrength", MethodOf("AudioMixerVolume", "SetEffectsAudioFilterStrength") != null);
             Need("Turbojet", "turbineSpoolAudio", "turbineIntakeAudio", "exteriorSpoolSound", "turbineAudioBasePitch", "turbineAudioPitchRange", "turbineAudioVolume"); Need("Turbofan", "turbineSpoolAudio", "turbineIntakeAudio", "exteriorSpoolSound", "turbineAudioBasePitch", "turbineAudioPitchRange", "turbineAudioVolume");
@@ -512,6 +512,22 @@ namespace Debrief
             var m = Read(Read(level, null, "i"), "LoadedMapSettings");
             if (IsGone(m) || !(Read(m, "MapImage") is Sprite s) || s == null || !(Read(m, "MapSize") is Vector2 v) || v.x < 1f || v.y < 1f) return null;
             size = v; return s;
+        }
+
+        /// <summary>What the landscape counts as for the physics.</summary>
+        public static int GroundLayers => types.TryGetValue("PhysicsLayers", out var t) && Read(t, null, "StaticsMask") is LayerMask m && m.value != 0 ? m.value : 1 << 6;
+
+        /// <summary>The map's roads, each as a row of points (east, north).</summary>
+        public static List<Vector2[]> Roads()
+        {
+            var found = new List<Vector2[]>();
+            foreach (var road in List(Read(Read(Read(Read(level, null, "i"), "LoadedMapSettings"), "RoadNetwork"), "RoadNetwork"), "roads"))
+            {
+                var line = new List<Vector2>();
+                foreach (var p in List(road, "points")) line.Add(new Vector2(Value(p, "x"), Value(p, "z")));
+                if (line.Count > 1) found.Add(line.ToArray());
+            }
+            return found;
         }
 
         // ---- sound ----

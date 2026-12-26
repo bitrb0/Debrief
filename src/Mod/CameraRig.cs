@@ -16,14 +16,25 @@ namespace Debrief
         public CameraKind Kind = CameraKind.Chase;
         public Track Subject;
         public Vector3 Position; public Quaternion Rotation = Quaternion.identity; public float Lens = 50f;   // map coordinates
-        private float yaw, pitch, zoom = 1f, speed = 150f, freeYaw, freePitch, freeLens = 50f;
+        private float yaw, pitch, zoom = 1f, letGo = -99f, speed = 150f, freeYaw, freePitch, freeLens = 50f;
         private Vector3 lastMouse; private bool wasLooking;
 
         /// <summary>What the chase camera keeps in sight behind the subject, or nothing.</summary>
         public Track Look;
         private float bearing = float.NaN;   // where the unlocked camera looks, in degrees
 
-        public void ResetView() { yaw = pitch = 0; zoom = 1f; bearing = float.NaN; }
+        public void ResetView(bool keepZoom = false) { yaw = pitch = 0; if (!keepZoom) zoom = 1f; bearing = float.NaN; }
+
+        /// <summary>True for cameras that get closer when zooming. The others stay where they are and only narrow the view.</summary>
+        private bool Moves => Kind == CameraKind.Chase || Kind == CameraKind.Wing || Kind == CameraKind.Front;
+        public float Closest => Moves ? 0.04f : 0.1f;
+        public float Widest => Moves ? 100f : 1.8f;
+        /// <summary>1 is the normal view, less is closer.</summary>
+        public float Zoom
+        {
+            get => Kind == CameraKind.Free ? freeLens / 50f : zoom;
+            set { value = Mathf.Clamp(value, Closest, Widest); if (Kind == CameraKind.Free) Lens = freeLens = value * 50f; else zoom = value; }
+        }
 
         public void StartFree()
         {
@@ -42,8 +53,11 @@ namespace Debrief
             wasLooking = looking; lastMouse = mouse;
             if (Kind != CameraKind.Free)
             {
-                yaw += dx; pitch = Mathf.Clamp(pitch - dy, -80f, 80f);
-                zoom = Mathf.Clamp(zoom * Mathf.Pow(0.88f, wheel), 0.25f, 12f);
+                yaw = Mathf.DeltaAngle(0f, yaw + dx); pitch = Mathf.Clamp(pitch - dy, -80f, 80f);
+                if (wheel != 0f) Zoom = zoom * Mathf.Pow(0.85f, wheel);
+                // After a look around by hand, the camera turns back to what it should keep in sight.
+                if (looking) letGo = Time.unscaledTime;
+                else if (Look != null && Kind == CameraKind.Chase && Time.unscaledTime - letGo > 1.2f) { float ease = Mathf.Exp(-3.5f * dt); yaw *= ease; pitch *= ease; }
                 return;
             }
             freeYaw += dx; freePitch = Mathf.Clamp(freePitch - dy, -89f, 89f);
@@ -75,6 +89,14 @@ namespace Debrief
             return Quaternion.Euler(Wave(1.3f), Wave(11.7f), Wave(23.1f) * 1.5f);
         }
 
+        /// <summary>Close to the subject the camera stops before it is inside, and zooms in with its lens from there.</summary>
+        private float Arm(float wanted, float least)
+        {
+            if (wanted >= least) return wanted;
+            Lens = Mathf.Max(2f, 2f * Mathf.Atan(Mathf.Tan(Lens * 0.5f * Mathf.Deg2Rad) * wanted / least) * Mathf.Rad2Deg);
+            return least;
+        }
+
         private void Follow(float t)
         {
             var now = Subject.At(t);
@@ -100,11 +122,12 @@ namespace Debrief
                     else if (style == ChaseStyle.Follow) up = Subject.IsFlyer ? late * Vector3.up : Vector3.up;
                     else if (Subject.IsFlyer) ahead = Level(t, late);
                     Quaternion arm = Quaternion.LookRotation(ahead, up) * Quaternion.Euler(pitch, yaw + side, 0);
-                    float d = (size * 1.5f + 5f) * zoom;
+                    float d = Arm((size * 1.5f + 5f) * zoom, size * 0.6f + 1f);
                     Position = at + arm * new Vector3(0, (0.24f + high * 0.5f) * d, -d);
                     // Turned by hand, the camera goes around the aircraft; left alone it points at what it looks for.
-                    Vector3 goal = looks && Mathf.Abs(yaw) + Mathf.Abs(pitch) + Mathf.Abs(side) < 1f ? U.V(Look.At(t).Pos) : at + arm * new Vector3(0, 0.06f * d, size * 0.8f);
-                    Rotation = Quaternion.LookRotation(goal - Position, up);
+                    Rotation = Quaternion.LookRotation(at + arm * new Vector3(0, 0.06f * d, size * 0.8f) - Position, up);
+                    float turned = Mathf.Abs(yaw) + Mathf.Abs(pitch) + Mathf.Abs(side);
+                    if (looks && turned < 25f) Rotation = Quaternion.Slerp(Quaternion.LookRotation(U.V(Look.At(t).Pos) - Position, up), Rotation, Mathf.SmoothStep(0f, 1f, turned / 25f));
                     break;
                 }
                 case CameraKind.Nose:
@@ -129,6 +152,7 @@ namespace Debrief
                     break;
                 }
                 case CameraKind.Wing:
+                    zoom = Arm(zoom, 0.5f);
                     // Bolted to the wing tip, looking along the body.
                     Position = at + rot * new Vector3(size * 0.62f * zoom, size * (0.16f + high * 0.4f), -size * 0.55f * zoom);
                     Rotation = Quaternion.LookRotation(at + rot * new Vector3(0, size * 0.02f, size * 0.35f) - Position, rot * Vector3.up) * Quaternion.Euler(pitch, yaw, 0);
@@ -139,7 +163,7 @@ namespace Debrief
                     Quaternion late = Facing(Mathf.Max(Subject.Start, t - Settings.Delay.Value * 0.5f));
                     Vector3 up = Subject.IsFlyer ? Vector3.Slerp(Vector3.up, late * Vector3.up, 0.6f) : Vector3.up;
                     Quaternion arm = Quaternion.LookRotation(late * Vector3.forward, up) * Quaternion.Euler(pitch, yaw, 0);
-                    float d = (size * 1.4f + 4f) * zoom;
+                    float d = Arm((size * 1.4f + 4f) * zoom, size * 0.6f + 1f);
                     Position = at + arm * new Vector3(0.45f * d, (0.12f + high * 0.5f) * d, d);
                     Rotation = Quaternion.LookRotation(at - Position, up);
                     break;

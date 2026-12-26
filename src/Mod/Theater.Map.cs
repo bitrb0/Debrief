@@ -11,14 +11,16 @@ namespace Debrief
         private bool mapFollows, mapHeld, mapMoved; private Vector2 mapGrabbed;
         private Dictionary<string, GameBridge.Icon> icons = new Dictionary<string, GameBridge.Icon>();
         private Sprite mapPicture; private Vector2 mapSize; private Rect mapCut;
-        private Material ink;
+        private Material ink; private Chart chart; private List<Vector2[]> roads = new List<Vector2[]>();
         private Rect mapArea; private float mapScale;
 
         private void PrepareMap()
         {
             icons = GameBridge.Icons(); mapFollows = false; mapHeld = false;
             mapPicture = GameBridge.MapPicture(out mapSize);
-            if (mapPicture == null) { Plugin.Log.LogInfo("The game's map picture was not found, so the map has a plain background."); return; }
+            chart = new Chart((mapPicture != null ? Mathf.Max(mapSize.x, mapSize.y) : 90000f) * 1.1f);
+            try { roads = GameBridge.Roads(); } catch (System.Exception e) { roads = new List<Vector2[]>(); Plugin.Log.LogWarning("The map has no roads: " + e.Message); }
+            if (mapPicture == null) return;
             try { mapCut = mapPicture.textureRect; } catch (UnityException) { mapCut = new Rect(0, 0, mapPicture.texture.width, mapPicture.texture.height); }
         }
 
@@ -55,13 +57,14 @@ namespace Debrief
             if (!((setup && setupArea.Contains(ev.mousePosition) || lookOpen && lookArea.Contains(ev.mousePosition)) && !mapHeld)) MapMouse(ev);
             if (!paint && ev.type != EventType.MouseUp) return;
 
+            float grid = 0f;
             if (paint)
             {
-                Fill(frame, new Color(0.04f, 0.07f, 0.1f, 0.96f));
-                DrawPicture();
-                Grid(out float grid);
+                Fill(frame, new Color(accent.r * 0.45f, accent.g * 0.45f, accent.b * 0.45f, 1f));
+                Fill(mapArea, Chart.Sea);
+                if (chart != null && chart.Works) chart.Draw(mapArea, mapMiddle, mapScale, Screen.width / W); else DrawPicture();
+                Grid(out grid);
                 Trails();
-                Write(new Rect(mapArea.x + 10, mapArea.y + 8, 620, 22), "North is up. One square is " + Range(grid) + ". Wheel: zoom. Drag: move. Click: follow.", small, Color.white);
             }
 
             Track nearest = null; float reach = 16f;
@@ -79,6 +82,12 @@ namespace Debrief
             if (paint)
             {
                 if (nearest != null && !mapMoved && mapArea.Contains(ev.mousePosition)) Tip(nearest, ev.mousePosition);
+                // The scale, one square long.
+                float unit = grid * mapScale; var bar = new Rect(mapArea.x + 16, mapArea.yMax - 20, unit, 2);
+                Fill(new Rect(mapArea.x, mapArea.yMax - 48, Mathf.Max(unit + 32, 430), 48), new Color(0.05f, 0.07f, 0.09f, 0.72f));
+                Fill(bar, Color.white); Fill(new Rect(bar.x, bar.y - 5, 2, 7), Color.white); Fill(new Rect(bar.xMax - 2, bar.y - 5, 2, 7), Color.white);
+                GUI.Label(new Rect(bar.x, bar.y - 24, 90, 18), (grid / 1852f).ToString("0.##") + " nm", small);
+                Write(new Rect(bar.x + 90, bar.y - 24, 340, 18), "Wheel: zoom    Drag: move    Click: follow", small, new Color(1, 1, 1, 0.6f));
                 MapButtons(fit, follow, less, more);
             }
             else if (ev.type == EventType.MouseUp && ev.button == 0 && mapHeld)
@@ -139,8 +148,8 @@ namespace Debrief
 
         private void Grid(out float grid)
         {
-            grid = 100f; foreach (var g in new[] { 200f, 500f, 1000f, 2000f, 5000f, 10000f, 20000f }) if (mapSpan / grid > 10f) grid = g;
-            var c = new Color(1, 1, 1, 0.09f); float halfX = mapArea.width / 2 / mapScale, halfZ = mapSpan / 2;
+            grid = 92.6f; foreach (var g in new[] { 0.1f, 0.2f, 0.5f, 1f, 2f, 5f, 10f, 20f }) if (mapSpan / grid > 9f) grid = g * 1852f;
+            var c = new Color(1, 1, 1, 0.055f); float halfX = mapArea.width / 2 / mapScale, halfZ = mapSpan / 2;
             for (float g = Mathf.Ceil((mapMiddle.x - halfX) / grid) * grid; g < mapMiddle.x + halfX; g += grid) Fill(new Rect(OnMap(new Vec3(g, 0, 0)).x, mapArea.y, 1, mapArea.height), c);
             for (float g = Mathf.Ceil((mapMiddle.y - halfZ) / grid) * grid; g < mapMiddle.y + halfZ; g += grid) Fill(new Rect(mapArea.x, OnMap(new Vec3(0, 0, g)).y, mapArea.width, 1), c);
         }
@@ -152,6 +161,7 @@ namespace Debrief
             if (ink == null) ink = new Material(U.FlatShader) { hideFlags = HideFlags.HideAndDontSave };
             if (!ink.SetPass(0)) return;
             GL.PushMatrix(); GL.LoadPixelMatrix(0, Screen.width, Screen.height, 0); GL.Begin(GL.QUADS);
+            Roads();
             foreach (var k in rec.Tracks)
             {
                 bool missile = k.Kind == UnitKind.Missile;
@@ -167,15 +177,40 @@ namespace Debrief
                 {
                     float u = i / (float)n; var next = OnMap(k.At(Mathf.Lerp(newest, oldest, u)).Pos);
                     c.a = fresh * (missile ? 0.95f - 0.5f * u : 0.8f * (1f - u));
-                    Line(last, next, missile ? 1.6f : 2.2f, c); last = next;
+                    Line(last, next, missile ? 1.3f : 2f, c); last = next;
                 }
             }
             GL.End(); GL.PopMatrix();
         }
 
+        private void Roads()
+        {
+            float clear = Mathf.Clamp01((70000f - mapSpan) / 40000f); if (clear <= 0f) return;
+            var c = new Color(0.9f, 0.86f, 0.74f, 0.4f * clear); float thick = Mathf.Clamp(9f * mapScale, 1f, 6f);
+            foreach (var road in roads)
+            {
+                var last = OnMap(new Vec3(road[0].x, 0, road[0].y));
+                for (int i = 1; i < road.Length; i++)
+                {
+                    var next = OnMap(new Vec3(road[i].x, 0, road[i].y));
+                    if (i < road.Length - 1 && (next - last).sqrMagnitude < 9f) continue;
+                    Line(last, next, thick, c); last = next;
+                }
+            }
+        }
+
         private void Line(Vector2 a, Vector2 b, float thick, Color c)
         {
-            if (!mapArea.Contains(a) || !mapArea.Contains(b)) return;
+            // Cut off at the frame.
+            Vector2 run = b - a; float from = 0f, to = 1f;
+            bool Cut(float way, float room)
+            {
+                if (Mathf.Abs(way) < 1e-6f) return room >= 0f;
+                float at = room / way; if (way < 0f) from = Mathf.Max(from, at); else to = Mathf.Min(to, at);
+                return from < to;
+            }
+            if (!Cut(-run.x, a.x - mapArea.x) || !Cut(run.x, mapArea.xMax - a.x) || !Cut(-run.y, a.y - mapArea.y) || !Cut(run.y, mapArea.yMax - a.y)) return;
+            b = a + run * to; a += run * from;
             float s = Screen.width / W; a *= s; b *= s;
             var side = b - a; if (side.sqrMagnitude < 0.01f) return;
             side = new Vector2(-side.y, side.x).normalized * (thick * s * 0.5f);
@@ -202,6 +237,8 @@ namespace Debrief
                 // Buildings have their true size on the ground, but never too small to see.
                 if (house) { size = new Vector2(icon.Width, icon.Length) * mapScale; float grow = Mathf.Max(1f, 7f / Mathf.Max(0.1f, Mathf.Max(size.x, size.y))); size *= grow; c.a = 0.8f; }
                 pose.Rot.ToAttitude(out _, out _, out float heading);
+                // A dark rim keeps icons apart from the ground and from each other.
+                if (!house) DrawSprite(icon.Picture, at, size * 1.28f, icon.Turns ? heading : 0f, new Color(0.02f, 0.04f, 0.06f, 0.75f));
                 if (chosen) { DrawSprite(icon.Picture, at, size * 1.45f, icon.Turns || house ? heading : 0f, new Color(1, 1, 1, 0.9f)); }
                 DrawSprite(icon.Picture, at, size, icon.Turns || house ? heading : 0f, c);
             }

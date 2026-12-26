@@ -16,7 +16,7 @@ namespace Debrief
         private readonly GameObject root = new GameObject("Debrief effects");
         private readonly Dictionary<Track, LineRenderer> lines = new Dictionary<Track, LineRenderer>();
         private readonly List<Blast> blasts = new List<Blast>();
-        private readonly Vector3[] buffer = new Vector3[Points];
+        private readonly Vector3[] buffer = new Vector3[Points]; private readonly float[] reach = new float[Points]; private readonly Keyframe[] keys = new Keyframe[Points]; private readonly AnimationCurve widths = new AnimationCurve();
         private readonly Material lineLook;
         private readonly Texture2D glow;
         private readonly Mesh quad;
@@ -104,6 +104,30 @@ namespace Debrief
                 if (!missile && !wreck) c.a = 0.55f;
                 line.startColor = c; c.a = 0; line.endColor = c;
                 // Thin lines vanish at a distance, so trails widen a little with it.
+                if (!film && !wreck && cam != null)
+                {
+                    // The same thickness on the screen everywhere, however near the camera is or how far it is zoomed in.
+                    float dot = 2f * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad) / Mathf.Max(1, cam.pixelHeight) * (cam.pixelHeight / 1080f) * Settings.TrailWidth.Value * (missile ? 1.8f : 2.4f);
+                    Vector3 from = cam.transform.position; float along = 0; reach[0] = 0;
+                    for (int i = 1; i < Points; i++) reach[i] = along += Vector3.Distance(buffer[i - 1], buffer[i]);
+                    int used = 0;
+                    for (int i = 0; i < Points; i++)
+                    {
+                        // Keys at the same place would confuse the curve.
+                        float place = along > 0.01f ? reach[i] / along : i / (Points - 1f);
+                        if (i > 0 && place <= keys[used - 1].time + 1e-5f) continue;
+                        keys[used++] = new Keyframe(place, Mathf.Max(0.005f, Vector3.Distance(from, buffer[i]) * dot));
+                    }
+                    for (int i = used; i < Points; i++) keys[i] = new Keyframe(1f + i * 0.01f, keys[used - 1].value);
+                    for (int i = 0; i < used; i++)
+                    {
+                        // Straight from key to key.
+                        if (i > 0) keys[i].inTangent = (keys[i].value - keys[i - 1].value) / (keys[i].time - keys[i - 1].time);
+                        if (i < used - 1) keys[i].outTangent = (keys[i + 1].value - keys[i].value) / (keys[i + 1].time - keys[i].time);
+                    }
+                    widths.keys = keys; line.widthCurve = widths; line.widthMultiplier = 1f;
+                    continue;
+                }
                 float far = cam != null ? Vector3.Distance(cam.transform.position, buffer[0]) * 0.0012f : 0f;
                 line.startWidth = Mathf.Max(missile ? 0.8f : wreck ? 3f : 0.25f, Mathf.Min(far, 12f)); line.endWidth = missile ? line.startWidth * 4f : line.startWidth;
             }
