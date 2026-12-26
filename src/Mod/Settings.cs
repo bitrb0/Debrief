@@ -8,9 +8,10 @@ namespace Debrief
     /// <summary>Everything the player can change in the replay itself. Kept in the mod's settings file between games.</summary>
     internal static class Settings
     {
-        public static ConfigEntry<bool> Cinematic, SlowHits, Launches, Missiles, Kills, Flying, PlayersOnly;
+        public static ConfigEntry<bool> Cinematic, SlowHits, RideMissiles, FollowTarget, Launches, Missiles, Kills, Flying, PlayersOnly;
         public static ConfigEntry<float> Distance, Height, Side, Lens, Delay, Shake, MotionBlur, Focus, Detail, Volume, ShotLength, TrailWidth;
         public static ConfigEntry<ChaseStyle> Chase;
+        public static ConfigEntry<int> KeepDays;
         public static readonly Dictionary<CameraKind, ConfigEntry<bool>> Angles = new Dictionary<CameraKind, ConfigEntry<bool>>();
         private static ConfigFile file;
 
@@ -19,6 +20,9 @@ namespace Debrief
             file = f;
             ConfigEntry<float> Range(string group, string name, float start, float from, float to, string about) => f.Bind(group, name, start, new ConfigDescription(about, new AcceptableValueRange<float>(from, to)));
             Cinematic = f.Bind("Replay", "Cinematic", true, "Start replays in Cinematic mode. Off is Tactical mode.");
+            KeepDays = f.Bind("Recording", "KeepDays", 30, "Recordings that are not locked are deleted when they are older than this many days. 0 keeps everything.");
+            RideMissiles = f.Bind("Camera", "RideMissiles", false, "With the director off: ride along with what the followed aircraft fires, then return to it.");
+            FollowTarget = f.Bind("Camera", "FollowTarget", false, "With the director off: show the followed aircraft's current target from the same angle, and return when it has none.");
             SlowHits = f.Bind("Director", "SlowMotionOnHits", true, "Slow down for a moment when something is hit, in Cinematic mode with the director on.");
             Distance = Range("Camera", "Distance", 1f, 0.4f, 4f, "How far the camera stands from what it follows.");
             Height = Range("Camera", "Height", 0f, -1f, 1f, "Lower or higher than normal.");

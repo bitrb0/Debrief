@@ -11,7 +11,7 @@ namespace Debrief
     {
         private const float W = 1920f;
         private float viewH = 1080f;
-        private GUIStyle text, small, right, title, button, row;
+        private GUIStyle text, small, right, title, button, row, field;
         private Texture2D white;
         private Vector2 fileScroll, unitScroll, shotScroll;
         private int unitFilter, listTab;
@@ -32,7 +32,7 @@ namespace Debrief
             GUI.matrix = Matrix4x4.Scale(new Vector3(Screen.width / W, Screen.width / W, 1));
             // Reading the mouse and keys does not need a picture, so only do the work for events that matter here.
             var kind = Event.current.type;
-            if (kind == EventType.Layout || kind == EventType.KeyDown || kind == EventType.KeyUp) return;
+            if (kind == EventType.Layout || (kind == EventType.KeyDown || kind == EventType.KeyUp) && !(picker && renaming != null)) return;
             if (Active) watch.Restart();
             coveredNext.Clear();
             try
@@ -70,6 +70,7 @@ namespace Debrief
             small = new GUIStyle(text) { fontSize = 14 };
             right = new GUIStyle(text) { alignment = TextAnchor.UpperRight };
             title = new GUIStyle(text) { fontSize = 20, fontStyle = FontStyle.Bold };
+            field = new GUIStyle(GUI.skin.textField) { fontSize = 17, alignment = TextAnchor.MiddleLeft, padding = new RectOffset(8, 8, 2, 2) };
             button = new GUIStyle(GUI.skin.button) { fontSize = 16 };
             row = new GUIStyle(text) { padding = new RectOffset(8, 4, 4, 4), fontSize = 16 };
         }
@@ -125,14 +126,16 @@ namespace Debrief
 
         private void DrawModes()
         {
-            float wide = Film ? 1106 : 756; var r = new Rect(Mathf.Max(W / 2 - wide / 2, 424), 12, wide, 48); Panel(r);
+            float wide = Film ? 1442 : 1092; var r = new Rect(Mathf.Max(W / 2 - wide / 2, 424), 12, wide, 48); Panel(r);
             if (Button(new Rect(r.x + 6, r.y + 6, 130, 36), "Cinematic", Film)) Settings.Cinematic.Value = true;
             if (Button(new Rect(r.x + 142, r.y + 6, 130, 36), "Tactical", !Film)) Settings.Cinematic.Value = false;
             if (Button(new Rect(r.x + 290, r.y + 6, 204, 36), "Camera and director", setup)) { setup = !setup; lookOpen = false; }
             var at = new Rect(r.x + 500, r.y + 6, 250, 36); var seen = looking == 1 ? LookedAt : chosen;
             if (Button(at, "Look at: " + (looking == 0 ? "ahead" : (looking == 1 ? "target, " + (seen == null ? "none now" : "") : "") + (seen != null ? seen.TypeLabel : "")), looking > 0 || lookOpen)) { lookOpen = !lookOpen; setup = false; lookAtRows = -1f; }
             lookArea = new Rect(at.x, r.yMax + 4, 420, 560);
-            if (Film && Button(new Rect(r.x + 756, r.y + 6, 344, 36), "Following: " + (rig.Subject != null ? rig.Subject.Label : "nothing"), following)) following = !following;
+            if (Button(new Rect(r.x + 756, r.y + 6, 162, 36), "Ride missiles (B)", !director && Settings.RideMissiles.Value)) Along(Settings.RideMissiles);
+            if (Button(new Rect(r.x + 924, r.y + 6, 162, 36), "Follow target (J)", !director && Settings.FollowTarget.Value)) Along(Settings.FollowTarget);
+            if (Film && Button(new Rect(r.x + 1092, r.y + 6, 344, 36), "Following: " + (rig.Subject != null ? rig.Subject.Label : "nothing"), following)) following = !following;
         }
 
         /// <summary>What the chase camera should keep in sight.</summary>
@@ -212,6 +215,7 @@ namespace Debrief
             Head("Director may use these angles");
             int n = 0;
             foreach (var a in Settings.Angles) { changed |= Tick(a.Key.ToString(), a.Value, n % 2 * 215); if (n++ % 2 == 1) y += 38; }
+            if (n % 2 == 1) y += 38;
             y += 10; Head("Director shows");
             changed |= Tick("Launches", Settings.Launches, 0); changed |= Tick("Missile rides", Settings.Missiles, 215); y += 38;
             changed |= Tick("Hits", Settings.Kills, 0); changed |= Tick("Flying", Settings.Flying, 215); y += 38;
@@ -241,7 +245,7 @@ namespace Debrief
             if (files.Count == 0) GUI.Label(area, "No finished recordings yet.", text);
             float wide = area.width - 20;
             fileScroll = GUI.BeginScrollView(area, fileScroll, new Rect(0, 0, wide, shelfHeight));
-            string toggle = null; float y = 0;
+            string toggle = null; FileRow flip = null, named = null; float y = 0;
             foreach (var l in shelf)
             {
                 float high = l.File != null ? 58 : 40; var at = new Rect(l.Indent, y, wide - l.Indent, high - 4); y += high;
@@ -254,7 +258,21 @@ namespace Debrief
                 }
                 var f = l.File;
                 Fill(at, new Color(1, 1, 1, 0.06f));
-                GUI.Label(new Rect(at.x + 12, at.y + 6, at.width - 400, 24), l.Text, text); GUI.Label(new Rect(at.x + 12, at.y + 30, at.width - 400, 20), f.Detail, small);
+                // The lock is a checkbox: ticked recordings are never deleted.
+                if (Button(new Rect(at.x + 8, at.y + 11, 84, 32), (f.Saved ? "\u2713  " : "      ") + "Lock", f.Saved)) flip = f;
+                if (renaming == f)
+                {
+                    var ev = Event.current;
+                    if (ev.type == EventType.KeyDown && (ev.keyCode == KeyCode.Return || ev.keyCode == KeyCode.KeypadEnter)) { ev.Use(); named = f; }
+                    else if (ev.type == EventType.KeyDown && ev.keyCode == KeyCode.Escape) { ev.Use(); renaming = null; continue; }
+                    GUI.SetNextControlName("Debrief name");
+                    newName = GUI.TextField(new Rect(at.x + 104, at.y + 11, at.width - 320, 32), newName, 60, field);
+                    if (focusName) { GUI.FocusControl("Debrief name"); if (ev.type == EventType.Repaint) focusName = false; }
+                    if (Button(new Rect(at.xMax - 206, at.y + 11, 96, 32), "Save name")) named = f;
+                    if (Button(new Rect(at.xMax - 100, at.y + 11, 90, 32), "Cancel")) renaming = null;
+                    continue;
+                }
+                GUI.Label(new Rect(at.x + 104, at.y + 6, at.width - 450, 24), l.Text, text); GUI.Label(new Rect(at.x + 104, at.y + 30, at.width - 450, 20), f.Detail, small);
                 if (doomed == f)
                 {
                     GUI.Label(new Rect(at.xMax - 390, at.y + 16, 180, 24), "Delete it for good?", text);
@@ -262,15 +280,20 @@ namespace Debrief
                     if (Button(new Rect(at.xMax - 100, at.y + 11, 90, 32), "Keep")) doomed = null;
                     continue;
                 }
-                if (Button(new Rect(at.xMax - 100, at.y + 11, 90, 32), "Delete")) doomed = f;
+                if (!f.Saved && Button(new Rect(at.xMax - 86, at.y + 11, 78, 32), "Delete")) doomed = f;
+                if (Button(new Rect(at.xMax - 170, at.y + 11, 80, 32), "Rename")) { renaming = f; newName = NameOf(f); focusName = true; doomed = null; }
                 if (f.Map == null) continue;
-                if (Button(new Rect(at.xMax - 340, at.y + 11, 90, 32), "Watch")) Watch(f);
-                if (Button(new Rect(at.xMax - 244, at.y + 11, 138, 32), "Tacview file")) Export(f);
+                if (Button(new Rect(at.xMax - 336, at.y + 11, 78, 32), "Watch")) Watch(f);
+                if (Button(new Rect(at.xMax - 254, at.y + 11, 80, 32), "Tacview")) Export(f);
             }
             GUI.EndScrollView();
+            if (flip != null) { Lock(flip); return; }
+            if (named != null) { Rename(named, newName); return; }
             if (toggle != null) { if (!openGroups.Remove(toggle)) openGroups.Add(toggle); Arrange(); }
             var wrap = new GUIStyle(text) { wordWrap = true };
-            GUI.Label(new Rect(r.x + 24, r.yMax - 74, r.width - 48, 60), message, wrap);
+            GUI.Label(new Rect(r.x + 24, r.yMax - 76, r.width - 340, 66), message, wrap);
+            int days = Settings.KeepDays.Value;
+            if (Button(new Rect(r.xMax - 304, r.yMax - 48, 280, 32), days > 0 ? "Delete unlocked after: " + days + " days" : "Delete unlocked after: never")) { Settings.KeepDays.Value = keepChoices[(Array.IndexOf(keepChoices, days) + 1) % keepChoices.Length]; ListFiles(); }
         }
 
         // Days, sessions within a day, and the recordings of a session, each foldable.
@@ -283,7 +306,13 @@ namespace Debrief
         {
             shelf.Clear();
             var english = System.Globalization.CultureInfo.InvariantCulture;
-            foreach (var day in files.GroupBy(f => f.From.Date))
+            var saved = files.Where(f => f.Saved).ToList();
+            if (saved.Count > 0)
+            {
+                shelf.Add(new Shelved { Key = "saved", Text = "Saved Recordings   (" + saved.Count + ")" });
+                if (openGroups.Contains("saved")) foreach (var f in saved) shelf.Add(new Shelved { File = f, Text = NameOf(f) + "   " + f.From.ToString("d MMM yyyy, HH:mm", english), Indent = 20 });
+            }
+            foreach (var day in files.Where(f => !f.Saved).GroupBy(f => f.From.Date))
             {
                 string key = day.Key.ToString("yyyy-MM-dd"); int age = (DateTime.Today - day.Key).Days, count = day.Count();
                 if (!everArranged) { everArranged = true; openGroups.Add(key); }
@@ -298,11 +327,10 @@ namespace Debrief
                 }
                 foreach (var s in sessions)
                 {
-                    string Name(FileRow f) => f.Mission != "" ? f.Mission : f.Title;
-                    if (s.Count == 1) { shelf.Add(new Shelved { File = s[0], Text = Name(s[0]) + "   " + Hours(s[0].From, s[0].To), Indent = 20 }); continue; }
+                    if (s.Count == 1) { shelf.Add(new Shelved { File = s[0], Text = NameOf(s[0]) + "   " + Hours(s[0].From, s[0].To), Indent = 20 }); continue; }
                     string own = s[s.Count - 1].Path;
-                    shelf.Add(new Shelved { Key = own, Text = Name(s[0]) + "   " + Hours(s[s.Count - 1].From, s[0].To) + "   (" + s.Count + " recordings)", Indent = 20 });
-                    if (openGroups.Contains(own)) foreach (var f in s) shelf.Add(new Shelved { File = f, Text = Hours(f.From, f.To), Indent = 44 });
+                    shelf.Add(new Shelved { Key = own, Text = (s[0].Mission != "" ? s[0].Mission : NameOf(s[0])) + "   " + Hours(s[s.Count - 1].From, s[0].To) + "   (" + s.Count + " recordings)", Indent = 20 });
+                    if (openGroups.Contains(own)) foreach (var f in s) shelf.Add(new Shelved { File = f, Text = NameOf(f) + "   " + Hours(f.From, f.To), Indent = 44 });
                 }
             }
             shelfHeight = shelf.Sum(l => l.File != null ? 58f : 40f);
@@ -413,7 +441,7 @@ namespace Debrief
             rowsAt = Time.unscaledTime; rowsFor = unitFilter; rows.Clear(); var here = MeasuredFrom;
             var fired = analysis.Shots.Where(s => s.Shooter != null).ToLookup(s => s.Shooter);
             foreach (var k in rec.Tracks.Where(k => Wanted(k) && k.ExistsAt(time) && !(k.Kind == UnitKind.Missile && k.Owner >= 0))
-                         .OrderBy(k => k != rig.Subject).ThenBy(k => !k.AliveAt(time)).ThenBy(k => !k.IsFlyer).ThenBy(k => Vec3.Distance(k.At(time).Pos, here)))
+                         .OrderBy(k => k != (anchor ?? rig.Subject)).ThenBy(k => !k.AliveAt(time)).ThenBy(k => !k.IsFlyer).ThenBy(k => Vec3.Distance(k.At(time).Pos, here)))
             {
                 int n = fired[k].Count();
                 rows.Add((k, null, n));

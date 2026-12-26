@@ -96,7 +96,7 @@ namespace Debrief
             Plugin.Log.LogInfo("Recording to " + CurrentFile + " (map " + map + ")");
         }
 
-        private static string Safe(string s)
+        internal static string Safe(string s)
         {
             foreach (char c in Path.GetInvalidFileNameChars()) s = s.Replace(c, '_');
             return s.Length > 60 ? s.Substring(0, 60) : s;

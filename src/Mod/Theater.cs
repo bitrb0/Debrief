@@ -13,7 +13,7 @@ namespace Debrief
     internal sealed partial class Theater : MonoBehaviour
     {
         public Recorder Recorder;
-        private sealed class FileRow { public string Path, Title, Detail, Map, Mission = ""; public DateTime From, To; }
+        private sealed class FileRow { public string Path, Title, Detail, Map, Mission = ""; public DateTime From, To; public bool Saved; public int DaysLeft = -1; }
 
         // A replay opened from the main menu needs its map first.
         private FileRow launch; private float launchAt, launchReady; private bool launched, back;
@@ -47,6 +47,7 @@ namespace Debrief
 
         private void Awake() => useGUILayout = false;   // this mod places everything by hand, which saves a whole extra pass per frame
 
+        private void Start() { try { ClearOld(); } catch (Exception e) { Plugin.Log.LogWarning("Old recordings were not cleared: " + e.Message); } }
         private void OnEnable() => RenderPipelineManager.beginContextRendering += BeforeDrawing;
         private void OnDisable() { RenderPipelineManager.beginContextRendering -= BeforeDrawing; Close(); GameBridge.SetGameInput(true); }
 
@@ -83,7 +84,9 @@ namespace Debrief
                     time = Mathf.Clamp(time, 0, rec.Duration);
                 }
                 if (director) Direct();
+                Accompany();
                 rig.Look = LookedAt;
+                rig.Launcher = rig.Subject != null && rig.Subject.Kind == UnitKind.Missile && rig.Subject.Owner >= 0 && rig.Subject.Owner < rec.Tracks.Count && time < rig.Subject.Start + 8f ? rec.Tracks[rig.Subject.Owner] : null;
                 var origin = GameBridge.Origin;
                 rig.Input(Mathf.Min(Time.unscaledDeltaTime, 0.1f), !MouseOnPanel, dragging);
                 rig.Place(time, origin, Film);
@@ -126,7 +129,38 @@ namespace Debrief
         }
 
         /// <summary>What the chase camera should keep in sight, if anything.</summary>
-        private Track LookedAt => director || looking == 0 || rig.Subject == null ? null : looking == 2 ? chosen : analysis.TargetOf(rec, rig.Subject, time);
+        private Track LookedAt => director || looking == 0 || rig.Subject == null ? null : looking == 2 ? chosen : analysis.TargetOf(rec, rig.Subject.Kind == UnitKind.Missile || anchor == null ? rig.Subject : anchor, time);
+
+        // ---- going along with missiles and targets, and coming back ----
+
+        private Track anchor, ridesFor; private List<Cut> rides;   // the unit the player chose, which everything returns to
+
+        private void Accompany()
+        {
+            // The director has its own plan. Whoever it shows last is where the player takes over.
+            if (director || rig.Kind == CameraKind.Free || anchor == null) { anchor = rig.Subject; return; }
+            var show = anchor;
+            if (anchor.Kind != UnitKind.Missile)
+            {
+                if (Settings.FollowTarget.Value) show = analysis.TargetOf(rec, anchor, time) ?? anchor;
+                if (Settings.RideMissiles.Value)
+                {
+                    if (ridesFor != anchor) { ridesFor = anchor; rides = analysis.RidesOf(anchor); }
+                    foreach (var r in rides) if (time >= r.Start && time < r.End) { show = r.Subject; break; }
+                }
+            }
+            if (show == rig.Subject) return;
+            rig.Subject = show; rig.ResetView(true);
+        }
+
+        private void Along(BepInEx.Configuration.ConfigEntry<bool> what)
+        {
+            // Pressing it while the director is on means: now with me in charge.
+            bool on = director || !what.Value; what.Value = on;
+            if (!on) return;
+            if (director && rig.Subject != null && rig.Subject.Kind == UnitKind.Missile && rig.Subject.Owner >= 0 && rig.Subject.Owner < rec.Tracks.Count) anchor = rec.Tracks[rig.Subject.Owner];
+            director = false; if (rig.Kind == CameraKind.Free) rig.Kind = CameraKind.Chase;
+        }
 
         private void Fail(Exception e)
         {
@@ -161,17 +195,21 @@ namespace Debrief
 
         private void ListFiles()
         {
-            files = new List<FileRow>(); doomed = null;
-            if (Directory.Exists(Plugin.Folder))
-                foreach (var f in new DirectoryInfo(Plugin.Folder).GetFiles("*" + ReplayFile.Extension))
+            files = new List<FileRow>(); doomed = null; renaming = null;
+            foreach (var folder in new[] { Plugin.Folder, SavedFolder })
+            {
+                if (!Directory.Exists(folder)) continue;
+                foreach (var f in new DirectoryInfo(folder).GetFiles("*" + ReplayFile.Extension))
                 {
                     if (Recorder.Recording && f.FullName == Path.GetFullPath(Recorder.CurrentFile)) continue;
-                    var row = new FileRow { Path = f.FullName, Title = Path.GetFileNameWithoutExtension(f.Name), From = f.CreationTime, To = f.LastWriteTime };
-                    if (row.Title.Length > 19 && DateTime.TryParseExact(row.Title.Substring(0, 19), "yyyy-MM-dd HH-mm-ss", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var named)) row.From = named;
-                    try { var h = ReplayFile.LoadHeader(f.FullName); row.Map = h.Map; row.Mission = h.Mission; row.Detail = "Map: " + ShortMap(h.Map) + "   " + (f.Length / 1048576f).ToString("0.0") + " MB"; }
+                    var row = new FileRow { Path = f.FullName, Title = Path.GetFileNameWithoutExtension(f.Name), From = f.CreationTime, To = f.LastWriteTime, Saved = folder == SavedFolder };
+                    if (Dated(row.Title, out var named)) row.From = named;
+                    if (!row.Saved && Settings.KeepDays.Value > 0) row.DaysLeft = Mathf.Max(0, Settings.KeepDays.Value - (int)(DateTime.Now - AgeFrom(f)).TotalDays);
+                    try { var h = ReplayFile.LoadHeader(f.FullName); row.Map = h.Map; row.Mission = h.Mission; row.Detail = "Map: " + ShortMap(h.Map) + "   " + (f.Length / 1048576f).ToString("0.0") + " MB" + (row.DaysLeft >= 0 && row.DaysLeft <= 7 ? "   " + (row.DaysLeft == 0 ? "goes soon" : "goes in " + row.DaysLeft + (row.DaysLeft == 1 ? " day" : " days")) : ""); }
                     catch (Exception e) { row.Detail = e.Message; }
                     files.Add(row);
                 }
+            }
             files.Sort((a, b) => b.From.CompareTo(a.From));
             Arrange();
         }
@@ -182,6 +220,7 @@ namespace Debrief
             try
             {
                 if (Recorder.Recording && string.Equals(row.Path, Path.GetFullPath(Recorder.CurrentFile), StringComparison.OrdinalIgnoreCase)) return;
+                if (row.Saved) return;
                 File.Delete(row.Path); message = "Deleted " + row.Title + ".";
             }
             catch (Exception e) { message = "Could not delete it: " + e.Message; }
@@ -280,7 +319,7 @@ namespace Debrief
             message = "Exporting for Tacview...";
             exporting = Task.Run(() =>
             {
-                string to = Path.ChangeExtension(row.Path, ".txt.acmi");
+                string to = Path.Combine(Plugin.Folder, row.Title + ".txt.acmi");
                 using (var f = File.Create(to)) AcmiExport.Write(ReplayFile.Load(row.Path), f);
                 return "Saved " + Path.GetFileName(to) + " in the Debrief Replays folder.";
             });
@@ -308,7 +347,7 @@ namespace Debrief
             effects = new Effects(rec, puppets);
             look = new Look(GameBridge.LookLayer);
             try { sounds = new Sounds(rec, puppets, effects); } catch (Exception e) { Plugin.Log.LogError("This replay has no sound: " + e); }
-            Array.Clear(spent, 0, spent.Length); Array.Clear(frames, 0, 2); Array.Clear(frameTime, 0, 2); Array.Clear(slowest, 0, 2); Array.Clear(trouble, 0, 2); looking = 0; chosen = null; lookOpen = false; PrepareMap(); opened.Clear(); rowsAt = -1f; following = false;
+            Array.Clear(spent, 0, spent.Length); Array.Clear(frames, 0, 2); Array.Clear(frameTime, 0, 2); Array.Clear(slowest, 0, 2); Array.Clear(trouble, 0, 2); looking = 0; chosen = null; anchor = ridesFor = null; lookOpen = false; PrepareMap(); opened.Clear(); rowsAt = -1f; following = false;
             Settings.HoldSaving(true); reflectionsAt = 0; mouseMovedAt = Time.unscaledTime; setup = false;
             picker = false; time = 0; playing = true; reverse = false; speed = 3; map = false; panels = true;
             rig.Subject = rec.Tracks.Where(k => k.IsFlyer && k.Samples.Count > 1).OrderByDescending(k => k.Player != "" && k.Player == rec.LocalPlayer).ThenByDescending(k => k.Player != "").FirstOrDefault()
@@ -369,6 +408,8 @@ namespace Debrief
             if (Input.GetKeyDown(KeyCode.F)) following = !following;
             if (Input.GetKeyDown(KeyCode.C)) Settings.Cinematic.Value = !Film;
             if (Input.GetKeyDown(KeyCode.V)) { setup = !setup; lookOpen = false; }
+            if (Input.GetKeyDown(KeyCode.B)) Along(Settings.RideMissiles);
+            if (Input.GetKeyDown(KeyCode.J)) Along(Settings.FollowTarget);
             if (Input.GetKeyDown(KeyCode.G)) LookAt(looking == 0 ? 1 : 0, null);
         }
 
@@ -384,7 +425,7 @@ namespace Debrief
 
         private void Follow(Track k)
         {
-            director = false; rig.Subject = k; rig.ResetView(true);
+            director = false; rig.Subject = anchor = k; rig.ResetView(true);
             if (k.Kind == UnitKind.Missile && k.Owner >= 0 && k.Owner < rec.Tracks.Count) opened.Add(rec.Tracks[k.Owner]);
             rowsAt = -1f;
             if (rig.Kind == CameraKind.Free) rig.Kind = CameraKind.Chase;
@@ -408,7 +449,7 @@ namespace Debrief
         {
             var list = rec.Tracks.Where(k => k.IsFlyer && k.AliveAt(time)).ToList();
             if (list.Count == 0) return;
-            int i = list.IndexOf(rig.Subject);
+            int i = list.IndexOf(anchor ?? rig.Subject);
             Follow(list[i < 0 ? 0 : (i + way + list.Count) % list.Count]);
         }
     }

@@ -15,6 +15,8 @@ namespace Debrief.Core
         public float RangeAtLaunch = float.NaN, ShooterSpeed = float.NaN, ShooterAltitude = float.NaN;
         public float ClosestApproach = float.NaN, ClosestAt = float.NaN, TopSpeed;
         public ShotResult Result;
+        /// <summary>From here on there is room for a camera behind the weapon that does not touch the shooter.</summary>
+        public float Clear;
     }
 
     public enum EventKind { Launch, Kill, Loss }
@@ -56,6 +58,9 @@ namespace Debrief.Core
                 var p = s.Shooter.At(s.Launch);
                 s.ShooterSpeed = p.Vel.Length; s.ShooterAltitude = p.Pos.Y;
             }
+            s.Clear = s.Launch;
+            if (s.Shooter != null && s.Shooter.IsFlyer)
+                while (s.Clear < Math.Min(s.Launch + 6f, m.LastSample) && s.Shooter.ExistsAt(s.Clear) && Vec3.Distance(m.At(s.Clear).Pos, s.Shooter.At(s.Clear).Pos) < s.Shooter.Size * 0.75f + 20f) s.Clear += 0.05f;
             for (float t = m.Start; t <= m.LastSample; t += 0.25f) s.TopSpeed = Math.Max(s.TopSpeed, m.At(t).Vel.Length);
             if (s.Target == null) return s;
             if (s.Target.ExistsAt(s.Launch)) s.RangeAtLaunch = Vec3.Distance(m.At(s.Launch).Pos, s.Target.At(s.Launch).Pos);
@@ -91,6 +96,19 @@ namespace Debrief.Core
             return best;
         }
         private const float Linger = 4f;
+
+        /// <summary>For riding along with everything one unit fires: which weapon to watch when. Of several at once, the first counts.</summary>
+        public List<Cut> RidesOf(Track shooter)
+        {
+            var rides = new List<Cut>(); float free = 0;
+            foreach (var s in Shots.Where(s => s.Shooter == shooter).OrderBy(s => s.Launch))
+            {
+                float end = Math.Min(s.End, s.Weapon.LastSample) + 2f;
+                if (s.Clear < free || end - 2f - s.Clear < 0.7f) continue;
+                rides.Add(new Cut { Start = s.Clear, End = end, Subject = s.Weapon }); free = end;
+            }
+            return rides;
+        }
 
         private static void Closest(Track m, Track target, float from, float to, float step, Shot s)
         {
@@ -176,6 +194,9 @@ namespace Debrief.Core
                 float impact = Math.Min(s.End, e.T);
                 float ride = Math.Max(s.Launch, impact - 7f);
                 float open = s.Launch < ride - 0.5f || s.Shooter == null ? ride : Math.Max(0, s.Launch - 3f);
+                // The camera behind the missile would fly through whoever fired it, so stay with them until there is room.
+                bool roomy = Math.Max(ride, s.Clear) < impact - 2f;
+                ride = Math.Max(ride, roomy ? s.Clear : impact - 1.5f);
                 if (open < busyUntil || e.Subject.Kind == UnitKind.Building) continue;
                 if (o.PlayersOnly && e.Subject.Player == "" && (s.Shooter == null || s.Shooter.Player == "")) continue;
                 if (open < ride && o.Launches) cuts.Add(new Cut { Start = open, End = ride, Camera = o.Pick(CameraKind.Chase), Subject = s.Shooter });

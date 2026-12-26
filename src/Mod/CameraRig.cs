@@ -21,6 +21,8 @@ namespace Debrief
 
         /// <summary>What the chase camera keeps in sight behind the subject, or nothing.</summary>
         public Track Look;
+        /// <summary>Who fired the missile that is being followed, so that the camera can keep clear of them.</summary>
+        public Track Launcher;
         // Going from one thing to look at to the next: where the camera arm and the picture were before, and since when.
         private Track lookedAt, lookedFrom; private float turnedAt = -99f, drawnAt = -99f; private Quaternion armWas, viewWas, armNow, viewNow;
         private float bearing = float.NaN;   // where the unlocked camera looks, in degrees
@@ -139,6 +141,7 @@ namespace Debrief
                     // Then turn all of it around the subject, which so keeps its place in the picture.
                     arm *= Quaternion.Euler(pitch, yaw + side, 0);
                     Position = at + arm * back; Rotation = arm * view;
+                    if (Launcher != null && Launcher.IsFlyer && Launcher.ExistsAt(t)) KeepClear(U.V(Launcher.At(t).Pos), arm * Vector3.forward, up, Vector3.Distance(Position, at));
                     break;
                 }
                 case CameraKind.Nose:
@@ -180,6 +183,19 @@ namespace Debrief
                     break;
                 }
             }
+        }
+
+        /// <summary>Just after a launch the way of the camera leads through the aircraft that fired. This bends it around the outside.</summary>
+        private void KeepClear(Vector3 middle, Vector3 way, Vector3 up, float ahead)
+        {
+            Vector3 off = Position - middle; float along = Vector3.Dot(off, way), reach = Launcher.Size * 1.2f + 8f;
+            if (Mathf.Abs(along) >= reach) return;
+            Vector3 beside = off - way * along; float near = 1f - along * along / (reach * reach), need = (Launcher.Size * 0.5f + 3f) * near * near;
+            float gap = need - beside.magnitude; if (gap <= 0f) return;
+            Vector3 aim = Position + Rotation * Vector3.forward * ahead, to = beside + Vector3.ProjectOnPlane(up, way).normalized * gap;
+            if (to.sqrMagnitude < 0.01f) to = Vector3.ProjectOnPlane(up, way);
+            Position += to.normalized * need - beside;
+            Rotation = Quaternion.LookRotation(aim - Position, up);
         }
 
         /// <summary>The compass direction the subject flies in. Straight up or down has none, so then the last one counts.</summary>

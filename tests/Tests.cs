@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.IO;
 using System.Linq;
@@ -122,6 +123,27 @@ static class Tests
         // What an aircraft is aiming at: its own choice first, then where its missile is heading.
         Check(A.AimAt(4) == -1 && A.AimAt(6) == rec.Tracks.IndexOf(B) && A.AimAt(9) == -1, "chosen target is kept");
         Check(an.TargetOf(rec, A, 6) == B, "look at the chosen target"); Check(an.TargetOf(rec, A, 4) == null, "nobody before that"); Check(an.TargetOf(rec, A, 9) == B && an.TargetOf(rec, A, 13) == null, "it stays for a moment, and nobody else is made up"); Check(an.TargetOf(rec, s1.Weapon, 15) == B, "a missile's target is what it flies at");
+
+        // Riding along: from when there is room behind the missile until just after it ended, one at a time.
+        Check(s1.Clear > s1.Launch && Vec3.Distance(s1.Weapon.At(s1.Clear).Pos, A.At(s1.Clear).Pos) > A.Size * .75f + 19, "room for the camera after a launch");
+        var rides = an.RidesOf(A); Check(rides.Count == 1 && rides[0].Subject == s1.Weapon && rides[0].End > s1.End && an.RidesOf(B).Count == 0, "one ride at a time, and only the shooter's own");
+        Check(Director.Plan(rec, an).Where(c => c.Subject == s1.Weapon).All(c => c.Start >= s1.Clear), "the director waits for room too");
+
+        // Movement survives packing: big jumps, standing still, and every largest part of the rotation.
+        var odd = new MemoryStream(); var chance = new Random(5); var put = new List<(float T, Vec3 P, Quat R)>();
+        using (var w = new ReplayWriter(odd, "", "", "", "", DateTime.UtcNow))
+        {
+            w.SetClock(0); for (int i = 0; i < 200; i++) w.AddTrack((uint)i, UnitKind.Aircraft, 10, "", "", "", "", "", "");
+            for (int i = 0; i < 2000; i++)
+            {
+                float t = i * .05f; w.SetClock(t); if (i % 100 > 60) continue;
+                var at = i % 17 == 0 ? new Vec3((float)(chance.NextDouble() - .5) * 400000, 9000, -50000) : new Vec3(i * 11.7f, i % 7, -i * 3.3f); var turned = Euler(chance.Next(-90, 90), chance.Next(360), chance.Next(-180, 180));
+                w.AddSample(199, at, turned, i % 2 == 0 ? SampleFlags.GearDown : 0); put.Add((t, at, turned));
+            }
+        }
+        var strange = ReplayFile.Load(new MemoryStream(odd.ToArray())).Tracks[199]; double far = 0, skew = 0; bool gears = true;
+        foreach (var x in put) { var y = strange.Samples[strange.IndexAt(x.T)]; far = Math.Max(far, Vec3.Distance(x.P, y.Pos)); skew = Math.Max(skew, Quat.AngleDegrees(x.R, y.Rot)); gears &= y.Flags == ((int)Math.Round(x.T / .05f) % 2 == 0 ? SampleFlags.GearDown : 0); }
+        Check(far < .03 && skew < .1 && gears, $"packed movement is exact enough ({far:0.0000} m, {skew:0.000} degrees)");
 
         // Automatic director: covers the whole replay, no overlaps, subjects exist.
         Check(A.ControlsAt(5, out var c5) && Math.Abs(c5.Throttle - .5f) < .011, "throttle held"); Check(A.ControlsAt(20, out var c20) && Math.Abs(c20.Throttle - 1f) < .011, "throttle later"); Check(!M1.ControlsAt(12, out _), "missiles have no stick");

@@ -10,12 +10,12 @@ namespace Debrief.Core
     //   "DBRF", format version (int32), header block, then any number of data blocks.
     //   Block = compressed length (int32), checksum of the compressed bytes (uint32), compressed bytes.
     // Each block stands alone, so a crash can only lose the last couple of seconds.
-    internal enum Op : byte { Track = 1, Sample = 2, Destroyed = 3, Removed = 4, Links = 5, Clock = 6, End = 7, Identity = 8, LocalPlayer = 9, Controls = 10, Loadout = 11, Spent = 12, Tracer = 13, Piece = 14, PieceState = 15, PieceSample = 16, Burning = 17, Aim = 18 }
+    internal enum Op : byte { Track = 1, Sample = 2, Destroyed = 3, Removed = 4, Links = 5, Clock = 6, End = 7, Identity = 8, LocalPlayer = 9, Controls = 10, Loadout = 11, Spent = 12, Tracer = 13, Piece = 14, PieceState = 15, PieceSample = 16, Burning = 17, Aim = 18, Step = 19, PieceStep = 20 }
 
     public static class ReplayFile
     {
         public const string Extension = ".debrief";
-        public const int FormatVersion = 4;
+        public const int FormatVersion = 5;
         internal static readonly byte[] Magic = { (byte)'D', (byte)'B', (byte)'R', (byte)'F' };
         private const int MaxBlock = 64 * 1024 * 1024;
 
@@ -127,6 +127,8 @@ namespace Debrief.Core
                     case Op.Destroyed: Get(rec, r.ReadInt32()).DestroyedAt = clock; break;
                     case Op.Removed: Get(rec, r.ReadInt32()).RemovedAt = clock; break;
                     case Op.Sample: ReadSample(r, Get(rec, r.ReadUInt16() | r.ReadByte() << 16), clock); break;
+                    case Op.Step: ReadStep(r, Get(rec, Motion.Get(r)), clock); break;
+                    case Op.PieceStep: { var pieces = Get(rec, Motion.Get(r)).Pieces; int i = Motion.Get(r); if (i < 0 || i >= pieces.Count) throw new InvalidDataException("The recording refers to a part it never described."); ReadStep(r, pieces[i].Path, clock); break; }
                     case Op.Piece: Get(rec, r.ReadInt32()).Pieces.Add(new Piece { Name = r.ReadString() }); break;
                     case Op.PieceState:
                     {
@@ -161,6 +163,15 @@ namespace Debrief.Core
 
         private static Vec3 ReadVec(BinaryReader r) => new Vec3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
 
+        private static void ReadStep(BinaryReader r, Track track, float clock)
+        {
+            var s = (track.Motion ?? (track.Motion = new Motion())).Read(r, out float until); s.T = clock;
+            // It sat still until this moment: repeat the last sample so playback does not drift across the pause.
+            if (!float.IsNaN(until) && track.Samples.Count > 0) { var held = track.Samples[track.Samples.Count - 1]; held.T = until; track.Samples.Add(held); }
+            track.Samples.Add(s);
+        }
+
+        // Up to format 4.
         private static void ReadSample(BinaryReader r, Track track, float clock)
         {
             byte bits = r.ReadByte();
@@ -207,13 +218,13 @@ namespace Debrief.Core
     /// <summary>Writes a recording as it happens. Not thread safe: call it from one thread.</summary>
     public sealed class ReplayWriter : IDisposable
     {
-        private sealed class State { public Sample Last; public float LastSeen; public bool Any, Destroyed, Removed; public int Owner = -1, Target = -1, Aim = -1; public sbyte[] Controls; public string Loadout = ""; public byte[] Spent; public readonly List<State> Pieces = new List<State>(); }
+        private sealed class State { public readonly Motion Motion = new Motion(); public Sample Last; public float LastSeen; public bool Any, Destroyed, Removed; public int Owner = -1, Target = -1, Aim = -1; public sbyte[] Controls; public string Loadout = ""; public byte[] Spent; public readonly List<State> Pieces = new List<State>(); }
 
         private readonly Stream file;
         private readonly MemoryStream block = new MemoryStream();
         private readonly BinaryWriter w;
         private readonly List<State> states = new List<State>();
-        private float clock = -1, blockStart;
+        private float clock = -1, blockStart; private int blocks;
         private bool closed;
 
         public int TrackCount => states.Count;
@@ -268,7 +279,7 @@ namespace Debrief.Core
         /// <summary>Adds a position. Returns false when nothing changed and it was left out.</summary>
         public bool AddSample(int track, Vec3 pos, Quat rot, SampleFlags flags)
         {
-            return Put(states[track], pos, rot, flags, () => { w.Write((byte)Op.Sample); w.Write((ushort)(track & 0xFFFF)); w.Write((byte)(track >> 16)); });
+            return Put(states[track], pos, rot, flags, () => { w.Write((byte)Op.Step); Motion.Put(w, track); });
         }
 
         private bool Put(State s, Vec3 pos, Quat rot, SampleFlags flags, Action head)
@@ -279,11 +290,7 @@ namespace Debrief.Core
             if (still) { s.LastSeen = clock; return false; }
             bool held = s.Any && s.LastSeen > s.Last.T;
             head();
-            w.Write((byte)((byte)flags & 0x7F | (held ? 0x80 : 0)));
-            if (held) w.Write(s.LastSeen);
-            w.Write(pos.X); w.Write(pos.Y); w.Write(pos.Z);
-            ReplayFile.PackRotation(rot, out byte which, out short a, out short b, out short c);
-            w.Write(which); w.Write(a); w.Write(b); w.Write(c);
+            s.Motion.Write(w, blocks, pos, rot, flags, held ? s.LastSeen : float.NaN);
             s.Last = new Sample { T = clock, Pos = pos, Rot = rot, Flags = flags };
             s.LastSeen = clock; s.Any = true;
             return true;
@@ -306,7 +313,7 @@ namespace Debrief.Core
         }
 
         public bool AddPieceSample(int track, int piece, Vec3 pos, Quat rot) =>
-            Put(states[track].Pieces[piece], pos, rot, 0, () => { w.Write((byte)Op.PieceSample); w.Write(track); w.Write((ushort)piece); });
+            Put(states[track].Pieces[piece], pos, rot, 0, () => { w.Write((byte)Op.PieceStep); Motion.Put(w, track); Motion.Put(w, piece); });
 
         public void AddBurning(int track, int piece, string effect, Vec3 offset, Quat turn, Vec3 place)
         {
@@ -366,7 +373,7 @@ namespace Debrief.Core
             ReplayFile.WriteBlock(file, block.GetBuffer(), (int)block.Length);
             file.Flush();
             BytesWritten = file.CanSeek ? file.Length : BytesWritten + block.Length;
-            block.SetLength(0);
+            block.SetLength(0); blocks++;
             // Each block starts with the clock, so it can be read on its own.
             if (clock >= 0) { w.Write((byte)Op.Clock); w.Write(clock); }
         }

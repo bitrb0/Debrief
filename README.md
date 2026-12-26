@@ -1,8 +1,8 @@
-# Debrief 0.6.1
+# Debrief 0.7.0
 
 An in-game replay mode for Nuclear Option with two modes: **Cinematic** (a clean picture with film cameras) and **Tactical** (labels, numbers and lists).
 
-New in 0.6.1: "Look at: Current target" only follows targets that were really selected. It stays on a destroyed target for a moment and then looks ahead. The camera swings from one target to the next, and the aircraft keeps its place in the picture while you look around by hand. This was checked outside the game and has not been seen in the game yet.
+New in 0.7.0: ride along with missiles and follow targets without the director, a director that keeps clear of the aircraft after a launch, recordings of about half the size, and locking, renaming and clearing out recordings. It was checked outside the game and has not been seen in the game yet.
 
 ## Install
 1. You need BepInEx 5, the mod loader that Nuclear Option mods use. If other mods already work, you have it.
@@ -12,9 +12,11 @@ New in 0.6.1: "Look at: Current target" only follows targets that were really se
 To remove it, delete `BepInEx/plugins/Debrief`. Recordings are in `Debrief Replays` in the game folder and are yours to delete.
 
 ## What to look at in this version
-1. Set **Look at** to **Current target** and play past a kill. The camera should stay on the wreck for a moment, then look ahead or go to the next target the pilot selected.
-2. Drag with the right mouse button while **Look at** is on. The aircraft should stay where it is in the picture.
-3. If replays stutter, lower **Far detail** under **Camera and director**. When a replay closes, the log says how long each part of Debrief took per frame.
+1. Press **B** (ride missiles) or **J** (follow target) and play through a few shots. The view should come back to the aircraft each time.
+2. Turn the director on and watch the moment after a launch. The camera should stay outside the aircraft.
+3. In the file list, lock, unlock and rename a recording.
+4. Record something new and compare its size with older files.
+5. If replays stutter, lower **Far detail** under **Camera and director**. When a replay closes, the log says how long each part of Debrief took per frame.
 
 ## Watching a recording
 Press F9 in the main menu or in any single player mission on the same map, and pick a file. Replays freeze time, so they do not open in multiplayer.
@@ -35,6 +37,8 @@ Current targets are only recorded from 0.5.0 on. For older files the replay goes
 | V | Camera and director settings |
 | 1 2 3 4 5 6 | Chase, nose, flyby, free, wing tip, front camera |
 | 0 | Director on or off |
+| B | Ride along with what the followed aircraft fires, then return to it |
+| J | Follow its current target from the same angle, then return to it |
 | G | Chase camera looks at the current target, or straight ahead again |
 | F | Choose what to follow in Cinematic mode |
 | Right mouse, wheel | Look around, zoom |
@@ -42,9 +46,13 @@ Current targets are only recorded from 0.5.0 on. For older files the replay goes
 | M, L, T | Map, name labels (all, aircraft only, off), flight trails (the last two in Tactical) |
 | H | Hide everything for a clean picture |
 
-"Tacview file" in the list saves a copy that opens in the real Tacview. "Delete" removes a recording for good, after asking once more.
+"Tacview file" in the list saves a copy that opens in the real Tacview. "Delete" removes a recording for good, after asking once more. "Rename" changes the name and keeps the date.
 
-## Known gaps in 0.6.1
+"Lock" moves a recording to **Saved Recordings** and protects it. Recordings that are not locked are deleted when they are older than 30 days. This happens when the game starts, and the log names each file. The button at the bottom of the list changes the number of days or turns it off. Tacview files are never deleted.
+
+Recordings made with 0.7.0 do not open in older versions of Debrief. Older recordings still open in 0.7.0.
+
+## Known gaps in 0.7.0
 - Swing wings, tilting engines, weapon bay doors and gun turrets do not move.
 - Nuclear explosions miss their shock wave.
 - Sound: no voices. An aircraft with several kinds of guns uses the sound of the first.

@@ -115,6 +115,7 @@ namespace Debrief.Core
             return lo == 0 ? -1 : Aims[lo - 1].Value;
         }
 
+        internal Motion Motion;   // only while a file is being read
         private int hint;
 
         public string Label => !string.IsNullOrEmpty(Player) ? Player + " (" + TypeLabel + ")" : !string.IsNullOrEmpty(Name) ? Name : TypeLabel;
