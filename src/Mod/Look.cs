@@ -15,7 +15,7 @@ namespace Debrief
     {
         private const BindingFlags Any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
         private readonly GameObject host;
-        private readonly object blur, focus;
+        private readonly object blur, focus, tone, grain, edge, split;
         private readonly float lodBefore;
         private float detailShown = float.NaN;
 
@@ -33,22 +33,25 @@ namespace Debrief
                 var add = profile.GetMethod("Add", new[] { typeof(Type), typeof(bool) });
                 if (motion != null) blur = add.Invoke(effects, new object[] { motion, false });
                 if (depth != null) focus = add.Invoke(effects, new object[] { depth, false });
+                object Add(string name) { var t = Find("UnityEngine.Rendering.Universal." + name, "Unity.RenderPipelines.Universal.Runtime"); return t == null ? null : add.Invoke(effects, new object[] { t, false }); }
+                tone = Add("ColorAdjustments"); grain = Add("FilmGrain"); edge = Add("Vignette"); split = Add("ChromaticAberration");
                 host.SetActive(false);
             }
             catch (Exception e) { Plugin.Log.LogWarning("Motion blur and depth of field are not available: " + (e.InnerException ?? e).Message); }
         }
 
-        private bool broken;
-        public void Show(bool film, float distance, float lens)
+        private bool broken, gunShown;
+        /// <param name="gun">The picture of an old gun camera: pale, greenish and soft.</param>
+        public void Show(bool film, float distance, float lens, bool gun)
         {
             if (broken) return;
-            try { Apply(film, distance, lens); }
+            try { Apply(film, distance, lens, gun); }
             catch (Exception e) { broken = true; Plugin.Log.LogWarning("The film look is off: " + e); Restore(); if (host != null) host.SetActive(false); }
         }
 
-        private void Apply(bool film, float distance, float lens)
+        private void Apply(bool film, float distance, float lens, bool gun)
         {
-            if (host != null) host.SetActive(film && (Settings.MotionBlur.Value > 0.01f || Settings.Focus.Value > 0.01f));
+            if (host != null) host.SetActive(gun || film && (Settings.MotionBlur.Value > 0.01f || Settings.Focus.Value > 0.01f));
             if (film)
             {
                 Override(blur, "intensity", Settings.MotionBlur.Value); Override(blur, "clamp", 0.05f); Override(blur, "quality", 2);
@@ -56,6 +59,15 @@ namespace Debrief
                 Override(focus, "mode", f > 0.01f ? 2 : 0);   // 2 is the camera-like one
                 Override(focus, "focusDistance", Mathf.Max(0.5f, distance)); Override(focus, "aperture", Mathf.Lerp(16f, 1f, f)); Override(focus, "focalLength", Mathf.Clamp(12f / Mathf.Tan(lens * 0.5f * Mathf.Deg2Rad) * (1f + 4f * f), 1f, 300f));
             }
+            if (gun != gunShown)
+            {
+                gunShown = gun;
+                Override(tone, "saturation", gun ? -62f : 0f); Override(tone, "contrast", gun ? -14f : 0f); Override(tone, "postExposure", gun ? 0.12f : 0f); Override(tone, "colorFilter", gun ? new Color(0.84f, 1f, 0.88f, 1f) : Color.white);
+                Override(grain, "intensity", gun ? 0.55f : 0f); Override(grain, "response", 0.5f); Override(edge, "intensity", gun ? 0.34f : 0f); Override(edge, "smoothness", 0.55f); Override(split, "intensity", gun ? 0.35f : 0f);
+                if (!gun) { Override(blur, "intensity", 0f); Override(focus, "mode", 0); }
+            }
+            // The softness of a small video picture. The game's own drawing size has to stay as it is.
+            if (gun) { Override(focus, "mode", 1); Override(focus, "gaussianStart", 0f); Override(focus, "gaussianEnd", 0.1f); Override(focus, "gaussianMaxRadius", 0.55f); if (!film) Override(blur, "intensity", 0f); }
             float detail = film ? Mathf.Max(1f, Settings.Detail.Value) : 1f;
             if (detail == detailShown) return;
             detailShown = detail; QualitySettings.lodBias = lodBefore * detail;

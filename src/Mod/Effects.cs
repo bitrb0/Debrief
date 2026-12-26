@@ -10,7 +10,7 @@ namespace Debrief
     /// </summary>
     internal sealed class Effects
     {
-        private sealed class Blast { public float T, Size; public Vector3 At; public GameObject Fire, Smoke; public Material FireLook, SmokeLook; public Light Light; public string ModelKey; public Explosion Real, Spray; public GameObject Effect, Water; public Vector3 Spot, Surface, Way; public Quaternion Facing; public bool Tried, Dud; }
+        private sealed class Blast { public float T, Size; public Vector3 At; public GameObject Fire, Smoke; public Material FireLook, SmokeLook; public Light Light; public string ModelKey; public Explosion Real, Spray; public Plume Fall; public Track Shell; public GameObject Effect, Water; public Vector3 Spot, Surface, Way; public Quaternion Facing; public bool Tried, Dud; }
 
         private const int Points = 48;
         private readonly GameObject root = new GameObject("Debrief effects");
@@ -62,13 +62,13 @@ namespace Debrief
                 if (float.IsNaN(t)) continue;
                 // Newer recordings hold every effect the game made when something was destroyed, so nothing is made up on top of that.
                 if (k.Kind != UnitKind.Missile && (told.Contains(k.Index) || rec.Fires.Count > 0)) continue;
-                blasts.Add(new Blast { T = t, At = U.V(k.At(Mathf.Min(t, k.LastSample)).Pos), Size = k.Kind == UnitKind.Missile ? 9f : Mathf.Clamp(k.Size * 1.3f, 8f, 90f), ModelKey = k.Kind == UnitKind.Missile ? k.ModelKey : "", Dud = k.FellUnexploded, Way = k.Kind == UnitKind.Missile ? U.V(k.At(Mathf.Max(k.Start, Mathf.Min(t, k.LastSample) - 0.15f)).Vel) : Vector3.zero });
+                blasts.Add(new Blast { T = t, At = U.V(k.At(Mathf.Min(t, k.LastSample)).Pos), Size = k.Kind == UnitKind.Missile ? 9f : Mathf.Clamp(k.Size * 1.3f, 8f, 90f), ModelKey = k.Kind == UnitKind.Missile ? k.ModelKey : "", Dud = k.FellUnexploded, Shell = k, Way = k.Kind == UnitKind.Missile ? U.V(k.At(Mathf.Max(k.Start, Mathf.Min(t, k.LastSample) - 0.15f)).Vel) : Vector3.zero });
             }
         }
 
         public void Destroy()
         {
-            foreach (var b in blasts) { b.Real?.Destroy(); b.Spray?.Destroy(); }
+            foreach (var b in blasts) { b.Real?.Destroy(); b.Spray?.Destroy(); b.Fall?.Destroy(); }
             guns.Destroy(); fires.Destroy(); splashes?.Destroy(); flares?.Destroy(); Object.Destroy(world.gameObject);
             Object.Destroy(root); Object.Destroy(glow); Object.Destroy(quad); Object.Destroy(lineLook);
             foreach (var b in blasts) { if (b.FireLook != null) Object.Destroy(b.FireLook); if (b.SmokeLook != null) Object.Destroy(b.SmokeLook); }
@@ -88,7 +88,7 @@ namespace Debrief
                 if (!missile && !k.IsFlyer) continue;
                 bool wreck = !missile && t >= k.DestroyedAt;
                 // Missile smoke hangs in the air for a while after the missile is gone.
-                float linger = missile ? 7f : 0f, length = missile ? 7f : wreck ? 10f : 25f;
+                float linger = missile ? 25f : 0f, length = missile ? 14f : wreck ? 10f : 25f;
                 float end = Mathf.Min(k.End, k.LastSample);
                 bool on = t > k.Start && t < end + linger + 0.1f && (wreck ? !told.Contains(k.Index) : (missile ? !film || !puppets.Knows(k) : Trails && !film));
                 if (!lines.TryGetValue(k, out var line))
@@ -138,7 +138,7 @@ namespace Debrief
             {
                 bool real = Real(b, t, eye);
                 if (!real) { b.Real?.Show(-1f); b.Spray?.Show(-1f); }
-                if (b.Dud) continue;
+                if (b.Dud) { b.Fall?.Show(t, origin); continue; }
                 Draw(b, real ? -1f : t, origin, cam);
             }
         }
@@ -147,15 +147,43 @@ namespace Debrief
         private bool Real(Blast b, float t, Vector3 eye)
         {
             float age = t - b.T;
-            if (age < 0 || age > 25f) { b.Real?.Show(-1f); b.Spray?.Show(-1f); return b.Real != null; }
+            // The smoke of a missile that was shot down hangs in the air for a long time.
+            if (b.Dud) age = Lingering(age);
+            if (age < 0 || age > 40f) { b.Real?.Show(-1f); b.Spray?.Show(-1f); return b.Real != null; }
             if (b.Real == null)
             {
                 if ((b.At - eye).sqrMagnitude > 2.25e8f || !Choose(b)) return false;
-                try { b.Real = new Explosion(b.Effect, puppets.Shelf, world, b.Spot, b.Facing, (uint)(b.T * 1000f)); if (b.Water != null) b.Spray = new Explosion(b.Water, puppets.Shelf, world, b.Surface, Quaternion.identity, (uint)(b.T * 1000f) + 77u); }
+                try { b.Real = new Explosion(b.Effect, puppets.Shelf, world, b.Spot, b.Facing, (uint)(b.T * 1000f)); if (b.Dud) b.Fall = Falling(b); if (b.Water != null) b.Spray = new Explosion(b.Water, puppets.Shelf, world, b.Surface, Quaternion.identity, (uint)(b.T * 1000f) + 77u); }
                 catch (System.Exception e) { b.Effect = null; Plugin.Log.LogWarning("Using a simple explosion: " + e.Message); return false; }
             }
             b.Real?.Show(age); b.Spray?.Show(age);
             return b.Real != null;
+        }
+
+        /// <summary>The burst itself goes at its own pace. From then on it goes ever slower, so that the smoke stays and thins out over most of a minute.</summary>
+        private static float Lingering(float age) => age < 0.8f ? age : 0.8f + 2.5f * Mathf.Log(1f + (age - 0.8f) / 2.5f * 0.6f, 2.71828f);
+
+        /// <summary>What is left of the missile draws a thinning trail of the same smoke on its way down.</summary>
+        private Plume Falling(Blast b)
+        {
+            try
+            {
+                ParticleSystem best = null; float most = 0f;
+                foreach (var p in b.Effect.GetComponentsInChildren<ParticleSystem>(true))
+                {
+                    // Smoke is what lives longest and grows large. Sparks and flashes are neither.
+                    var m = p.main; float lives = m.startLifetime.Evaluate(0, 1), worth = lives * Mathf.Sqrt(Mathf.Max(0.01f, m.startSize.Evaluate(0, 1)));
+                    if (lives > 0.8f && worth > most && p.GetComponent<ParticleSystemRenderer>() is ParticleSystemRenderer r && r != null && r.sharedMaterial != null && r.renderMode != ParticleSystemRenderMode.Mesh) { most = worth; best = p; }
+                }
+                if (best == null) return null;
+                var own = Object.Instantiate(best.gameObject, puppets.Shelf); Shell.Strip(own);
+                for (int i = own.transform.childCount - 1; i >= 0; i--) Object.DestroyImmediate(own.transform.GetChild(i).gameObject);
+                float size = Mathf.Clamp(best.main.startSize.Evaluate(0, 0.5f), 1.5f, 8f) * 0.8f, from = b.T, until = Mathf.Min(b.Shell.LastSample, b.T + 14f);
+                own.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+                return new Plume(own.GetComponent<ParticleSystem>(), own.transform, own.transform, world, b.Shell.At, from, until, b.Shell.Index, 14f, false, true, (t, chance) =>
+                    new Plume.Puff { Alpha = 0.55f * Mathf.Clamp01(1f - (t - from) / 14f), Size = size * (0.7f + 0.6f * chance), Speed = 1.2f, Life = 14f + 10f * chance }, 24f);
+            }
+            catch (System.Exception e) { Plugin.Log.LogWarning("A shot-down missile falls without smoke: " + e.Message); return null; }
         }
 
         /// <summary>Finds out which of the game's explosions belongs here, and where on the ground.</summary>

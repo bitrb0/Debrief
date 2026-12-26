@@ -13,12 +13,12 @@ namespace Debrief
     internal sealed partial class Theater : MonoBehaviour
     {
         public Recorder Recorder;
-        private sealed class FileRow { public string Path, Title, Detail, Map, Mission = ""; public DateTime From, To; public bool Saved; public int DaysLeft = -1; }
+        private sealed class FileRow { public string Path, Title, Detail, Map, Mission = ""; public DateTime From, To; public bool Saved; public int DaysLeft = -1; public string Version = ""; }
 
         // A replay opened from the main menu needs its map first.
         private FileRow launch; private float launchAt, launchReady; private bool launched, back;
 
-        private static readonly float[] speeds = { 0.1f, 0.25f, 0.5f, 1f, 2f, 4f, 8f, 16f };
+        private static readonly float[] speeds = { 0.1f, 0.25f, 0.5f, 1f, 2f, 4f, 8f, 16f }; private const int Normal = 3;
         private bool picker;
         private List<FileRow> files = new List<FileRow>();
         private string message = "";
@@ -33,6 +33,10 @@ namespace Debrief
 
         private int labels = 2;   // 0 none, 1 aircraft and missiles, 2 everything
         private int looking; private Track chosen;   // what the chase camera looks at: 0 nothing special, 1 the current target, 2 the chosen one
+
+        private Obstacles obstacles; private float haze = -1f, hazeBefore;
+        private readonly List<Track> pinned = new List<Track>(); private List<Track> lives = new List<Track>();   // what the player pinned, and every aircraft that whoever recorded this has flown
+        private bool begun;   // until it has played for the first time, the controls stay on the screen
 
         private string home = "";   // the side of whoever recorded this
         private bool Enemy(Track k) => k.Side != "" && home != "" && k.Side != home;
@@ -79,7 +83,7 @@ namespace Debrief
                 float pace = playing ? speeds[speed] * HitPace() * (reverse ? -1 : 1) : 0f;
                 if (playing)
                 {
-                    time += Mathf.Min(Time.unscaledDeltaTime, 0.1f) * pace;
+                    begun = true; time += Mathf.Min(Time.unscaledDeltaTime, 0.1f) * pace;
                     if (time >= rec.Duration || time <= 0) playing = false;
                     time = Mathf.Clamp(time, 0, rec.Duration);
                 }
@@ -89,6 +93,7 @@ namespace Debrief
                 rig.Launcher = rig.Subject != null && rig.Subject.Kind == UnitKind.Missile && rig.Subject.Owner >= 0 && rig.Subject.Owner < rec.Tracks.Count && time < rig.Subject.Start + 8f ? rec.Tracks[rig.Subject.Owner] : null;
                 var origin = GameBridge.Origin;
                 rig.Input(Mathf.Min(Time.unscaledDeltaTime, 0.1f), !MouseOnPanel, dragging);
+                rig.Eye = rig.Kind == CameraKind.Cockpit ? puppets.EyeOf(rig.Subject) : null;
                 rig.Place(time, origin, Film);
                 stage.Aim(rig.Position + origin, rig.Rotation, rig.Lens);
                 GameBridge.AfterCameraMoved();
@@ -96,9 +101,9 @@ namespace Debrief
                 // The world may just have been re-centred around the camera.
                 origin = GameBridge.Origin;
                 stage.Aim(rig.Position + origin, rig.Rotation, rig.Lens);
-                look.Show(Film, rig.Reach, rig.Lens); Spent(0);
+                look.Show(Film, rig.Reach, rig.Lens, GunCamera); Spent(0);
                 // Trouble with one of these spoils part of the picture, which is no reason to end the replay.
-                if (trouble[0] < Enough) try { puppets.Show(rec, time, origin, stage.Camera.transform.position, Film); } catch (Exception e) { Trouble(0, "models", e); }
+                if (trouble[0] < Enough) try { puppets.Show(rec, time, origin, stage.Camera.transform.position, Film); puppets.Sit(InCockpit ? rig.Subject : null); } catch (Exception e) { Trouble(0, "models", e); }
                 Spent(1);
                 if (trouble[1] < Enough) try { effects.Show(rec, time, origin, stage.Camera, Film); } catch (Exception e) { Trouble(1, "effects", e); }
                 Spent(2);
@@ -117,8 +122,20 @@ namespace Debrief
         // The game may move its camera after us. The last word before drawing is ours.
         private void BeforeDrawing(ScriptableRenderContext context, List<Camera> cameras)
         {
-            if (Active && !stage.Broken) stage.Aim(rig.Position + GameBridge.Origin, rig.Rotation, rig.Lens);
+            if (!Active || stage.Broken) return;
+            stage.Aim(rig.Position + GameBridge.Origin, rig.Rotation, rig.Lens); stage.Inside(InCockpit); Haze();
         }
+
+        /// <summary>
+        /// The game sets its haze again every now and then. Whatever it says then counts as the full amount, and only a part of
+        /// that is shown.
+        /// </summary>
+        private void Haze()
+        {
+            float now = RenderSettings.fogDensity; if (haze < 0f || now != haze) hazeBefore = now;
+            haze = hazeBefore * Settings.Haze.Value; if (haze != now) RenderSettings.fogDensity = haze;
+        }
+        private void HazeBack() { if (haze >= 0f && RenderSettings.fogDensity == haze) RenderSettings.fogDensity = hazeBefore; haze = -1f; }
 
         private const int Enough = 200;
         private readonly int[] trouble = new int[2];
@@ -160,7 +177,7 @@ namespace Debrief
                 {
                     Vector3 from = U.V(a) + origin, way = U.V(b) - U.V(a); float far = way.magnitude;
                     // What is right at the target is the target.
-                    return far <= own || !Physics.Raycast(from + way / far * own, way, far - own, ~0, QueryTriggerInteraction.Ignore);
+                    return far <= own || !Physics.Raycast(from + way / far * own, way, far - own, ~0, QueryTriggerInteraction.Ignore) && !(obstacles != null && obstacles.TreesBetween(U.V(b), U.V(a)));
                 });
             }
             return k;
@@ -261,8 +278,8 @@ namespace Debrief
                     var row = new FileRow { Path = f.FullName, Title = Path.GetFileNameWithoutExtension(f.Name), From = f.CreationTime, To = f.LastWriteTime, Saved = folder == SavedFolder };
                     if (Dated(row.Title, out var named)) row.From = named;
                     if (!row.Saved && Settings.KeepDays.Value > 0) row.DaysLeft = Mathf.Max(0, Settings.KeepDays.Value - (int)(DateTime.Now - AgeFrom(f)).TotalDays);
-                    try { var h = ReplayFile.LoadHeader(f.FullName); row.Map = h.Map; row.Mission = h.Mission; row.Detail = "Map: " + ShortMap(h.Map) + "   " + (f.Length / 1048576f).ToString("0.0") + " MB" + (row.DaysLeft >= 0 && row.DaysLeft <= 7 ? "   " + (row.DaysLeft == 0 ? "goes soon" : "goes in " + row.DaysLeft + (row.DaysLeft == 1 ? " day" : " days")) : ""); }
-                    catch (Exception e) { row.Detail = e.Message; }
+                    try { var h = ReplayFile.LoadHeader(f.FullName); row.Map = h.Map; row.Mission = h.Mission; row.Version = h.ModVersion != "" ? h.ModVersion : "?"; row.Detail = ShortMap(h.Map) + "   " + (f.Length / 1048576f).ToString("0.0") + " MB"; }
+                    catch (Exception e) { row.Detail = "Cannot be opened. " + e.Message; }
                     files.Add(row);
                 }
             }
@@ -296,7 +313,7 @@ namespace Debrief
 
         private void Watch(FileRow row)
         {
-            if (loading != null || launch != null) return;
+            if (loading != null || launch != null || row.Map == null) return;
             if (GameBridge.InMenu) { Launch(row); return; }
             if (!CanWatch(out message)) return;
             loadingRow = row; message = "Loading " + row.Title + "...";
@@ -405,11 +422,20 @@ namespace Debrief
             try { sounds = new Sounds(rec, puppets, effects); } catch (Exception e) { Plugin.Log.LogError("This replay has no sound: " + e); }
             Array.Clear(spent, 0, spent.Length); Array.Clear(frames, 0, 2); Array.Clear(frameTime, 0, 2); Array.Clear(slowest, 0, 2); Array.Clear(trouble, 0, 2); looking = 0; chosen = null; strikes.Clear(); chosenPlaces.Clear(); showing = lastShot = null; anchor = ridesFor = null; lookOpen = false; PrepareMap(); opened.Clear(); rowsAt = -1f; following = false;
             Settings.HoldSaving(true); reflectionsAt = 0; mouseMovedAt = Time.unscaledTime; setup = false;
-            picker = false; time = 0; playing = true; reverse = false; speed = 3; map = false; panels = true;
+            picker = false; time = 0; playing = begun = false; reverse = false; speed = 3; map = false; panels = true;
             rig.Subject = rec.Tracks.Where(k => k.IsFlyer && k.Samples.Count > 1).OrderByDescending(k => k.Player != "" && k.Player == rec.LocalPlayer).ThenByDescending(k => k.Player != "").FirstOrDefault()
                 ?? rec.Tracks.FirstOrDefault(k => k.Samples.Count > 0);
             rig.Kind = CameraKind.Chase; rig.ResetView();
-            star = rig.Subject; Replan(); director = cuts.Count > 0;
+            star = rig.Subject; Replan(); director = false;
+            lives = rec.Tracks.Where(k => k.IsFlyer && k.Samples.Count > 0 && k.Player != "" && k.Player == rec.LocalPlayer).OrderBy(k => k.Start).ToList(); if (lives.Count == 0 && rig.Subject != null) lives.Add(rig.Subject); pinned.Clear();
+            rig.EyeLens = GameBridge.CockpitLens; haze = -1f;
+            try
+            {
+                var clock = System.Diagnostics.Stopwatch.StartNew(); obstacles = new Obstacles(rec, GameBridge.Woods()); string how = obstacles.Check(GameBridge.Origin);
+                Plugin.Log.LogInfo("Trees to keep the camera out of: " + obstacles.Trees + how + " (" + clock.ElapsedMilliseconds + " ms).");
+            }
+            catch (Exception e) { obstacles = new Obstacles(rec, new (byte[], Vector3)[0]); Plugin.Log.LogWarning("The camera does not see trees: " + e.Message); }
+            rig.Obstacles = obstacles;
             if (rig.Subject != null) time = Mathf.Max(0, rig.Subject.Start);
             FitMap();
             message = "";
@@ -450,7 +476,7 @@ namespace Debrief
             try { puppets?.Destroy(); } catch (Exception e) { Plugin.Log.LogError(e); }
             try { chart?.Destroy(); chart = null; } catch (Exception e) { Plugin.Log.LogError(e); }
             if (skyBefore is Sky sky) try { GameBridge.SetSky(sky); } catch (Exception e) { Plugin.Log.LogError(e); }
-            skyBefore = null;
+            skyBefore = null; HazeBack(); obstacles = null; rig.Obstacles = null; radarAt = -1f;
             try { stage?.Close(); } catch (Exception e) { Plugin.Log.LogError(e); Time.timeScale = 1f; }
             effects = null; look = null; sounds = null; puppets = null; stage = null; rec = null; analysis = null; cuts = null;
             if (Recorder != null) Recorder.Resume();
@@ -469,6 +495,7 @@ namespace Debrief
             if (Input.GetKeyDown(KeyCode.RightArrow)) Jump(time + Step);
             if (Input.GetKeyDown(KeyCode.DownArrow)) speed = Mathf.Max(0, speed - 1);
             if (Input.GetKeyDown(KeyCode.UpArrow)) speed = Mathf.Min(speeds.Length - 1, speed + 1);
+            if (Input.GetKeyDown(KeyCode.X)) speed = Normal;
             if (Input.GetKeyDown(KeyCode.R)) { reverse = !reverse; playing = true; }
             if (Input.GetKeyDown(KeyCode.N)) NextEvent();
             if (Input.GetKeyDown(KeyCode.Tab)) NextUnit(Input.GetKey(KeyCode.LeftShift) ? -1 : 1);
@@ -482,6 +509,7 @@ namespace Debrief
             if (Input.GetKeyDown(KeyCode.Alpha4)) Use(CameraKind.Free);
             if (Input.GetKeyDown(KeyCode.Alpha5)) Use(CameraKind.Wing);
             if (Input.GetKeyDown(KeyCode.Alpha6)) Use(CameraKind.Front);
+            if (Input.GetKeyDown(KeyCode.Alpha7)) Use(CameraKind.Cockpit);
             if (Input.GetKeyDown(KeyCode.Alpha0)) ToggleDirector();
             if (Input.GetKeyDown(KeyCode.F)) following = !following;
             if (Input.GetKeyDown(KeyCode.C)) Settings.Cinematic.Value = !Film;

@@ -74,6 +74,10 @@ namespace Debrief
             network = Need("NetworkManagerNuclearOption", "i", "IsLoadingScene"); loader = Need("MapLoader", "i"); Need("MissionGroup", "AllGroups"); Need("MissionKey", "Name"); Need("Mission", "MapKey"); Need("MapKey", "Path"); Need("MapDetails", "JsonKey"); Need("NewMissionConfig");
             foreach (var (t, m) in new[] { ("MissionGroup", "Init"), ("MissionSaveLoad", "TryLoad"), ("MissionManager", "SetMission"), ("MissionManager", "NewMission"), ("MapLoader", "TryResolveKey"), ("NewMissionConfig", "DefaultMission"), ("NetworkManagerNuclearOption", "StartHost"), ("NetworkManagerNuclearOption", "Stop") }) Note(t + "." + m + "()", MethodOf(t, m) != null);
             Note("HostOptions()", NewHost() != null); if (game != null) Note("GameManager.eventSystem", Member(game, "eventSystem") != null);
+            Need("Turbojet", "vectoringTransforms", "thrustVectoring", "thrustVectoringGain", "thrustVectoringMaxAirspeed"); Need("Turbofan", "vectoringTransforms", "thrustVectoring", "thrustVectoringGain", "thrustVectoringMaxAirspeed");
+            Need("SwivelDuctSystem", "bearings", "movingPanels", "thrustDoors", "swivelSpeed", "thrustDoorSpeed"); Need("DuctedThrustSystem", "swivelTransforms", "swivelLimit", "minSpeedForForward", "intakeDoors", "intakeDoorSpeedThreshold");
+            Need("LandingGear", "wheels", "wheelRadius", "steering", "steeringLock", "steeringSpeed"); Need("GroundVehicle", "wheels", "wheelRadius"); Need("Cockpit", "joysticks", "throttles"); Need("Pilot", "skinnedMeshRenderer");
+            Need("PlayerSettings", "defaultFoV", "hudColorR", "hudColorG", "hudColorB"); Need("TreeRenderer", "PositionData", "mesh"); if (unit != null) Note("Unit.cockpitViewPoint", Member(unit, "cockpitViewPoint") != null); Need("WeaponInfo", "shortName", "weaponName"); if (mount != null) Note("WeaponMount.info", Member(mount, "info") != null);
             CanRecord = unit != null && registry != null && Member(registry, "allUnits") != null;
         }
 
@@ -196,6 +200,43 @@ namespace Debrief
 
         public static bool InMenu => Text(Read(game, null, "gameState")) == "Menu" && !Loading;
         public static bool Loading => Read(network, null, "IsLoadingScene") is bool b && b;
+
+        // ---- the pilot's view, and the trees ----
+
+        /// <summary>The field of view of the game's cockpit camera, as the player set it.</summary>
+        public static float CockpitLens { get { types.TryGetValue("PlayerSettings", out var t); float v = t != null ? Number(Read(t, null, "defaultFoV")) : 0f; return v > 20f && v < 120f ? v : 60f; } }
+
+        /// <summary>The color that the player chose for the game's head-up display.</summary>
+        public static Color HudColor
+        {
+            get
+            {
+                if (!types.TryGetValue("PlayerSettings", out var t)) return new Color(0.2f, 1f, 0.3f, 0.95f);
+                float C(string n) => Mathf.Clamp01(Number(Read(t, null, n)) / 255f); var c = new Color(C("hudColorR"), C("hudColorG"), C("hudColorB"), 0.95f);
+                return c.r + c.g + c.b < 0.3f || float.IsNaN(c.r + c.g + c.b) ? new Color(0.2f, 1f, 0.3f, 0.95f) : c;
+            }
+        }
+
+        /// <summary>The lists from which the game draws its trees (three numbers for each), and the size of one tree.</summary>
+        public static IEnumerable<(byte[], Vector3)> Woods()
+        {
+            if (!types.TryGetValue("TreeRenderer", out var t) || !typeof(UnityEngine.Object).IsAssignableFrom(t)) yield break;
+            foreach (var r in UnityEngine.Object.FindObjectsOfType(t))
+                if (Read(r, "PositionData") is TextAsset data && data != null) yield return (data.bytes, Read(r, "mesh") is Mesh m && m != null ? m.bounds.size : Vector3.zero);
+        }
+
+        /// <summary>A name for every weapon of a loadout, in the order in which the recording counts them.</summary>
+        public static List<string> WeaponNames(string loadout)
+        {
+            var names = new List<string>(); var known = Read(encyclopedia, null, "WeaponLookup") as IDictionary;
+            foreach (var line in loadout.Split('\n'))
+            {
+                var f = line.Split('\t'); if (f.Length != 3 || known == null || !known.Contains(f[2])) continue;
+                var kind = known[f[2]]; var info = Read(kind, "info"); string name = info == null ? "" : Text(Read(info, "shortName")); if (name == "" && info != null) name = Text(Read(info, "weaponName"));
+                if (Read(kind, "prefab") is GameObject prefab && prefab != null) foreach (var w in WeaponsIn(prefab)) names.Add(name);
+            }
+            return names;
+        }
 
         private static ConstructorInfo NewHost()
         {

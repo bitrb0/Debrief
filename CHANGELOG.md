@@ -1,0 +1,122 @@
+# Debrief changelog and build notes
+
+Debrief is an in-game replay mode for Nuclear Option. It combines film-style replays (Cinematic mode) with Tacview-style analysis (Tactical mode). It was started from scratch in December 2026 as a curiosity project, and the code is written by Claude from one player's flight tests and feedback. See `README.md` for installing, keys and known gaps.
+
+## At a glance
+
+| Version | Date (US Eastern) | Recording format | Main change | Result in the game |
+| --- | --- | --- | --- | --- |
+| 0.7.6 | 26 Dec 2026 | 7 | Cockpit and gun camera prototypes, moving wheels and nozzles, pins | Not tested yet |
+| 0.7.5 | 26 Dec 2026 | 7 | Flares, ejections, burning wrecks, collapsible UI panels | Passed; shot-down missile smoke fades too fast, and the director sometimes films empty sky |
+| 0.7.4 | 26 Dec 2026 | 6 | Recorded weather, smarter director | Passed, except water bursts, fuel trucks and wing camera |
+| 0.7.3 | 26 Dec 2026 | 5 | Water splashes, knots and Mach | Mostly passed; "Whole battle" stayed on one aircraft |
+| 0.7.2 | 26 Dec 2026 | 5 | Impact view, new UI | Passed |
+| 0.7.1 | 26 Dec 2026 | 5 | Frame stepping, engine glow fix | Passed (tested as part of 0.7.2) |
+| 0.7.0 | 26 Dec 2026 | 5 | Smaller files; lock, rename, clean-up | Passed; engine glow too bright |
+| 0.6.1 | 26 Dec 2026 | 4 | "Look at" fixes | Passed |
+| 0.6.0 | 26 Dec 2026 | 4 | New map, zoom, unit tabs | Passed; "Look at" could jump to a wrong target |
+| 0.5.0 | 26 Dec 2026 | 4 | Main menu replays, file list, "Look at" | Mostly passed; enemies missing from the unit list |
+| 0.4.1 | 25 Dec 2026 | 3 | Crash fix | No crashes or errors |
+| 0.4.0 | 25 Dec 2026 | 3 | Sound, wrecks, fires, game map | Crashed the game. Do not use |
+| 0.3.0 | 25 Dec 2026 | 2 | Cinematic and Tactical modes | Worked, but blurry, with errors and stuck clouds. Do not use |
+| 0.2.0 | 25 Dec 2026 | 1 | Corrected against the real game files | First version run in the game. Worked, with basic visuals |
+| 0.1.0 | 25 Dec 2026 | 1 | First version | Never run in the game |
+
+**Sharing recordings:** a version opens its own recording format and all older ones, but not newer ones. Everyone watching a recording should have the version that made it, or a later one.
+
+## Versions
+
+### 0.7.6
+- **Added (prototypes):** Cockpit view (7) with a redrawn head-up display, and a gun camera look with F-16 style symbols for Nose.
+- **Added:** wheels turn, nosewheels steer, and thrust vectoring nozzles move, also in older recordings.
+- **Added:** a main menu button, a 1x button (X), a pin beside each unit, a "Distant haze" slider, and the version of each recording in the file list.
+- **Changed:** recordings open paused in Chase on the player who recorded them. That player's aircraft stays on top of the units list.
+- **Changed:** the director puts aircraft before missiles, uses a flyby when nothing is near, and keeps the followed aircraft in the picture. The wing camera sits further back, and impact view pulls back until the shot ends.
+- **Changed:** cameras move aside for ground, buildings, trees and other aircraft. "Goes in X days" is now "Auto-deletes in X days".
+- **Fixed:** smoke of shot-down missiles hangs in the air instead of vanishing.
+
+### 0.7.5
+- **Added:** flares (new recordings only), ejection seats and parachutes, a "Dynamic shot length" option for the director, and an arrow on each Tactical mode UI panel that collapses it to free up screen space.
+- **Changed:** the wing camera stays on one side and glides around the aircraft to keep the target in view.
+- **Fixed:** missiles shot down before arming now fizzle. They used to play their full warhead blast, which caused the dust clouds over water.
+- **Fixed:** destroyed fuel trucks burn, blacken and leave wrecks. A limit of 12 fires had been used up by the first vehicles hit.
+- **Fixed:** the camera stays with the aircraft in underground hangars.
+
+### 0.7.4
+- **Added:** weather and time of day are recorded. Older recordings use the mission's own settings.
+- **Changed:** the director turns towards targets, varies its angles, and films hits on ground vehicles as a flyby. "Whole battle" now cuts between units on both sides.
+- **Changed:** darker UI, impact view further back from ground targets, and a cursor that hides with the controls.
+- **Fixed:** air bursts face along the missile's path instead of making large rings, and low ones throw up spray. Bombs no longer leave smoke trails.
+
+### 0.7.3
+- **Added:** water splashes, which also work in older recordings.
+- **Changed:** the director stays with the selected aircraft, with "Whole battle" as an option. Speed is in knots with Mach beside it. Slow motion on hits is off by default.
+- **Removed:** the engine glow slider.
+- **Fixed:** "Reset sliders" skipped the sound volume.
+
+### 0.7.2
+- **Added:** impact view (I), a camera beside the target that shows the hit and follows the wreck.
+- **Changed:** redesigned UI.
+
+### 0.7.1
+- **Added:** frame-by-frame buttons and keys (comma and period).
+- **Fixed:** engine glow is set the way the game sets it, with a slider.
+
+### 0.7.0
+- **Added:** ride along with missiles (B) and follow the current target (J), without the director.
+- **Added:** lock and rename recordings. **Unlocked recordings are deleted after 30 days, when the game starts.** This can be changed or turned off at the bottom of the file list.
+- **Changed:** new recordings are about half the size. One test mission went from about 39 MB to 19 MB per hour.
+- **Fixed:** the director no longer drags the camera through the aircraft after a launch.
+
+### 0.6.1
+- **Fixed:** "Look at: Current target" only follows targets that were really selected. It used to pick the nearest enemy when there was none.
+- **Changed:** the camera swings smoothly between targets, and the aircraft keeps its place on screen while you look around.
+
+### 0.6.0
+- **Added:** a sharp map drawn from the real terrain, a wider zoom range with a slider, unit list tabs including Enemies, a trail width slider, and a loading screen for replays opened from the main menu.
+- **Changed:** the chase camera starts as Unlocked, trails stay thin up close, and "Look at" returns to its target after you look around by hand.
+
+### 0.5.0
+- **Added:** replays open from the main menu, with the map loading by itself.
+- **Added:** "Look at" selector (G), three chase camera styles, labels on vehicles and ships, distances in nautical miles, and sonic booms.
+- **Changed:** recordings are grouped by day and session, with a delete button. One mission stays one recording, however often you watch it.
+- **Changed:** fuller sound using the game's own audio setup, and fires and explosions at their real size.
+- **Fixed:** an error in a model or effect no longer closes the replay.
+
+### 0.4.1
+- **Fixed:** the 0.4.0 crash. The replay kept using a fire or smoke effect after it had been removed.
+
+### 0.4.0
+- **Added:** sound, parts that break off, damage, flames and smoke, the game's own map and icons with zoom and drag, and missiles listed under the aircraft that fired them. F picks what to follow in Cinematic mode.
+- **Changed:** smaller muzzle flash, motion blur off by default, and a chase camera that stays level behind missiles.
+- **Removed:** the orbit camera and the Sharpness setting. Sharpness had caused the errors and the clouds stuck on screen in 0.3.0.
+
+### 0.3.0
+- **Added:** separate Cinematic and Tactical modes (C), camera sliders and director checkboxes (V), and wing tip and front cameras.
+- **Added:** full aircraft models, the game's own explosions, weapons on the rails, gun fire, engine glow and heat, and overwing vapor.
+
+### 0.2.0
+- **Added:** moving landing gear, rotors and propellers.
+- **Fixed:** kills are recorded. 0.1.0 would have missed every one, because the game drops a unit from its list the moment it is destroyed.
+- **Fixed:** replay keys and clicks no longer reach the aircraft's controls.
+
+### 0.1.0
+- Automatic recording as host or client, and replays in single player with rewind and slow motion.
+- Chase, orbit, nose, flyby and free cameras, plus an automatic director.
+- Timeline, map, flight trails, readouts, shot list and Tacview export.
+
+## Build notes
+
+- **Type of mod:** a BepInEx 5 plugin in C#, delivered as one file, `Debrief.dll`. It was first checked against Nuclear Option 0.35.3. A game update can break it.
+- **Building:** install the .NET 8 SDK, unpack the source zip, run `./fetch-libs.sh` once, then `dotnet build Debrief.csproj -c Release`. The game itself is not needed to build.
+- **Testing:** `dotnet run --project tests -c Release` checks the parts that work without the game. How things look and sound can only be judged in the game.
+- **Where things are:** `src/Core` holds recording, analysis and file handling. `src/Mod` holds everything shown in the game. All game class names are in `src/Mod/GameBridge.cs`, so look there first after a game update.
+- **How replays work:** the mod saves positions and events while you fly, 20 times a second for aircraft and missiles and 4 times for ground units by default. A replay freezes a single player mission on the same map and moves look-alike models along the saved paths. Effects are worked out from the replay time, which is why rewinding works.
+
+**Lessons for anyone changing the code**
+- Do not change the game's render scale. It breaks the clouds until a restart (0.3.0).
+- Copy the values you need out of a particle effect before removing it. Using it afterwards can crash the game (0.4.0).
+- Do not switch off the game's HUD canvases or camera manager. Fade the HUD out instead (0.2.0).
+- Raise `FormatVersion` in `src/Core/ReplayFile.cs` when the recording format changes, and keep the older formats readable.
+
+**Credit:** the first list of game class names came from the documentation and source of [Nuclear Replay](https://github.com/Talamander/nuclear-replay) by Talamander (0BSD licence). No code was copied.

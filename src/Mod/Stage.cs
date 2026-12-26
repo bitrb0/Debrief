@@ -98,6 +98,17 @@ namespace Debrief
             Camera.fieldOfView = lens;
         }
 
+        /// <summary>The game draws the inside of a cockpit with a second camera on top of the first.</summary>
+        public void Inside(bool on)
+        {
+            if (Camera == null) return;
+            Camera.nearClipPlane = on ? 0.2f : 0.3f;
+            if (!(cockpit is Camera second) || second == null) return;
+            if (second.enabled != on) second.enabled = on;
+            if (!on) return;
+            second.transform.SetPositionAndRotation(Camera.transform.position, Camera.transform.rotation); second.fieldOfView = Camera.fieldOfView;
+        }
+
         public void Close()
         {
             foreach (var r in hidden) if (r != null) r.enabled = true;

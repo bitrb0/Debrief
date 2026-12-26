@@ -14,7 +14,7 @@ namespace Debrief
         private static GUIStyle text => Skin.Text; private static GUIStyle small => Skin.Small; private static GUIStyle right => Skin.Right; private static GUIStyle title => Skin.Title;
         private Vector2 fileScroll, unitScroll, shotScroll;
         private int unitFilter, listTab;
-        private bool scrubbing, setup; private static readonly Rect setupArea = new Rect(W / 2 - 480, 76, 960, 622);
+        private bool scrubbing, setup; private static readonly Rect setupArea = new Rect(W / 2 - 480, 76, 960, 664);
         private bool lookOpen; private Rect lookArea; private Vector2 lookScroll; private int lookFilter; private readonly List<Track> lookRows = new List<Track>(); private float lookAtRows = -1f;
         private readonly List<Rect> covered = new List<Rect>(), coveredNext = new List<Rect>();
         private static readonly string[] unitFilters = { "All", "Enemies", "Friendly", "Air", "Ground" };
@@ -24,11 +24,12 @@ namespace Debrief
         private bool MouseOnPanel { get { var m = Mouse; foreach (var r in covered) if (r.Contains(m)) return true; return false; } }
 
         /// <summary>Whether the controls and the cursor show. In a clean picture both are only there while they are used.</summary>
-        private bool Stirred => panels && (!Film || setup || lookOpen || map || following || scrubbing) || Time.unscaledTime - mouseMovedAt < 2.5f;
+        private bool Stirred => panels && (!Film || setup || lookOpen || map || following || scrubbing) || Active && !begun || Time.unscaledTime - mouseMovedAt < 2.5f;
 
         private void OnGUI()
         {
-            if (!picker && !Active && !Covered) return;
+            bool menu = !picker && !Active && !Covered && AtMenu;
+            if (!picker && !Active && !Covered && !menu) return;
             if (!Skin.Ready) Skin.Make();
             viewH = W * Screen.height / Screen.width;
             GUI.matrix = Matrix4x4.Scale(new Vector3(Screen.width / W, Screen.width / W, 1));
@@ -39,7 +40,8 @@ namespace Debrief
             coveredNext.Clear(); var skin = GUI.skin; GUI.skin = Skin.Own;
             try
             {
-                if (Covered) DrawCover();
+                if (Active && !picker) DrawHud();
+                if (menu) DrawMenuButton(); else if (Covered) DrawCover();
                 else if (picker) DrawPicker();
                 else if (panels)
                 {
@@ -141,6 +143,16 @@ namespace Debrief
         /// <summary>For enemies and other things to fly to: nautical miles, and metres when it is close.</summary>
         private static string Far(float m) => m < 500f ? m.ToString("0") + " m" : (m / 1852f).ToString("0.0") + " nm";
 
+        private int menuSeen = -1; private bool atMenu;
+        /// <summary>Whether the game's main menu is on the screen. Looked up once for each frame.</summary>
+        private bool AtMenu { get { if (menuSeen != Time.frameCount) { menuSeen = Time.frameCount; atMenu = Settings.MenuButton.Value && GameBridge.InMenu; } return atMenu; } }
+
+        private void DrawMenuButton()
+        {
+            var r = new Rect(W / 2 - 110, 10, 220, 40); Shape(new Rect(r.x - 4, r.y - 4, r.width + 8, r.height + 8), Skin.Panel);
+            if (Press(r, "Debrief replays  (" + Plugin.OpenKey.Value + ")", Skin.Button)) { picker = true; message = ""; ListFiles(); }
+        }
+
         private void DrawCover()
         {
             Fill(new Rect(0, 0, W, viewH), new Color(Skin.Base.r, Skin.Base.g, Skin.Base.b, 1f));
@@ -226,6 +238,9 @@ namespace Debrief
             {
                 lookFilter = filter; lookAtRows = Time.unscaledTime; lookRows.Clear(); var from = MeasuredFrom;
                 lookRows.AddRange(rec.Tracks.Where(k => k != rig.Subject && k.AliveAt(time) && k.Kind != UnitKind.Building && k.Kind != UnitKind.Other && (filter == 0 ? Enemy(k) && k.Kind != UnitKind.Missile : filter == 1 ? k.IsFlyer : filter == 2 ? k.Kind == UnitKind.Missile : filter == 3 ? k.Kind == UnitKind.Ship || k.Kind == UnitKind.Vehicle : true)).OrderBy(k => Vec3.Distance(k.At(time).Pos, from)));
+                // The player's own aircraft and the pinned units come first, whatever the filter says.
+                var top = pinned.Where(k => k != rig.Subject && k.AliveAt(time)).ToList(); if (Own is Track own && own != rig.Subject && own.AliveAt(time) && !top.Contains(own)) top.Insert(0, own);
+                lookRows.RemoveAll(top.Contains); lookRows.InsertRange(0, top);
             }
             var area = new Rect(r.x + 10, r.y + 90, r.width - 20, r.height - 100);
             if (lookRows.Count == 0) { Write(area, "Nothing of this kind right now.", text, Skin.Muted); return; }
@@ -233,7 +248,7 @@ namespace Debrief
             Track pick = null; int first = Mathf.Max(0, (int)(lookScroll.y / 30)), end = Mathf.Min(lookRows.Count, first + (int)(area.height / 30) + 2);
             for (int i = first; i < end; i++)
             {
-                var k = lookRows[i]; var at = new Rect(0, i * 30, area.width - 18, 28);
+                var k = lookRows[i]; var at = new Rect(0, i * 30, area.width - 18, 28); PinButton(ref at, k);
                 if (UnitRow(at, k, k.Label, looking == 2 && k == chosen, 0)) pick = k;
             }
             GUI.EndScrollView();
@@ -280,6 +295,7 @@ namespace Debrief
             Slide("Background blur", Settings.Focus, 0f, 1f, Percent(Settings.Focus.Value));
             Slide("Far detail", Settings.Detail, 1f, 4f, Settings.Detail.Value.ToString("0.0") + "x");
             Slide("Sound volume", Settings.Volume, 0f, 1f, Percent(Settings.Volume.Value));
+            Slide("Distant haze", Settings.Haze, 0f, 1f, Settings.Haze.Value < 0.005f ? "off" : Percent(Settings.Haze.Value));
             Slide("Trail width", Settings.TrailWidth, 0.3f, 4f, Settings.TrailWidth.Value.ToString("0.0") + "x");
             if (Button(new Rect(x, r.yMax - 54, 140, 34), "Reset sliders")) { Settings.ResetSliders(); Replan(); }
             Write(new Rect(x + 156, r.yMax - 54, 300, 36), "Shake, blur and far detail only work in Cinematic. More far detail costs frame rate.", Skin.WrapSmall, Skin.Muted);
@@ -302,7 +318,8 @@ namespace Debrief
             changed |= before != Settings.ShotLength.Value;
             y += 16; Head("When a missile arrives");
             if (Check(new Rect(x, y, 420, 32), "Show the hit and the wreck from the side", Settings.ImpactView.Value)) ToggleImpact();
-            y += 40; Write(new Rect(x, y, 420, 40), "Works for missiles you follow or ride, and for the director. The key is I.", Skin.WrapSmall, Skin.Muted);
+            y += 36; Write(new Rect(x, y, 420, 20), "Works for missiles you follow or ride, and for the director. Key: I", Skin.WrapSmall, Skin.Muted);
+            y += 26; if (Check(new Rect(x, y, 420, 32), "Instruments in Cockpit, gun camera in Nose", Settings.Hud.Value)) Settings.Hud.Value = !Settings.Hud.Value;
             if (changed) Replan();
         }
 
@@ -356,7 +373,7 @@ namespace Debrief
                     if (Button(new Rect(at.xMax - 100, at.y + 11, 90, 32), "Cancel")) renaming = null;
                     continue;
                 }
-                GUI.Label(new Rect(at.x + 104, at.y + 6, at.width - 450, 24), l.Text, text); Write(new Rect(at.x + 104, at.y + 30, at.width - 450, 20), f.Detail, small, Skin.Muted);
+                GUI.Label(new Rect(at.x + 104, at.y + 6, at.width - 450, 24), l.Text, text); Details(new Rect(at.x + 104, at.y + 30, at.width - 450, 20), f);
                 if (doomed == f)
                 {
                     GUI.Label(new Rect(at.xMax - 390, at.y + 16, 180, 24), "Delete it for good?", text);
@@ -377,8 +394,20 @@ namespace Debrief
             Fill(new Rect(r.x + 24, r.yMax - 80, r.width - 48, 1), Skin.Edge);
             Write(new Rect(r.x + 24, r.yMax - 66, r.width - 350, 50), message, Skin.Wrap, Skin.Amber);
             int days = Settings.KeepDays.Value;
-            if (Button(new Rect(r.xMax - 304, r.yMax - 58, 280, 34), days > 0 ? "Delete unlocked after: " + days + " days" : "Delete unlocked after: never")) { Settings.KeepDays.Value = keepChoices[(Array.IndexOf(keepChoices, days) + 1) % keepChoices.Length]; ListFiles(); }
+            if (Button(new Rect(r.xMax - 304, r.yMax - 58, 280, 34), days > 0 ? "Auto-delete unlocked after " + days + " days" : "Auto-delete: never")) { Settings.KeepDays.Value = keepChoices[(Array.IndexOf(keepChoices, days) + 1) % keepChoices.Length]; ListFiles(); }
         }
+
+        /// <summary>The map, the size, the version that recorded it, and when it will be deleted.</summary>
+        private static void Details(Rect r, FileRow f)
+        {
+            void Next(string s, Color c) { Write(r, s, small, c); float w = small.CalcSize(new GUIContent(s)).x + 14; r.x += w; r.width -= w; }
+            Next(f.Detail, f.Map == null ? Skin.Red : Skin.Muted); if (f.Map == null) return;
+            int age = Compared(f.Version); Next("v" + f.Version + (age < 0 ? " (older)" : age > 0 ? " (newer)" : ""), age == 0 ? Skin.Muted : Skin.Red);
+            if (f.DaysLeft >= 0 && f.DaysLeft <= 7) Next(f.DaysLeft == 0 ? "Auto-deletes at the next start" : "Auto-deletes in " + f.DaysLeft + (f.DaysLeft == 1 ? " day" : " days"), f.DaysLeft <= 1 ? Skin.Amber : Skin.Muted);
+        }
+
+        /// <summary>Below 0: from before this version of Debrief. Above 0: from after it.</summary>
+        private static int Compared(string version) => Version.TryParse(version, out var theirs) && Version.TryParse(Plugin.Version, out var ours) ? theirs.CompareTo(ours) : -1;
 
         // Days, sessions within a day, and the recordings of a session, each foldable.
         private struct Shelved { public string Key, Text; public float Indent; public FileRow File; }
@@ -462,7 +491,7 @@ namespace Debrief
             }
             // Left: who holds the camera.
             if (Button(At(84, 10), "Director", director)) ToggleDirector();
-            int camera = Tabs(At(396), director ? -1 : Array.IndexOf(cameras, rig.Kind), cameraNames); if (camera >= 0 && (director || cameras[camera] != rig.Kind)) Use(cameras[camera]);
+            int camera = Tabs(At(486), director ? -1 : Array.IndexOf(cameras, rig.Kind), cameraNames); if (camera >= 0 && (director || cameras[camera] != rig.Kind)) Use(cameras[camera]);
             // Middle: playing.
             x = W / 2 - 298;
             if (Button(At(58), "\u2212" + "10 s")) Jump(time - 10);
@@ -473,7 +502,7 @@ namespace Debrief
             Step("forward", 1);
             if (Button(At(58, 22), "+10 s")) Jump(time + 10);
             if (SignButton(At(34, 0), "minus")) speed = Mathf.Max(0, speed - 1);
-            GUI.Label(At(56, 0), speeds[speed].ToString("0.##") + "x", Skin.Middle);
+            if (Press(At(56, 0), speeds[speed].ToString("0.##") + "x", speed == Normal ? Skin.Tab : Skin.Lit)) speed = Normal;   // back to normal speed
             if (SignButton(At(34, 22), "plus")) speed = Mathf.Min(speeds.Length - 1, speed + 1);
             var kill = At(110); if (Press(kill, "", Skin.Button)) NextEvent();
             Write(new Rect(kill.x + 8, kill.y, 72, 35), "Next kill", Skin.Middle, Color.white); Sign(new Rect(kill.xMax - 30, kill.y, 24, 36), "next", 16, Skin.Ink);
@@ -486,7 +515,7 @@ namespace Debrief
             if (Button(At(76), "Exit")) { Leave(); GUIUtility.ExitGUI(); }
         }
 
-        private static readonly CameraKind[] cameras = { CameraKind.Chase, CameraKind.Nose, CameraKind.Flyby, CameraKind.Free, CameraKind.Wing, CameraKind.Front };
+        private static readonly CameraKind[] cameras = { CameraKind.Chase, CameraKind.Nose, CameraKind.Flyby, CameraKind.Free, CameraKind.Wing, CameraKind.Front, CameraKind.Cockpit };
         private static readonly string[] cameraNames = cameras.Select(k => k.ToString()).ToArray();
 
         // ---- left: units ----
@@ -519,6 +548,7 @@ namespace Debrief
             for (int i = from; i < to; i++)
             {
                 var (k, shot, shots) = rows[i]; float indent = shot != null ? 24 : 0; var at = new Rect(indent, i * 30, wide - indent, 28);
+                if (shot == null) PinButton(ref at, k); else at.width -= 28;
                 // Missiles this aircraft fired fold out below it.
                 var fold = new Rect(at.xMax - 126, at.y + 2, 48, 24);
                 if (UnitRow(at, k, shot != null ? Clock(shot.Launch) + "  " + k.TypeLabel : k.Label, k == rig.Subject, shots > 0 ? 54 : shot != null ? 52 : 0)) pick = k;
@@ -535,6 +565,18 @@ namespace Debrief
             Follow(pick);
             // A missile that is not in the air right now is shown from its launch.
             if (pick.Kind == UnitKind.Missile && !pick.ExistsAt(time)) { rig.Kind = CameraKind.Chase; Jump(pick.Start); playing = true; reverse = false; }
+        }
+
+        /// <summary>The aircraft of whoever recorded this: the one they fly now, or else the last one before.</summary>
+        private Track Own => lives.LastOrDefault(k => k.Start <= time) ?? (lives.Count > 0 ? lives[0] : null);
+
+        /// <summary>Keeps a unit on top of the lists. The player's own aircraft is always there, so its pin is only a sign.</summary>
+        private void PinButton(ref Rect at, Track k)
+        {
+            at.width -= 28; var r = new Rect(at.xMax + 3, at.y + 2, 25, 24); bool on = pinned.Contains(k);
+            if (k == Own) { Sign(r, "pin", 14, Skin.Accent); return; }
+            if (Press(r, "", Skin.Tab)) { if (!pinned.Remove(k)) pinned.Add(k); rowsAt = lookAtRows = -1f; }
+            Sign(r, "pin", 14, on ? Skin.Amber : r.Contains(Event.current.mousePosition) ? Color.white : Skin.Muted);
         }
 
         /// <summary>One line of a list: the color of its side, its name, and how far away it is.</summary>
@@ -564,8 +606,9 @@ namespace Debrief
         {
             rowsAt = Time.unscaledTime; rowsFor = unitFilter; rows.Clear(); var here = MeasuredFrom;
             var fired = analysis.Shots.Where(s => s.Shooter != null).ToLookup(s => s.Shooter);
-            foreach (var k in rec.Tracks.Where(k => Wanted(k) && k.ExistsAt(time) && !(k.Kind == UnitKind.Missile && k.Owner >= 0))
-                         .OrderBy(k => k != (anchor ?? rig.Subject)).ThenBy(k => !k.AliveAt(time)).ThenBy(k => !k.IsFlyer).ThenBy(k => Vec3.Distance(k.At(time).Pos, here)))
+            var own = Own;
+            foreach (var k in rec.Tracks.Where(k => k == own || pinned.Contains(k) && k.Samples.Count > 0 || Wanted(k) && k.ExistsAt(time) && !(k.Kind == UnitKind.Missile && k.Owner >= 0))
+                         .OrderBy(k => k != own).ThenBy(k => pinned.Contains(k) ? pinned.IndexOf(k) : int.MaxValue).ThenBy(k => k != (anchor ?? rig.Subject)).ThenBy(k => !k.AliveAt(time)).ThenBy(k => !k.IsFlyer).ThenBy(k => Vec3.Distance(k.At(time).Pos, here)))
             {
                 int n = fired[k].Count();
                 rows.Add((k, null, n));

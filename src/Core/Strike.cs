@@ -24,7 +24,7 @@ namespace Debrief.Core
             // A shot that landed near something on the ground is about the place where it landed.
             still = shot.Result == ShotResult.Miss; spot = shot.Weapon.At(Impact).Pos;
             bool down = k.DestroyedAt < Impact + 7f;
-            To = Impact + (still || !down ? 3f : k.IsFlyer ? 7f : 6f);
+            To = Impact + (still || !down ? 4f : k.IsFlyer ? 8f : 7.5f);
             // Vehicles are small, and what is thrown up around them is not.
             bool ground = !k.IsFlyer && k.Kind != UnitKind.Missile;
             room = (ground ? 48f : 26f) + Math.Min(k.Size, 120f) * 2f + (float)Math.Pow(Math.Max(0f, float.IsNaN(yield) ? 0f : yield), 1.0 / 3.0) * (ground ? 8f : 6f);
@@ -54,9 +54,17 @@ namespace Debrief.Core
 
         public float Distance(float t)
         {
-            // Draws back slowly after the hit, because the pieces spread out.
-            float u = Math.Max(0f, Math.Min(1f, (t - Impact) / 5f));
-            return room * (1f + 0.7f * u * u * (3f - 2f * u));
+            return room * (1f + 1.5f * Opened(t));
+        }
+
+        /// <summary>
+        /// From 0 at the hit to 1 at the end of the shot. The camera draws back and its lens opens all that time, so that the
+        /// biggest explosions fit and the surroundings come into view.
+        /// </summary>
+        public float Opened(float t)
+        {
+            float u = Math.Max(0f, Math.Min(1f, (t - Impact) / Math.Max(1f, To - 0.3f - Impact)));
+            return u * u * (3f - 2f * u) * 0.4f + u * 0.6f;
         }
 
         public Vec3 Place(float t, Vec3 side, float scale) => Anchor(t) + side * (Distance(t) * scale);
@@ -86,7 +94,7 @@ namespace Debrief.Core
                     float score = -Math.Abs(Vec3.Dot(side, comes)) - 0.7f * Math.Abs(along - 0.25f) - (air ? 0.15f : 0.7f) * blows * Vec3.Dot(side, drift) - Math.Abs(up - (air ? 14f : 24f)) * 0.012f;
                     if (score <= best) continue;
                     if (free != null)
-                        foreach (float t in new[] { -1f, 0f, 1.5f, 4f })
+                        foreach (float t in new[] { -1f, 0f, 1.5f, 4f, 7f })
                         {
                             var at = Middle(Impact + t); at.Y += 2f;
                             if (!free(at, Place(Impact + t, side, 1f))) score -= 2.5f;

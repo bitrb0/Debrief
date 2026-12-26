@@ -132,6 +132,7 @@ static class Tests
         // The impact camera: beside the target, clear of the blast, steady, and still there for the wreck.
         var hit = Strike.Of(s1, 10f); Check(hit != null && Strike.Of(s2, 10f) == null, "only a shot that arrives gets the impact camera");
         hit.Choose(new Vec3(5, 0, 0), null); Near(hit.Side.Length, 1, .001, "camera direction"); Check(hit.From < hit.Impact && hit.To > hit.Impact + 2, "seen before and after");
+        Check(hit.Opened(hit.Impact) == 0 && hit.Opened(hit.To) == 1 && Enumerable.Range(0, 60).All(i => hit.Opened(hit.Impact + (i + 1) * .1f) >= hit.Opened(hit.Impact + i * .1f)) && hit.Distance(hit.To) > hit.Distance(hit.Impact) * 2, "it draws back until the end of the shot");
         double nearest = 1e9, swing = 0; Vec3 looked = default; for (float t = hit.From; t < hit.To; t += 1 / 60f)
         {
             var from = hit.Place(t, hit.Side, 1); nearest = Math.Min(nearest, Vec3.Distance(from, hit.Middle(t))); if (t < hit.Impact) nearest = Math.Min(nearest, Vec3.Distance(from, M1.At(t).Pos));
@@ -142,6 +143,15 @@ static class Tests
         var film = Director.Plan(rec, an, new DirectorOptions { Impact = true }); var ending = film.Where(c => c.Camera == CameraKind.Impact).ToList(); Check(ending.Count == 1 && ending[0].Shot == s1 && ending[0].Subject == B, "the director ends a missile shot with it");
         for (int i = 1; i < film.Count; i++) Check(Math.Abs(film[i].Start - film[i - 1].End) < .01, "still no gap at cut " + i);
         Check(an.RidesOf(A, s => Strike.Of(s, 10f))[0].End >= hit.To - .01, "a ride waits for the wreck");
+
+        // Wheels: they turn with the way over the ground, backwards too, and not in the air.
+        {
+            Track Drive(UnitKind kind, double speed, double climb, SampleFlags flags) { var k = new Track { Kind = kind }; for (int i = 0; i <= 100; i++) k.Samples.Add(new Sample { T = i * .1f, Pos = new Vec3(0, (float)(5 + climb * i * .1), (float)(speed * i * .1)), Rot = Quat.Identity, Flags = flags }); return k; }
+            Near(new Rolling(Drive(UnitKind.Vehicle, 12, 0, 0)).MetresAt(5.05f), 60.6, .05, "a truck rolls as far as it drives"); Near(new Rolling(Drive(UnitKind.Vehicle, -3, 0, 0)).MetresAt(10), -30, .05, "and backwards");
+            Near(new Rolling(Drive(UnitKind.Aircraft, 60, 0, SampleFlags.GearDown)).MetresAt(10), 600, .5, "an aircraft on the runway"); Near(new Rolling(Drive(UnitKind.Aircraft, 60, 5, SampleFlags.GearDown)).MetresAt(10), 0, .01, "wheels do not turn in the air"); Near(new Rolling(Drive(UnitKind.Aircraft, 60, 0, 0)).MetresAt(10), 0, .01, "nor with the gear up");
+        }
+        // The director looks at aircraft, not at missiles that nobody can see.
+        Check(film.Concat(Director.Plan(rec, an)).All(c => c.Look == null || c.Look.Kind != UnitKind.Missile), "never a look at a missile");
 
         // The director stays with one aircraft and what it fires, unless it is told otherwise.
         foreach (var star in new[] { A, B })

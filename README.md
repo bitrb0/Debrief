@@ -1,8 +1,8 @@
-# Debrief 0.7.5
+# Debrief 0.7.6
 
 An in-game replay mode for Nuclear Option with two modes: **Cinematic** (a clean picture with film cameras) and **Tactical** (labels, numbers and lists).
 
-New in 0.7.5: flares, ejection seats and parachutes, burning vehicles that leave wrecks, a wing camera that stays on its side, shot lengths chosen by the director, a camera that works in underground hangars, and Tactical panels that fold away. All of this was checked outside the game and has not been seen in the game yet.
+New in 0.7.6: a first person view from the cockpit and a gun camera look for Nose (both prototypes), turning wheels, nosewheel steering and thrust vectoring, cameras that steer around obstacles, pinned units, less haze at a distance, and a button in the main menu. All of this was checked outside the game and has not been seen in the game yet.
 
 ## Install
 1. You need BepInEx 5, the mod loader that Nuclear Option mods use. If other mods already work, you have it.
@@ -12,17 +12,22 @@ New in 0.7.5: flares, ejection seats and parachutes, burning vehicles that leave
 To remove it, delete `BepInEx/plugins/Debrief`. Recordings are in `Debrief Replays` in the game folder and are yours to delete.
 
 ## What to look at in this version
-1. Cruise Missile Interception, 2:29: missiles shot down before they were armed only fizzle and fall into the sea. No dust cloud.
-2. Convoy Attack, 1:04: destroyed fuel trucks explode, burn, turn black and end as wrecks.
-3. Wing camera with a target selected: it stays on one wing and glides around the aircraft to keep the target in view.
-4. Camera & director, "Dynamic shot length": on, the director chooses. Off, the slider counts.
-5. Palace Arrest from the start: the camera stays in the underground hangar with the aircraft.
-6. Tactical: the small arrow in the corner of each panel folds it away. The choice is remembered.
-7. Flares: they need a new recording, because older ones do not contain them.
-8. Ejections: seat, parachute and landing, also in older recordings.
+1. A recording opens paused, in Chase, on the player who recorded it.
+2. Shot-down missiles leave smoke that hangs in the air.
+3. Impact view pulls back slowly until the shot ends.
+4. Director: aircraft first, a flyby when there is nothing to look at, and the followed aircraft stays in the picture. The wing camera sits further back.
+5. Cameras move aside for ground, buildings, trees and other aircraft.
+6. Wheels turn, the nosewheel steers, and thrust vectoring nozzles move.
+7. Units list: the recording player is always on top, and the pin beside a unit puts it right below. The same units lead the "Look at" list.
+8. "Distant haze" in Camera & director. 0% turns it off.
+9. The speed number between - and + goes back to 1x (key X).
+10. The "Debrief replays" button at the top of the main menu.
+11. File list: the version that made each recording, in red if it is not this one, and "Auto-deletes in 6 days".
+12. Prototype: Cockpit view (key 7).
+13. Prototype: gun camera look in Nose (key 2).
 
 ## Watching a recording
-Press F9 in the main menu or in any single player mission on the same map, and pick a file. Replays freeze time, so they do not open in multiplayer.
+Use the "Debrief replays" button in the main menu, or press F9 there or in any single player mission on the same map, and pick a file. It opens paused. Replays freeze time, so they do not open in multiplayer.
 
 One mission is one recording, however often you watch it in between. Missions shorter than 5 seconds are not kept. The list is sorted by day, and restarts of the same mission within half an hour are put together.
 
@@ -35,11 +40,12 @@ Current targets are only recorded from 0.5.0 on. For older files the replay goes
 | Left, Right (+Shift) | Jump 10 s (1 s) |
 | , and . | One frame back or forward (1/30 s). Hold to keep going |
 | Up, Down | Faster, slower (0.1x to 16x) |
+| X | Back to normal speed (1x) |
 | N | Next kill |
 | Tab | Next aircraft |
 | C | Switch between Cinematic and Tactical |
 | V | Camera and director settings |
-| 1 2 3 4 5 6 | Chase, nose, flyby, free, wing tip, front camera |
+| 1 2 3 4 5 6 7 | Chase, nose, flyby, free, wing, front, cockpit camera |
 | 0 | Director on or off |
 | B | Ride along with what the followed aircraft fires, then return to it |
 | J | Follow its current target from the same angle, then return to it |
@@ -53,11 +59,12 @@ Current targets are only recorded from 0.5.0 on. For older files the replay goes
 
 "Tacview file" in the list saves a copy that opens in the real Tacview. "Delete" removes a recording for good, after asking once more. "Rename" changes the name and keeps the date.
 
-"Lock" moves a recording to **Saved Recordings** and protects it. Recordings that are not locked are deleted when they are older than 30 days. This happens when the game starts, and the log names each file. The button at the bottom of the list changes the number of days or turns it off. Tacview files are never deleted.
+"Lock" moves a recording to **Saved Recordings** and protects it. Recordings that are not locked are deleted when they are older than 30 days. This happens when the game starts, and the log names each file. The list says "Auto-deletes in ... days" for the last week. The button at the bottom of the list changes the number of days or turns it off. Tacview files are never deleted.
 
-Recordings made with 0.7.5 or newer do not open in older versions. Older recordings still open.
+The list shows which version made each recording, in red if it is not the one you have. Older recordings still open. Recordings made with 0.7.5 or newer do not open in versions before 0.7.5. A file that cannot be opened says so and has no "Watch" button.
 
-## Known gaps in 0.7.5
+## Known gaps in 0.7.6
+- Cockpit view: the instruments over the glass are drawn by Debrief in the color set for the game's own display, because the original only works in a living aircraft. The screens inside the cockpit stay blank. "Instruments in Cockpit, gun camera in Nose" in Camera & director turns both looks off.
 - Swing wings, tilting engines, weapon bay doors and gun turrets do not move.
 - Nuclear explosions miss their shock wave.
 - Sound: no voices. An aircraft with several kinds of guns uses the sound of the first.

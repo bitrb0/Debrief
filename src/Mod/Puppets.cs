@@ -121,6 +121,18 @@ namespace Debrief
             if (pilots != null) try { pilots.Show(t, origin, eye); } catch (System.Exception e) { pilots.Destroy(); pilots = null; Plugin.Log.LogWarning("Pilots are off for this replay: " + e); }
         }
 
+        /// <summary>Where the pilot's eyes are in an aircraft, or nothing when that is not known (yet).</summary>
+        public Vector3? EyeOf(Track track) => track != null && moving.TryGetValue(track, out var rig) ? rig.Eye : null;
+
+        private Rig seat;
+        /// <summary>Shows one aircraft from the inside, and whichever was before from the outside again.</summary>
+        public void Sit(Track track)
+        {
+            var rig = track != null && moving.TryGetValue(track, out var r) ? r : null;
+            if (rig != seat) seat?.Sit(false);
+            seat = rig; seat?.Sit(true);
+        }
+
         private readonly Dictionary<Track, bool> fell = new Dictionary<Track, bool>();
         private bool Fell(Track k) => fell.TryGetValue(k, out bool yes) ? yes : fell[k] = k.FellUnexploded;
 
@@ -144,7 +156,7 @@ namespace Debrief
             if (template != null)
             {
                 g = Object.Instantiate(template, root.transform);
-                if ((track.IsFlyer || track.Kind == UnitKind.Missile || track.Pieces.Count > 0) && rigs.TryGetValue(key, out var rig)) moving[track] = rig.For(template.transform, g.transform, air, track);
+                if (rigs.TryGetValue(key, out var rig) && (track.IsFlyer || track.Kind == UnitKind.Missile || track.Pieces.Count > 0 || rig.HasWheels && track.Samples.Count > 2)) moving[track] = rig.For(template.transform, g.transform, air, track);
             }
             else { g = StandIn(track); StandIns++; }
             g.name = "Replay " + track.Label;
@@ -180,7 +192,7 @@ namespace Debrief
                     foreach (var r in GameBridge.RenderersNamed(g, "exteriorRenderers")) r.enabled = true;
                     foreach (var kv in GameBridge.Paint(g, track.ModelKey, track.Side)) kv.Key.sharedMaterial = kv.Value;
                 }
-                rig = Rig.Of(g, track.IsFlyer ? GameBridge.Arm(g, track.Loadout) : new List<GameObject>(), track.IsFlyer || track.Kind == UnitKind.Missile);
+                rig = Rig.Of(g, track.IsFlyer ? GameBridge.Arm(g, track.Loadout) : new List<GameObject>(), track.IsFlyer || track.Kind == UnitKind.Missile, track.Kind == UnitKind.Vehicle);
                 Shell.Strip(g); Shell.Quiet(g);
                 g.transform.localPosition = Vector3.zero; g.transform.localRotation = Quaternion.identity;
                 g.SetActive(true);

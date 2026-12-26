@@ -17,6 +17,12 @@ namespace Debrief
         private struct SmokePlan { public float Rate; public bool Attached, Carried; public Func<float, float, Plume.Puff> Emit; }
         private struct Limb { public string Name; public bool Main; public Transform T; public Vector3 Pos; public Quaternion Rest; public Renderer[] Skin, Lost; public bool[] LostOn; public Piece Story; }
         private struct Glow { public Light Light; public float From, To; }
+        private struct Wheel { public Transform T; public Quaternion Rest; public float Radius; }
+        private struct Steering { public Transform T; public float Lock, Speed, Folds; public bool Shared; }
+        private struct Nozzle { public Transform T; public Vector3 Angle, Gain; public float TopSpeed; }
+        /// <summary>Something that turns or slides with one number: an engine duct that swivels, its doors and panels.</summary>
+        private struct Mover { public Transform T; public Func<Track, float, (Vector3? Turn, Vector3? Place)> At; }
+        private struct Grip { public Transform T; public float Range; public bool Stick, Slides; }
         private sealed class Gear
         {
             public Transform Hinge, Strut; public Vector3 Angles, Pos, Motion; public float Degrees, Seconds, Turn;
@@ -32,18 +38,25 @@ namespace Debrief
         private readonly List<Limb> limbs = new List<Limb>();
         private readonly List<Plume> plumes = new List<Plume>();
         private readonly List<GameObject> weapons = new List<GameObject>();
+        private readonly List<Wheel> wheels = new List<Wheel>(); private readonly List<Steering> steerings = new List<Steering>(); private readonly List<Nozzle> nozzles = new List<Nozzle>();
+        private readonly List<Mover> movers = new List<Mover>(); private readonly List<Grip> grips = new List<Grip>();
+        private readonly List<Renderer> inside = new List<Renderer>(), outside = new List<Renderer>(); private Transform eye; private Rolling rolling; private bool seated; private bool[] before;
         private static MaterialPropertyBlock paint;
         public bool HasSmoke => plumes.Count > 0;
+        public bool HasWheels => wheels.Count > 0;
+        /// <summary>Where the pilot's eyes are, seen from the middle of the aircraft. Nothing for things without a cockpit.</summary>
+        public Vector3? Eye { get; private set; }
 
         /// <summary>Reads the moving parts of a fresh copy of the game's model, before its scripts are taken out.</summary>
-        public static Rig Of(GameObject model, List<GameObject> weapons, bool moves)
+        public static Rig Of(GameObject model, List<GameObject> weapons, bool moves, bool drives)
         {
             var rig = new Rig();
             Try(rig.ReadLimbs, model);
+            if (drives) Try(rig.ReadWheels, model);
             if (!moves) return rig;
             rig.weapons.AddRange(weapons);
             // Each group on its own: a mod aircraft built in an unusual way may lose one of them, not all.
-            Try(rig.ReadGears, model); Try(rig.ReadBlades, model); Try(rig.ReadSurfaces, model); Try(rig.ReadEngines, model); Try(rig.ReadVapor, model); Try(rig.ReadMotors, model);
+            Try(rig.ReadGears, model); Try(rig.ReadBlades, model); Try(rig.ReadSurfaces, model); Try(rig.ReadEngines, model); Try(rig.ReadVapor, model); Try(rig.ReadMotors, model); Try(rig.ReadVectoring, model); Try(rig.ReadCabin, model);
             return rig;
         }
 
@@ -64,7 +77,10 @@ namespace Debrief
             foreach (var g in GameBridge.Find(model, "LandingGear"))
             {
                 var hinge = GameBridge.Place(g, "gearHinge");
-                float degrees = GameBridge.Value(g, "foldDegrees"), speed = GameBridge.Value(g, "foldSpeed");
+                float degrees = GameBridge.Value(g, "foldDegrees"), speed = GameBridge.Value(g, "foldSpeed"), radius = GameBridge.Value(g, "wheelRadius");
+                foreach (var w in GameBridge.List(g, "wheels")) AddWheel(w, radius);
+                if (GameBridge.Read(g, "steering") is bool steers && steers && GameBridge.Place(g, "unsprung") is Transform fork)
+                    steerings.Add(new Steering { T = fork, Lock = GameBridge.Value(g, "steeringLock"), Speed = GameBridge.Value(g, "steeringSpeed"), Folds = speed > 0 && hinge != null ? Mathf.Abs(degrees) / speed : 0f, Shared = GameBridge.Place(g, "strutRotationTransform") == null });
                 if (hinge == null) continue;
                 var angles = GameBridge.Vector(g, "hingeBaseAngles");
                 var gear = new Gear
@@ -81,6 +97,110 @@ namespace Debrief
                 gear.Doors = doors.ToArray(); gear.Links = links.ToArray();
                 gears.Add(gear);
             }
+        }
+
+        private void AddWheel(object wheel, float radius)
+        {
+            var t = wheel is Transform own ? own : wheel is GameObject o && o != null ? o.transform : null;
+            if (t != null) wheels.Add(new Wheel { T = t, Rest = t.localRotation, Radius = radius > 0.02f ? radius : 0.3f });
+        }
+
+        private void ReadWheels(GameObject model)
+        {
+            foreach (var v in GameBridge.Find(model, "GroundVehicle")) { float radius = GameBridge.Value(v, "wheelRadius"); foreach (var w in GameBridge.List(v, "wheels")) AddWheel(w, radius); }
+        }
+
+        /// <summary>Follows a wished value no faster than the machinery can, starting a few seconds back so that every moment always looks the same.</summary>
+        private static float Late(float t, float rate, float most, Func<float, float> wish)
+        {
+            if (rate <= 0f) return wish(t);
+            float back = Mathf.Min(5f, most / rate + 0.1f), step = back / 20f, now = wish(t - back);
+            for (int i = 1; i <= 20; i++) now = Mathf.MoveTowards(now, wish(t - back + i * step), rate * step);
+            return now;
+        }
+        private static Controls Stick(Track k, float t) => k.ControlsAt(t, out var c) ? c : new Controls { Axis = 1f, Throttle = 0.75f };
+
+        /// <summary>Exhausts that move with the stick, and engines that swivel for a short take-off or a hover. The numbers and formulas are the game's.</summary>
+        private void ReadVectoring(GameObject model)
+        {
+            foreach (var kind in new[] { "Turbojet", "Turbofan" })
+                foreach (var e in GameBridge.Find(model, kind))
+                    foreach (var o in GameBridge.List(e, "vectoringTransforms"))
+                        if (o is Transform t) nozzles.Add(new Nozzle { T = t, Angle = GameBridge.Vector(e, "thrustVectoring"), Gain = GameBridge.Vector(e, "thrustVectoringGain"), TopSpeed = GameBridge.Value(e, "thrustVectoringMaxAirspeed") });
+            foreach (var d in GameBridge.Find(model, "SwivelDuctSystem"))
+            {
+                float rate = GameBridge.Value(d, "swivelSpeed"), doorRate = GameBridge.Value(d, "thrustDoorSpeed");
+                float Swivel(Track k, float t) => Late(t, rate, 1f, s => 1f - Stick(k, s).Axis);
+                float Doors(Track k, float t) => Late(t, doorRate, 1f, s => Stick(k, s).Axis < 0.995f ? 1f : 0f);
+                foreach (var b in GameBridge.List(d, "bearings"))
+                {
+                    if (!(GameBridge.Place(b, "transform") is Transform t)) continue;
+                    Vector3 low = GameBridge.Vector(b, "minAngles"), high = GameBridge.Vector(b, "maxAngles"), yaw = GameBridge.Vector(b, "yawFactor");
+                    var bend = GameBridge.Read(b, "useCurve") is bool u && u && GameBridge.Read(b, "adjustmentCurve") is AnimationCurve a ? new AnimationCurve(a.keys) : null;
+                    movers.Add(new Mover { T = t, At = (k, s) => { float x = Swivel(k, s); return (Vector3.Lerp(low, high, bend != null ? bend.Evaluate(x) : x) + yaw * Stick(k, s).Yaw, null); } });
+                }
+                foreach (var p in GameBridge.List(d, "movingPanels"))
+                {
+                    if (!(GameBridge.Place(p, "transform") is Transform t)) continue;
+                    Vector3 turn0 = GameBridge.Vector(p, "minRotation"), turn1 = GameBridge.Vector(p, "maxRotation"), at0 = GameBridge.Vector(p, "minPosition"), at1 = GameBridge.Vector(p, "maxPosition");
+                    movers.Add(new Mover { T = t, At = (k, s) => { float x = Swivel(k, s); return (Vector3.Lerp(turn0, turn1, x), Vector3.Lerp(at0, at1, x)); } });
+                }
+                foreach (var p in GameBridge.List(d, "thrustDoors"))
+                {
+                    if (!(GameBridge.Place(p, "transform") is Transform t)) continue;
+                    Vector3 shut = GameBridge.Vector(p, "minAngle"), open = GameBridge.Vector(p, "maxAngle");
+                    movers.Add(new Mover { T = t, At = (k, s) => (Vector3.Lerp(shut, open, Doors(k, s)), null) });
+                }
+            }
+            foreach (var d in GameBridge.Find(model, "DuctedThrustSystem"))
+            {
+                float most = GameBridge.Value(d, "swivelLimit"), slow = GameBridge.Value(d, "minSpeedForForward"), intake = GameBridge.Value(d, "intakeDoorSpeedThreshold");
+                float Down(Track k, float t) => Late(t, 40f, most, s =>
+                {
+                    float wish = (1f - Stick(k, s).Axis) * most; var p = k.At(s);
+                    // Slow and in the air, it never points the thrust straight back.
+                    bool flies = (p.Flags & SampleFlags.GearDown) == 0 || Mathf.Abs(p.Vel.Y) > 1.2f;
+                    return Mathf.Clamp(flies && p.Vel.Length < slow ? Mathf.Max(wish, 45f) : wish, 0f, most);
+                });
+                foreach (var o in GameBridge.List(d, "swivelTransforms"))
+                {
+                    if (!(GameBridge.Place(o, "transform") is Transform t)) continue;
+                    float degrees = GameBridge.Value(o, "swivelDegrees"), gain = GameBridge.Value(o, "swivelGain"), yaw = GameBridge.Value(o, "yawSwivel");
+                    if (Mathf.Abs(degrees) < 0.01f) continue;
+                    movers.Add(new Mover { T = t, At = (k, s) =>
+                    {
+                        float a = Down(k, s) * Mathf.Deg2Rad, angle = Mathf.Atan2(Mathf.Sin(a), Mathf.Cos(a) + yaw * Stick(k, s).Yaw) * Mathf.Rad2Deg;
+                        return (new Vector3(degrees * Mathf.Clamp01(angle / degrees) * gain, 0f, 0f), null);
+                    } });
+                }
+                foreach (var o in GameBridge.List(d, "intakeDoors"))
+                    if (GameBridge.Place(o, "hinge") is Transform t) { var open = GameBridge.Vector(o, "openAngle"); movers.Add(new Mover { T = t, At = (k, s) => (open * Late(s, 1f, 1f, x => k.At(x).Vel.Length < intake ? 1f : 0f), null) }); }
+            }
+        }
+
+        /// <summary>What the pilot sees and holds.</summary>
+        private void ReadCabin(GameObject model)
+        {
+            var craft = GameBridge.Find(model, "Aircraft"); foreach (var a in craft) eye = GameBridge.Place(a, "cockpitViewPoint");
+            inside.AddRange(GameBridge.RenderersNamed(model, "cockpitRenderers")); outside.AddRange(GameBridge.RenderersNamed(model, "exteriorRenderers"));
+            // The pilot's own head would be in the way.
+            foreach (var p in GameBridge.Find(model, "Pilot")) if (GameBridge.Read(p, "skinnedMeshRenderer") is Renderer r && r != null && r.enabled && !outside.Contains(r)) outside.Add(r);
+            foreach (var c in GameBridge.Find(model, "Cockpit"))
+            {
+                foreach (var j in GameBridge.List(c, "joysticks")) if (GameBridge.Place(j, "transform") is Transform t) grips.Add(new Grip { T = t, Range = GameBridge.Value(j, "range"), Stick = true });
+                foreach (var j in GameBridge.List(c, "throttles")) if (GameBridge.Place(j, "transform") is Transform t) grips.Add(new Grip { T = t, Range = GameBridge.Value(j, "range"), Slides = GameBridge.Read(j, "motion") is bool m && m });
+            }
+        }
+
+        /// <summary>Swaps the outside of the cockpit for its inside, as the game does for whoever sits in it.</summary>
+        public void Sit(bool on)
+        {
+            if (seated == on) return;
+            seated = on;
+            // Afterwards everything is as it was, so that a pilot who has ejected does not come back.
+            if (on) before = Array.ConvertAll(outside.ToArray(), r => r != null && r.enabled);
+            foreach (var r in inside) if (r != null) r.enabled = on;
+            for (int i = 0; i < outside.Count; i++) if (outside[i] != null) outside[i].enabled = !on && before[i];
         }
 
         private void ReadBlades(GameObject model)
@@ -267,6 +387,15 @@ namespace Debrief
             foreach (var s in surfaces) { var c = s; c.T = M(s.T); c.Upper = M(s.Upper); c.Lower = M(s.Lower); if (c.T != null) rig.surfaces.Add(c); }
             foreach (var b in burners) { var c = b; c.Flame = C(b.Flame); c.Glow = C(b.Glow); if (c.Glow != null) c.Metal = c.Glow.material; rig.burners.Add(c); }
             foreach (var g in glows) { var c = g; c.Light = C(g.Light); if (c.Light != null) rig.glows.Add(c); }
+            foreach (var w in wheels) { var c = w; c.T = M(w.T); if (c.T != null) rig.wheels.Add(c); }
+            foreach (var s in steerings) { var c = s; c.T = M(s.T); if (c.T != null) rig.steerings.Add(c); }
+            foreach (var n in nozzles) { var c = n; c.T = M(n.T); if (c.T != null) rig.nozzles.Add(c); }
+            foreach (var m in movers) { var c = m; c.T = M(m.T); if (c.T != null) rig.movers.Add(c); }
+            foreach (var g in grips) { var c = g; c.T = M(g.T); if (c.T != null) rig.grips.Add(c); }
+            foreach (var r in inside) if (C(r) is Renderer own && own != null) rig.inside.Add(own);
+            foreach (var r in outside) if (C(r) is Renderer own && own != null) rig.outside.Add(own);
+            if (M(eye) is Transform seat) { rig.eye = seat; rig.Eye = copy.InverseTransformPoint(seat.position); }
+            if (rig.wheels.Count > 0) rig.rolling = new Rolling(track);
             foreach (var w in weapons) rig.weapons.Add(w != null && M(w.transform) is Transform t ? t.gameObject : null);
             // Only the parts that something happened to.
             foreach (var l in limbs)
@@ -296,6 +425,7 @@ namespace Debrief
             Burn(track, t);
             bool down = track.GearDown(t, out float since);
             if (surfaces.Count > 0 && track.ControlsAt(t - 0.05f, out var c)) Steer(c, down, since);
+            Roll(track, t, down, since); Vector(track, t, down);
             foreach (var g in gears)
             {
                 // Down: doors open for a second, then the leg swings out. Up: the leg first, then the doors.
@@ -313,6 +443,43 @@ namespace Debrief
                     if (l.Fold != Vector3.zero) l.T.localEulerAngles = Vector3.Lerp(Vector3.zero, l.Fold, fold);
                 }
             }
+        }
+
+        private void Roll(Track track, float t, bool down, float since)
+        {
+            if (rolling != null)
+            {
+                float metres = rolling.MetresAt(t);
+                foreach (var w in wheels) w.T.localRotation = w.Rest * Quaternion.AngleAxis(Mathf.Repeat(metres / w.Radius * Mathf.Rad2Deg, 360f), Vector3.right);
+            }
+            foreach (var s in steerings)
+            {
+                // While the leg folds, the same part may be turned by that.
+                bool ready = down && (since == float.PositiveInfinity || since > s.Folds + 1f);
+                if (!ready && s.Shared) continue;
+                float angle = 0f; for (int i = 0; ready && i < 4; i++) angle += Stick(track, t - i * 0.08f).Yaw * 0.25f;
+                s.T.localEulerAngles = new Vector3(0f, Mathf.Clamp(angle * s.Lock, -Mathf.Abs(s.Lock), Mathf.Abs(s.Lock)), 0f);
+            }
+        }
+
+        private void Vector(Track track, float t, bool gearDown)
+        {
+            if (nozzles.Count > 0)
+            {
+                float speed = track.At(t).Vel.Length; Controls c = Stick(track, t), before = Stick(track, t - 0.12f); bool dead = t >= track.DestroyedAt;
+                foreach (var n in nozzles)
+                {
+                    float Turned(Controls s) => -Mathf.Clamp(s.Pitch * n.Gain.x, -1f, 1f) * n.Angle.x - Mathf.Clamp(s.Roll * n.Gain.z, -1f, 1f) * n.Angle.z;
+                    float x = (Turned(c) + Turned(before)) * 0.5f, y = gearDown ? 0f : -Mathf.Clamp((c.Yaw + before.Yaw) * 0.5f, -1f, 1f) * n.Angle.y;
+                    n.T.localEulerAngles = dead || n.TopSpeed > 0f && speed > n.TopSpeed ? Vector3.zero : new Vector3(Mathf.Clamp(x, -20f, 20f), y, 0f);
+                }
+            }
+            foreach (var m in movers) { var (turn, place) = m.At(track, t); if (turn is Vector3 a) m.T.localEulerAngles = a; if (place is Vector3 p) m.T.localPosition = p; }
+            if (!seated || grips.Count == 0) return;
+            var hands = Stick(track, t);
+            foreach (var g in grips)
+                if (g.Stick) g.T.localEulerAngles = new Vector3(hands.Pitch * g.Range, 0f, -hands.Roll * g.Range);
+                else if (g.Slides) g.T.localPosition = new Vector3(0f, 0f, hands.Throttle * g.Range); else g.T.localEulerAngles = new Vector3(hands.Throttle * g.Range, 0f, 0f);
         }
 
         /// <summary>Damage marks, and parts that have come off. A part's own parent is always handled before it.</summary>

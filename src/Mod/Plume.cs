@@ -46,8 +46,9 @@ namespace Debrief
             : this(source, nozzle, body, air, track.At, track.Start, Mathf.Min(track.LastSample, track.End), track.Index, rate, attached, carried, emit) { }
 
         /// <param name="path">Where the thing that smokes is at any moment.</param>
+        /// <param name="lasts">The longest a puff lives, when that is longer than the effect itself says.</param>
         /// <param name="salt">Any number of its own, so that no two plumes look the same.</param>
-        public Plume(ParticleSystem source, Transform nozzle, Transform body, Transform air, Func<float, Core.Pose> path, float from, float until, int salt, float rate, bool attached, bool carried, Func<float, float, Puff> emit)
+        public Plume(ParticleSystem source, Transform nozzle, Transform body, Transform air, Func<float, Core.Pose> path, float from, float until, int salt, float rate, bool attached, bool carried, Func<float, float, Puff> emit, float lasts = 0f)
         {
             this.path = path; this.from = from; this.until = until; this.salt = salt; this.emit = emit; this.attached = attached; this.carried = carried;
             offset = body.InverseTransformPoint(nozzle.position); direction = body.InverseTransformDirection(source.transform.forward);
@@ -57,7 +58,7 @@ namespace Debrief
             life = new Span(main.startLifetime); size = new Span(main.startSize); speed = new Span(main.startSpeed); turn = new Span(main.startRotation);
             var tint = main.startColor;
             for (int i = 0; i < colors.Length; i++) colors[i] = tint.Evaluate(0, i / (colors.Length - 1f));
-            longest = Mathf.Clamp(life.Most, 0.05f, 40f);
+            longest = Mathf.Clamp(Mathf.Max(life.Most, lasts), 0.05f, 40f);
             this.rate = Mathf.Clamp(rate, 0.5f, Mathf.Min(200f, 1500f / longest));
             puffs = new Left[Mathf.CeilToInt(this.rate * longest) + 2];
             for (int i = 0; i < puffs.Length; i++) puffs[i].Number = int.MinValue;

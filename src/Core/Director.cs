@@ -8,7 +8,7 @@ namespace Debrief.Core
     {
         public readonly HashSet<CameraKind> Angles = new HashSet<CameraKind> { CameraKind.Flyby, CameraKind.Chase, CameraKind.Wing, CameraKind.Front };
         public bool Launches = true, Missiles = true, Kills = true, Flying = true, PlayersOnly = false, Impact = false;
-        /// <summary>Choose what to look at: targets, incoming missiles and enemies close by.</summary>
+        /// <summary>Choose what to look at: targets and enemies close by.</summary>
         public bool Aims = true;
         public float ShotLength = 9f;
         /// <summary>Choose the length of each shot by what happens in it, instead of ShotLength.</summary>
@@ -27,8 +27,10 @@ namespace Debrief.Core
     /// <summary>Plans the automatic "Ace Combat" edit: who to watch, when, from where, and what else belongs in the picture.</summary>
     public static class Director
     {
-        // Something to look at that is nearer is in the way of the camera, and further away it is only a dot.
-        private const float Near = 120f, Far = 12000f;
+        // Something to look at that is nearer is in the way of the camera.
+        private const float Near = 120f;
+        /// <summary>Further away than this it is only a dot, and the picture would be of empty sky.</summary>
+        private static float Far(Track k) => Math.Max(2500f, Math.Min(12000f, k.Size * 250f));
 
         public static List<Cut> Plan(Recording rec, Analysis analysis, DirectorOptions options = null)
         {
@@ -69,8 +71,8 @@ namespace Debrief.Core
                 if (open < ride && o.Launches) cuts.Add(new Cut { Start = open, End = ride, Camera = o.Pick(CameraKind.Chase), Subject = s.Shooter, Look = o.Aims && Fits(s.Shooter, e.Subject, open) && Fits(s.Shooter, e.Subject, ride) ? e.Subject : null });
                 float cutToVictim = Math.Max(ride, impact - (o.Impact ? Strike.Lead : 1.5f));
                 // The missile's own shot always chases it: the other angles are made for aircraft.
-                if (cutToVictim > ride && o.Missiles) cuts.Add(new Cut { Start = ride, End = cutToVictim, Camera = CameraKind.Chase, Subject = s.Weapon, Look = o.Aims ? e.Subject : null });
-                float close = Math.Min(rec.Duration, Math.Max(impact, e.T) + (o.Impact ? 6f : o.Dynamic && e.Subject.IsFlyer ? Falls(e.Subject, e.T) : 4f));
+                if (cutToVictim > ride && o.Missiles) cuts.Add(new Cut { Start = ride, End = cutToVictim, Camera = CameraKind.Chase, Subject = s.Weapon, Look = o.Aims && e.Subject.Kind != UnitKind.Missile ? e.Subject : null });
+                float close = Math.Min(rec.Duration, Math.Max(impact, e.T) + (o.Impact ? 8f : o.Dynamic && e.Subject.IsFlyer ? Falls(e.Subject, e.T) : 4f));
                 // A camera right behind a vehicle sees nothing but fire, so those are watched from the side of the road.
                 var angle = o.Impact ? CameraKind.Impact : e.Subject.IsFlyer ? o.Pick(CameraKind.Chase) : CameraKind.Flyby;
                 if (o.Kills) cuts.Add(new Cut { Start = cutToVictim, End = close, Camera = angle, Subject = e.Subject, Shot = s });
@@ -90,23 +92,21 @@ namespace Debrief.Core
         private static int Interest(ReplayEvent e) =>
             (e.Subject.IsFlyer ? 4 : 0) + (e.Other != null && e.Other.Player != "" ? 2 : 0) + (e.Subject.Player != "" ? 2 : 0);
 
-        /// <summary>Whether both can be in one picture.</summary>
+        /// <summary>Whether both can be in one picture. A missile never counts: it cannot be seen until the moment it arrives.</summary>
         private static bool Fits(Track k, Track other, float t)
         {
-            if (k == null || other == null || k == other || !k.ExistsAt(t) || !other.ExistsAt(t)) return false;
+            if (k == null || other == null || k == other || other.Kind == UnitKind.Missile || !k.ExistsAt(t) || !other.ExistsAt(t)) return false;
             float d = Vec3.Distance(k.At(t).Pos, other.At(t).Pos);
-            return d > Near && d < Far;
+            return d > Near && d < Far(other);
         }
 
-        /// <summary>What belongs in the picture with this unit: a missile that is about to arrive, then its target, then an enemy aircraft close by.</summary>
+        /// <summary>What belongs in the picture with this unit: the aircraft it is after, then an enemy aircraft close by, then a target on the ground.</summary>
         private static Track Partner(Recording rec, Analysis analysis, Track k, float from, float to)
         {
             float mid = (from + to) / 2;
-            foreach (var s in analysis.Shots)
-                if (s.Target == k && s.Launch < mid && s.End > mid && s.End < to + 6f && Fits(k, s.Weapon, mid) && Vec3.Distance(k.At(mid).Pos, s.Weapon.At(mid).Pos) < 5000f) return s.Weapon;
             var target = analysis.TargetOf(rec, k, mid);
             // One that is only selected for a moment would make the camera swing about.
-            if (target != null && analysis.TargetOf(rec, k, from + 0.5f) == target && Fits(k, target, from + 0.5f) && Fits(k, target, mid) && Fits(k, target, to)) return target;
+            if (target != null && analysis.TargetOf(rec, k, from + 0.5f) == target && Fits(k, target, from + 0.5f) && Fits(k, target, mid) && Fits(k, target, to)) { if (target.IsFlyer || !k.IsFlyer) return target; } else target = null;
             if (!k.IsFlyer) return null;
             Track found = null; float best = 4000f;
             foreach (var e in rec.Tracks)
@@ -114,7 +114,7 @@ namespace Debrief.Core
                 if (!e.IsFlyer || e.Side == k.Side || e.Side == "" || !e.AliveAt(mid) || !Fits(k, e, from) || !Fits(k, e, to)) continue;
                 float d = Vec3.Distance(k.At(mid).Pos, e.At(mid).Pos); if (d < best) { best = d; found = e; }
             }
-            return found;
+            return found ?? target;
         }
 
         /// <summary>How much happens around a unit in this stretch of time.</summary>
@@ -155,8 +155,11 @@ namespace Debrief.Core
             var seen = new Dictionary<Track, float>();
             var angles = new[] { CameraKind.Flyby, CameraKind.Chase, CameraKind.Wing, CameraKind.Front, CameraKind.Nose }.Where(o.Angles.Contains).ToArray();
             if (angles.Length == 0) angles = new[] { CameraKind.Chase };
+            // With nothing to look at, an aircraft going past shows more than a camera that hangs behind it.
+            var quiet = o.Aims ? new[] { CameraKind.Flyby, CameraKind.Wing, CameraKind.Flyby, CameraKind.Front, CameraKind.Flyby, CameraKind.Chase, CameraKind.Nose }.Where(o.Angles.Contains).ToArray() : angles;
+            if (quiet.Length == 0) quiet = angles;
             float length = Math.Max(2f, o.ShotLength);
-            int turn = 0, view = 0, pair = 0;
+            int turn = 0, view = 0, pair = 0, calm = 0;
             float at = 0;
 
             Track Cast(float end)
@@ -191,14 +194,19 @@ namespace Debrief.Core
                         float busy = who != null ? Action(rec, analysis, who, at, end) : 0f;
                         wish = Math.Max(4.5f, Math.Min(14f, 15f - 1.7f * busy)) * (1f + 0.1f * (all.Count % 3 - 1));
                         // An aircraft that passes by is gone after a while.
-                        if (angles[turn % angles.Length] == CameraKind.Flyby) wish = Math.Min(wish, 8f);
+                        if (quiet[calm % quiet.Length] == CameraKind.Flyby) wish = Math.Min(wish, 8f);
                     }
                     end = until - at < wish * 1.55f ? until : at + wish; mid = (at + end) / 2; who = Who();
                     if (who != null)
                     {
-                        var cut = new Cut { Start = at, End = end, Camera = angles[turn++ % angles.Length], Subject = who };
+                        var cut = new Cut { Start = at, End = end, Subject = who }; turn++;
                         var with = o.Aims && end - at > 2f ? Partner(rec, analysis, who, at, end) : null;
-                        if (with != null) Together(ref cut, with, o, turn);
+                        if (with == null || !Together(ref cut, with, o, turn))
+                        {
+                            cut.Camera = quiet[calm++ % quiet.Length];
+                            // Nothing goes past while it stands on the ground.
+                            if (cut.Camera == CameraKind.Flyby && who.IsFlyer && who.ExistsAt(mid) && who.At(mid).Vel.Length < 15f) cut.Camera = quiet.FirstOrDefault(k => k != CameraKind.Flyby);
+                        }
                         if (cut.Camera == CameraKind.Chase) { cut.Framing = cut.Look != null ? pairs[pair++ % pairs.Length] : o.Aims ? views[view++ % views.Length] : default; }
                         all.Add(cut); seen[who] = end;
                     }
@@ -211,14 +219,14 @@ namespace Debrief.Core
         }
 
         /// <summary>Picks an angle that has both in it: over the shoulder of the subject, or along its wing when the other one is ahead.</summary>
-        private static void Together(ref Cut cut, Track with, DirectorOptions o, int turn)
+        private static bool Together(ref Cut cut, Track with, DirectorOptions o, int turn)
         {
             float mid = (cut.Start + cut.End) / 2; var me = cut.Subject.At(mid); var to = (with.At(mid).Pos - me.Pos).Normalized;
             bool ahead = Vec3.Dot(me.Rot.Rotate(new Vec3(0, 0, 1)), to) > 0.35f;
-            if (ahead && cut.Subject.IsFlyer && turn % 2 == 0 && o.Angles.Contains(CameraKind.Wing)) cut.Camera = CameraKind.Wing;
+            if (ahead && cut.Subject.IsFlyer && turn % 3 != 0 && o.Angles.Contains(CameraKind.Wing)) cut.Camera = CameraKind.Wing;
             else if (o.Angles.Count == 0 || o.Angles.Contains(CameraKind.Chase)) cut.Camera = CameraKind.Chase;
-            else return;
-            cut.Look = with;
+            else return false;
+            cut.Look = with; return true;
         }
     }
 }

@@ -15,7 +15,7 @@ namespace Debrief
             CardLit = Hex(0x1E2A35), Amber = Hex(0xFFC861), Red = Hex(0xF0806A), Chosen = Hex(0x17394B), ChosenEdge = Hex(0x3289B2);
 
         public static GUISkin Own;
-        public static GUIStyle Text, Small, Right, SmallRight, SmallMiddle, Middle, Title, Big, Caption, Button, Lit, Primary, Danger, Tab, TabLit, Row, Field, Wrap, WrapSmall, Panel, Sheet, Inset, Tile, Track, Thumb, Knob, None;
+        public static GUIStyle Text, Small, Right, SmallRight, SmallMiddle, Middle, Title, Big, Caption, Button, Lit, Primary, Danger, Tab, TabLit, Row, Field, Wrap, WrapSmall, Panel, Sheet, Inset, Tile, Track, Thumb, Knob, None, Hud, HudRight, HudMiddle;
         private static readonly Dictionary<string, Texture2D> signs = new Dictionary<string, Texture2D>();
         public static Texture2D White;
 
@@ -40,6 +40,8 @@ namespace Debrief
             Title = Words(19, Ink, strong, TextAnchor.UpperLeft); Big = Words(24, Ink, strong, TextAnchor.UpperLeft); Caption = Words(12, Muted, strong, TextAnchor.UpperLeft);
             Wrap = new GUIStyle(Text) { wordWrap = true }; WrapSmall = new GUIStyle(Small) { wordWrap = true };
             None = new GUIStyle();
+            var stencil = Letters("Consolas", "Lucida Console", "Segoe UI Semibold", "Arial"); GUIStyle Glass(TextAnchor at) { var s = Words(18, Color.white, stencil, at); s.clipping = TextClipping.Overflow; return s; }
+            Hud = Glass(TextAnchor.MiddleLeft); HudMiddle = Glass(TextAnchor.MiddleCenter); HudRight = Glass(TextAnchor.MiddleRight);
 
             GUIStyle Press(Color fill, Color edge, Color over, Color down, Color words, Font f, int round)
             {
@@ -130,6 +132,7 @@ namespace Debrief
             Add("closed", Stroke(P(0.36f, 0.22f), P(0.66f, 0.52f), 0.11f), Stroke(P(0.66f, 0.48f), P(0.36f, 0.78f), 0.11f));
             Add("open", Stroke(P(0.22f, 0.36f), P(0.52f, 0.66f), 0.11f), Stroke(P(0.48f, 0.66f), P(0.78f, 0.36f), 0.11f));
             Add("cross", Stroke(P(0.24f, 0.24f), P(0.76f, 0.76f), 0.11f), Stroke(P(0.76f, 0.24f), P(0.24f, 0.76f), 0.11f));
+            Add("pin", Box(0.28f, 0.1f, 0.72f, 0.22f), Box(0.37f, 0.22f, 0.63f, 0.5f), new[] { P(0.37f, 0.42f), P(0.63f, 0.42f), P(0.8f, 0.6f), P(0.2f, 0.6f) }, Box(0.46f, 0.6f, 0.54f, 0.92f));
             Add("diamond", new[] { P(0.5f, 0.06f), P(0.94f, 0.5f), P(0.5f, 0.94f), P(0.06f, 0.5f) });
         }
 

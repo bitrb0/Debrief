@@ -8,8 +8,8 @@ namespace Debrief
     /// <summary>Everything the player can change in the replay itself. Kept in the mod's settings file between games.</summary>
     internal static class Settings
     {
-        public static ConfigEntry<bool> Cinematic, SlowHits, ImpactView, RideMissiles, FollowTarget, Launches, Missiles, Kills, Flying, PlayersOnly, WholeBattle, Aims, DynamicShots, FoldTools, FoldUnits, FoldNumbers, FoldLists, FoldZoom, FoldBar;
-        public static ConfigEntry<float> Distance, Height, Side, Lens, Delay, Shake, MotionBlur, Focus, Detail, Volume, ShotLength, TrailWidth;
+        public static ConfigEntry<bool> Cinematic, SlowHits, ImpactView, RideMissiles, FollowTarget, Launches, Missiles, Kills, Flying, PlayersOnly, WholeBattle, Aims, DynamicShots, Hud, MenuButton, FoldTools, FoldUnits, FoldNumbers, FoldLists, FoldZoom, FoldBar;
+        public static ConfigEntry<float> Distance, Height, Side, Lens, Delay, Shake, MotionBlur, Focus, Detail, Volume, ShotLength, TrailWidth, Haze;
         public static ConfigEntry<ChaseStyle> Chase;
         public static ConfigEntry<int> KeepDays;
         public static readonly Dictionary<CameraKind, ConfigEntry<bool>> Angles = new Dictionary<CameraKind, ConfigEntry<bool>>();
@@ -37,11 +37,14 @@ namespace Debrief
             Detail = Range("Look", "Detail", 1.5f, 1f, 4f, "Keeps full detail on objects that are further away, in Cinematic mode. Lower this if replays stutter.");
             Volume = Range("Sound", "Volume", 0.8f, 0f, 1f, "How loud replays are.");
             TrailWidth = Range("Look", "TrailWidth", 1f, 0.3f, 4f, "How thick flight and missile trails are in Tactical mode.");
+            Haze = Range("Look", "DistantHaze", 0.3f, 0f, 1f, "How much of the game's haze hides what is far away. 1 is as in the game, 0 is none.");
+            Hud = f.Bind("Look", "Instruments", true, "Shows the instruments in the Cockpit view, and turns the Nose view into a gun camera.");
+            MenuButton = f.Bind("Display", "MenuButton", true, "Shows a button for the replay window in the game's main menu.");
             Launches = f.Bind("Director", "Launches", true, "Show the shooter just before a launch."); Missiles = f.Bind("Director", "Missiles", true, "Ride along with missiles.");
             Kills = f.Bind("Director", "Kills", true, "Show the target when it is hit."); Flying = f.Bind("Director", "Flying", true, "Show aircraft flying between fights.");
             WholeBattle = f.Bind("Director", "WholeBattle", false, "Off: the director stays with the selected aircraft and what it fires. On: it cuts to fights anywhere on the map.");
             PlayersOnly = f.Bind("Director", "PlayersOnly", false, "With WholeBattle on: only show fights that involve a player.");
-            Aims = f.Bind("Director", "LookAtTargets", true, "The director turns the camera to targets, incoming missiles and enemies close by, and varies its angles.");
+            Aims = f.Bind("Director", "LookAtTargets", true, "The director turns the camera to targets and enemies close by, and varies its angles.");
             DynamicShots = f.Bind("Director", "DynamicShots", true, "The director chooses how long each shot lasts: short in a fight, long in quiet flight. Off: ShotLength counts.");
             FoldTools = f.Bind("Tactical", "FoldTools", false, "The buttons at the top are folded away."); FoldUnits = f.Bind("Tactical", "FoldUnits", false, "The list of units is folded away."); FoldNumbers = f.Bind("Tactical", "FoldNumbers", false, "The numbers of the followed unit are folded away.");
             FoldLists = f.Bind("Tactical", "FoldLists", false, "The list of shots and kills is folded away."); FoldZoom = f.Bind("Tactical", "FoldZoom", false, "The zoom slider is folded away."); FoldBar = f.Bind("Tactical", "FoldBar", false, "Only the timeline is left of the bar at the bottom.");
@@ -61,6 +64,6 @@ namespace Debrief
         /// <summary>Dragging a slider changes a setting many times a second, so the file is only written when the replay closes.</summary>
         public static void HoldSaving(bool hold) { file.SaveOnConfigSet = !hold; if (!hold) file.Save(); }
 
-        public static void ResetSliders() { foreach (var e in new[] { Distance, Height, Side, Lens, Delay, Shake, MotionBlur, Focus, Detail, Volume, TrailWidth, ShotLength }) e.Value = (float)e.DefaultValue; }
+        public static void ResetSliders() { foreach (var e in new[] { Distance, Height, Side, Lens, Delay, Shake, MotionBlur, Focus, Detail, Volume, TrailWidth, Haze, ShotLength }) e.Value = (float)e.DefaultValue; }
     }
 }
