@@ -9,7 +9,7 @@ namespace Debrief
     internal static class Settings
     {
         public static ConfigEntry<bool> Cinematic, SlowHits, RideMissiles, FollowTarget, Launches, Missiles, Kills, Flying, PlayersOnly;
-        public static ConfigEntry<float> Distance, Height, Side, Lens, Delay, Shake, MotionBlur, Focus, Detail, Volume, ShotLength, TrailWidth;
+        public static ConfigEntry<float> Distance, Height, Side, Lens, Delay, Shake, MotionBlur, Focus, Detail, Volume, ShotLength, TrailWidth, EngineGlow;
         public static ConfigEntry<ChaseStyle> Chase;
         public static ConfigEntry<int> KeepDays;
         public static readonly Dictionary<CameraKind, ConfigEntry<bool>> Angles = new Dictionary<CameraKind, ConfigEntry<bool>>();
@@ -35,6 +35,7 @@ namespace Debrief
             Focus = Range("Look", "BackgroundBlur", 0f, 0f, 1f, "Blurs what is not at the distance of the aircraft, in Cinematic mode.");
             Detail = Range("Look", "Detail", 1.5f, 1f, 4f, "Keeps full detail on objects that are further away, in Cinematic mode. Lower this if replays stutter.");
             Volume = Range("Sound", "Volume", 0.8f, 0f, 1f, "How loud replays are.");
+            EngineGlow = Range("Look", "EngineGlow", 1f, 0f, 1.5f, "How bright the engine nozzle glows with the afterburner on. 1 is the game's own brightness. The flame itself does not change.");
             TrailWidth = Range("Look", "TrailWidth", 1f, 0.3f, 4f, "How thick flight and missile trails are in Tactical mode.");
             Launches = f.Bind("Director", "Launches", true, "Show the shooter just before a launch."); Missiles = f.Bind("Director", "Missiles", true, "Ride along with missiles.");
             Kills = f.Bind("Director", "Kills", true, "Show the target when it is hit."); Flying = f.Bind("Director", "Flying", true, "Show aircraft flying between fights.");
@@ -54,6 +55,6 @@ namespace Debrief
         /// <summary>Dragging a slider changes a setting many times a second, so the file is only written when the replay closes.</summary>
         public static void HoldSaving(bool hold) { file.SaveOnConfigSet = !hold; if (!hold) file.Save(); }
 
-        public static void ResetCamera() { foreach (var e in new[] { Distance, Height, Side, Lens, Delay, Shake, MotionBlur, Focus, Detail, TrailWidth }) e.Value = (float)e.DefaultValue; }
+        public static void ResetCamera() { foreach (var e in new[] { Distance, Height, Side, Lens, Delay, Shake, MotionBlur, Focus, Detail, TrailWidth, EngineGlow }) e.Value = (float)e.DefaultValue; }
     }
 }

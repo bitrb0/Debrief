@@ -386,6 +386,7 @@ namespace Debrief
             if (Input.GetMouseButtonDown(1) && !MouseOnPanel) dragging = true;
             if (!Input.GetMouseButton(1)) dragging = false;
 
+            StepFrames();
             if (Input.GetKeyDown(KeyCode.Space)) TogglePlay();
             if (Input.GetKeyDown(KeyCode.LeftArrow)) Jump(time - Step);
             if (Input.GetKeyDown(KeyCode.RightArrow)) Jump(time + Step);
@@ -420,6 +421,22 @@ namespace Debrief
             if (!playing && reverse && time <= 0) reverse = false;
             playing = !playing;
         }
+        // ---- one frame at a time ----
+
+        /// <summary>As long as a frame of a 30 per second film. The recording has fewer snapshots than that, and the movement between them is worked out.</summary>
+        private const float Frame = 1f / 30f;
+        private int stepping, heldWay, heldOn = -9; private float nextStep;
+
+        /// <summary>A press goes one frame. Holding it goes on slowly after a moment.</summary>
+        private void StepFrames()
+        {
+            int way = Input.GetKey(KeyCode.Period) ? 1 : Input.GetKey(KeyCode.Comma) ? -1 : Time.frameCount - heldOn <= 1 ? heldWay : 0;
+            bool fresh = way != stepping; stepping = way;
+            if (way == 0 || !fresh && Time.unscaledTime < nextStep) return;
+            nextStep = Time.unscaledTime + (fresh ? 0.4f : 0.08f);
+            playing = false; Jump((Mathf.Round(time / Frame) + way) * Frame);
+        }
+
         private void Jump(float to) => time = Mathf.Clamp(to, 0, rec.Duration);
         private void Use(CameraKind kind) { director = false; if (kind == CameraKind.Free) rig.StartFree(); else { rig.Kind = kind; rig.ResetView(); } }
 

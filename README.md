@@ -1,8 +1,8 @@
-# Debrief 0.7.0
+# Debrief 0.7.1
 
 An in-game replay mode for Nuclear Option with two modes: **Cinematic** (a clean picture with film cameras) and **Tactical** (labels, numbers and lists).
 
-New in 0.7.0: ride along with missiles and follow targets without the director, a director that keeps clear of the aircraft after a launch, recordings of about half the size, and locking, renaming and clearing out recordings. It was checked outside the game and has not been seen in the game yet.
+New in 0.7.1: buttons and keys that go one frame back or forward, and an engine glow that is set the same way the game sets it, with a slider. They were checked outside the game and have not been seen in the game yet.
 
 ## Install
 1. You need BepInEx 5, the mod loader that Nuclear Option mods use. If other mods already work, you have it.
@@ -12,11 +12,10 @@ New in 0.7.0: ride along with missiles and follow targets without the director, 
 To remove it, delete `BepInEx/plugins/Debrief`. Recordings are in `Debrief Replays` in the game folder and are yours to delete.
 
 ## What to look at in this version
-1. Press **B** (ride missiles) or **J** (follow target) and play through a few shots. The view should come back to the aircraft each time.
-2. Turn the director on and watch the moment after a launch. The camera should stay outside the aircraft.
-3. In the file list, lock, unlock and rename a recording.
-4. Record something new and compare its size with older files.
-5. If replays stutter, lower **Far detail** under **Camera and director**. When a replay closes, the log says how long each part of Debrief took per frame.
+1. Press the **|<** and **>|** buttons beside Play, or the comma and full stop keys. Each press should pause and go one frame.
+2. Hold one down. After a moment it should keep stepping slowly.
+3. Look at an afterburner from straight behind. The nozzle should glow, but no longer hide behind a ball of light. The flame should look the same as before.
+4. If the glow is still off, move the **Engine glow** slider under **Camera and director**. 100% is meant to match the game.
 
 ## Watching a recording
 Press F9 in the main menu or in any single player mission on the same map, and pick a file. Replays freeze time, so they do not open in multiplayer.
@@ -30,6 +29,7 @@ Current targets are only recorded from 0.5.0 on. For older files the replay goes
 | F9 | Open, close |
 | Space, R | Play or pause, play backwards |
 | Left, Right (+Shift) | Jump 10 s (1 s) |
+| , and . | One frame back or forward (1/30 s). Hold to keep going |
 | Up, Down | Faster, slower (0.1x to 16x) |
 | N | Next kill |
 | Tab | Next aircraft |
@@ -50,9 +50,9 @@ Current targets are only recorded from 0.5.0 on. For older files the replay goes
 
 "Lock" moves a recording to **Saved Recordings** and protects it. Recordings that are not locked are deleted when they are older than 30 days. This happens when the game starts, and the log names each file. The button at the bottom of the list changes the number of days or turns it off. Tacview files are never deleted.
 
-Recordings made with 0.7.0 do not open in older versions of Debrief. Older recordings still open in 0.7.0.
+Recordings made with 0.7.0 or newer do not open in versions before 0.7.0. Older recordings still open.
 
-## Known gaps in 0.7.0
+## Known gaps in 0.7.1
 - Swing wings, tilting engines, weapon bay doors and gun turrets do not move.
 - Nuclear explosions miss their shock wave.
 - Sound: no voices. An aircraft with several kinds of guns uses the sound of the first.

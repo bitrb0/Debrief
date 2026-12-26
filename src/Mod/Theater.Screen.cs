@@ -207,6 +207,7 @@ namespace Debrief
             Slide("Motion blur", Settings.MotionBlur, 0f, 1f, Percent(Settings.MotionBlur.Value));
             Slide("Background blur", Settings.Focus, 0f, 1f, Percent(Settings.Focus.Value));
             Slide("Far detail (costs FPS)", Settings.Detail, 1f, 4f, Settings.Detail.Value.ToString("0.0") + "x");
+            Slide("Engine glow", Settings.EngineGlow, 0f, 1.5f, Percent(Settings.EngineGlow.Value));
             Slide("Sound volume", Settings.Volume, 0f, 1f, Percent(Settings.Volume.Value));
             Slide("Trail width (Tactical)", Settings.TrailWidth, 0.3f, 4f, Settings.TrailWidth.Value.ToString("0.0") + "x");
             if (Button(new Rect(x, r.yMax - 48, 200, 34), "Reset sliders")) Settings.ResetCamera();
@@ -368,14 +369,21 @@ namespace Debrief
             float x = 24, y = bar.y + 56;
             bool Next(string s, float w, bool lit = false) { bool hit = Button(new Rect(x, y, w, 36), s, lit); x += w + 6; return hit; }
             if (Next("-10 s", 64)) Jump(time - 10);
+            void Step(string s, int way)
+            {
+                if (GUI.RepeatButton(new Rect(x, y, 44, 36), s, button)) { heldWay = way; heldOn = Time.frameCount; GUIUtility.keyboardControl = 0; }
+                x += 50;
+            }
+            Step("|<", -1);
             if (Next(playing ? "Pause" : "Play", 78, playing)) TogglePlay();
+            Step(">|", 1);
             if (Next("+10 s", 64)) Jump(time + 10);
             if (Next("Reverse", 82, reverse)) { reverse = !reverse; playing = true; }
             if (Next("Slower", 74)) speed = Mathf.Max(0, speed - 1);
             GUI.Label(new Rect(x + 4, y + 7, 60, 26), speeds[speed].ToString("0.##") + "x", text); x += 58;
             if (Next("Faster", 74)) speed = Mathf.Min(speeds.Length - 1, speed + 1);
             if (Next("Next kill", 92)) NextEvent();
-            GUI.Label(new Rect(x + 8, y + 7, 160, 26), Clock(time) + " / " + Clock(rec.Duration), text); x += 150;
+            GUI.Label(new Rect(x + 8, y + 7, 160, 26), Clock(time) + (playing ? "" : (Mathf.Floor(time % 1f * 100f) / 100f).ToString(".00", System.Globalization.CultureInfo.InvariantCulture)) + " / " + Clock(rec.Duration), text); x += 150;
             if (Next("Director", 92, director)) director = !director;
             foreach (CameraKind k in Enum.GetValues(typeof(CameraKind))) if (Next(k.ToString(), 64, !director && rig.Kind == k)) Use(k);
             x += 14;

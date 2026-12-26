@@ -12,7 +12,7 @@ namespace Debrief
         private struct Link { public Transform T, Target; public Vector3 Fold; }
         private struct Spin { public Transform T; public Vector3 Axis; public Quaternion Rest; public float Speed; }
         private struct Surface { public Transform T, Upper, Lower; public Quaternion Rest, SplitRest; public float Pitch, Roll, Yaw, Servo, MaxSplit, YawSplit; public bool Flap; }
-        private struct Burner { public Renderer Flame, Glow; public float From, To, FlameBright, GlowBright, Heat; }
+        private struct Burner { public Renderer Flame, Glow; public Material Metal; public float From, To, FlameBright, GlowBright, Heat; }
         private struct Smoke { public ParticleSystem System; public Transform Nozzle; public Func<Track, SmokePlan> Plan; }
         private struct SmokePlan { public float Rate; public bool Attached, Carried; public Func<float, float, Plume.Puff> Emit; }
         private struct Limb { public string Name; public Transform T; public Vector3 Pos; public Quaternion Rest; public Renderer[] Skin, Lost; public bool[] LostOn; public Piece Story; }
@@ -265,7 +265,7 @@ namespace Debrief
                     Doors = Array.ConvertAll(g.Doors, d => { d.T = M(d.T); return d; }), Links = Array.ConvertAll(g.Links, l => { l.T = M(l.T); l.Target = M(l.Target); return l; }) });
             foreach (var s in spins) { var c = s; c.T = M(s.T); if (c.T != null) rig.spins.Add(c); }
             foreach (var s in surfaces) { var c = s; c.T = M(s.T); c.Upper = M(s.Upper); c.Lower = M(s.Lower); if (c.T != null) rig.surfaces.Add(c); }
-            foreach (var b in burners) { var c = b; c.Flame = C(b.Flame); c.Glow = C(b.Glow); rig.burners.Add(c); }
+            foreach (var b in burners) { var c = b; c.Flame = C(b.Flame); c.Glow = C(b.Glow); if (c.Glow != null) c.Metal = c.Glow.material; rig.burners.Add(c); }
             foreach (var g in glows) { var c = g; c.Light = C(g.Light); if (c.Light != null) rig.glows.Add(c); }
             foreach (var w in weapons) rig.weapons.Add(w != null && M(w.transform) is Transform t ? t.gameObject : null);
             // Only the parts that something happened to.
@@ -355,7 +355,8 @@ namespace Debrief
             foreach (var b in burners)
             {
                 float amount = Mathf.Clamp01((power - b.From) / Mathf.Max(1e-4f, b.To - b.From));
-                if (b.Glow != null) { b.Glow.GetPropertyBlock(paint); paint.SetColor("_EmissionColor", Color.white * (amount * b.GlowBright)); b.Glow.SetPropertyBlock(paint); }
+                // On the material itself, as the game does. A property block treats the color as an ordinary one and makes bright values far brighter.
+                if (b.Metal != null) b.Metal.SetColor("_EmissionColor", Color.white * (amount * b.GlowBright * Settings.EngineGlow.Value));
                 if (b.Flame == null) continue;
                 b.Flame.enabled = amount > 0.01f;
                 if (amount <= 0.01f) continue;
