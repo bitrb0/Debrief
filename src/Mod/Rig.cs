@@ -15,6 +15,7 @@ namespace Debrief
         private struct Burner { public Renderer Flame, Glow; public float From, To, FlameBright, GlowBright, Heat; }
         private struct Smoke { public ParticleSystem System; public Transform Nozzle; public Func<Track, SmokePlan> Plan; }
         private struct SmokePlan { public float Rate; public bool Attached, Carried; public Func<float, float, Plume.Puff> Emit; }
+        private struct Limb { public string Name; public Transform T; public Vector3 Pos; public Quaternion Rest; public Renderer[] Skin, Lost; public bool[] LostOn; public Piece Story; }
         private struct Glow { public Light Light; public float From, To; }
         private sealed class Gear
         {
@@ -28,15 +29,18 @@ namespace Debrief
         private readonly List<Burner> burners = new List<Burner>();
         private readonly List<Smoke> smokes = new List<Smoke>();
         private readonly List<Glow> glows = new List<Glow>();
+        private readonly List<Limb> limbs = new List<Limb>();
         private readonly List<Plume> plumes = new List<Plume>();
         private readonly List<GameObject> weapons = new List<GameObject>();
         private static MaterialPropertyBlock paint;
         public bool HasSmoke => plumes.Count > 0;
 
         /// <summary>Reads the moving parts of a fresh copy of the game's model, before its scripts are taken out.</summary>
-        public static Rig Of(GameObject model, List<GameObject> weapons)
+        public static Rig Of(GameObject model, List<GameObject> weapons, bool moves)
         {
             var rig = new Rig();
+            Try(rig.ReadLimbs, model);
+            if (!moves) return rig;
             rig.weapons.AddRange(weapons);
             // Each group on its own: a mod aircraft built in an unusual way may lose one of them, not all.
             Try(rig.ReadGears, model); Try(rig.ReadBlades, model); Try(rig.ReadSurfaces, model); Try(rig.ReadEngines, model); Try(rig.ReadVapor, model); Try(rig.ReadMotors, model);
@@ -45,6 +49,15 @@ namespace Debrief
 
         private static void Try(Action<GameObject> read, GameObject model)
         { try { read(model); } catch (Exception e) { Plugin.Log.LogWarning(read.Method.Name + " failed for " + model.name + ": " + e.Message); } }
+
+        private void ReadLimbs(GameObject model)
+        {
+            foreach (var (p, name) in GameBridge.PartsIn(model))
+            {
+                var lost = GameBridge.LostWith(p).ToArray();
+                limbs.Add(new Limb { Name = name, T = p.transform, Pos = p.transform.localPosition, Rest = p.transform.localRotation, Skin = GameBridge.DamageShownBy(p).ToArray(), Lost = lost, LostOn = Array.ConvertAll(lost, r => r.enabled) });
+            }
+        }
 
         private void ReadGears(GameObject model)
         {
@@ -254,6 +267,13 @@ namespace Debrief
             foreach (var b in burners) { var c = b; c.Flame = C(b.Flame); c.Glow = C(b.Glow); rig.burners.Add(c); }
             foreach (var g in glows) { var c = g; c.Light = C(g.Light); if (c.Light != null) rig.glows.Add(c); }
             foreach (var w in weapons) rig.weapons.Add(w != null && M(w.transform) is Transform t ? t.gameObject : null);
+            // Only the parts that something happened to.
+            foreach (var l in limbs)
+                if (track.Pieces.Find(p => p.Name == l.Name) is Piece story && M(l.T) is Transform own)
+                {
+                    var c = l; c.T = own; c.Story = story; c.Skin = Array.ConvertAll(l.Skin, C); c.Lost = Array.ConvertAll(l.Lost, C);
+                    rig.limbs.Add(c);
+                }
             // Find everything first: making a plume moves its effect out of the copy.
             var ready = new List<(ParticleSystem, Transform, SmokePlan)>();
             foreach (var s in smokes) { var p = C(s.System); var n = M(s.Nozzle); if (p != null && n != null) ready.Add((p, n, s.Plan(track))); }
@@ -265,8 +285,9 @@ namespace Debrief
         /// <summary>Smoke and vapor. Called also after the unit itself is gone, because smoke hangs in the air.</summary>
         public void Drift(float t, Vector3 origin, bool on) { foreach (var p in plumes) if (on) p.Show(t, origin); else p.Hide(); }
 
-        public void Pose(Track track, float t)
+        public void Pose(Track track, float t, Vector3 origin)
         {
+            Break(t, origin);
             for (int i = 0; i < weapons.Count; i++)
                 if (weapons[i] != null) { bool there = !track.IsSpent(i, t); if (weapons[i].activeSelf != there) weapons[i].SetActive(there); }
             foreach (var s in spins) s.T.localRotation = s.Rest * Quaternion.AngleAxis(Mathf.Repeat(t * s.Speed, 360f), s.Axis);
@@ -290,6 +311,23 @@ namespace Debrief
                     if (l.Target != null) l.T.LookAt(l.Target);
                     if (l.Fold != Vector3.zero) l.T.localEulerAngles = Vector3.Lerp(Vector3.zero, l.Fold, fold);
                 }
+            }
+        }
+
+        /// <summary>Damage marks, and parts that have come off. A part's own parent is always handled before it.</summary>
+        private void Break(float t, Vector3 origin)
+        {
+            if (limbs.Count == 0) return;
+            if (paint == null) paint = new MaterialPropertyBlock();
+            foreach (var l in limbs)
+            {
+                var s = l.Story.StateAt(t);
+                if (l.T.gameObject.activeSelf == s.Gone) l.T.gameObject.SetActive(!s.Gone);
+                if (s.Gone) continue;
+                if (l.Story.FliesAt(t)) { var p = l.Story.Path.At(t); l.T.SetPositionAndRotation(U.V(p.Pos) + origin, U.Q(p.Rot)); }
+                else { l.T.localPosition = l.Pos; l.T.localRotation = l.Rest; }
+                foreach (var r in l.Skin) if (r != null) { r.GetPropertyBlock(paint); paint.SetFloat("_HitPoints", s.Health); r.SetPropertyBlock(paint); }
+                for (int i = 0; i < l.Lost.Length; i++) if (l.Lost[i] != null) l.Lost[i].enabled = l.LostOn[i] && !s.Burst;
             }
         }
 

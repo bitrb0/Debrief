@@ -110,7 +110,7 @@ namespace Debrief.Core
         }
     }
 
-    public enum CameraKind { Chase, Orbit, Nose, Flyby, Free, Wing, Front }
+    public enum CameraKind { Chase, Nose, Flyby, Free, Wing, Front }
 
     public struct Cut
     {
@@ -122,14 +122,14 @@ namespace Debrief.Core
     /// <summary>What the director may show. Everything is on by default except the nose camera.</summary>
     public sealed class DirectorOptions
     {
-        public readonly HashSet<CameraKind> Angles = new HashSet<CameraKind> { CameraKind.Flyby, CameraKind.Chase, CameraKind.Orbit, CameraKind.Wing, CameraKind.Front };
+        public readonly HashSet<CameraKind> Angles = new HashSet<CameraKind> { CameraKind.Flyby, CameraKind.Chase, CameraKind.Wing, CameraKind.Front };
         public bool Launches = true, Missiles = true, Kills = true, Flying = true, PlayersOnly = false;
         public float ShotLength = 9f;
         /// <summary>The wished angle if it is allowed, otherwise any allowed one.</summary>
         internal CameraKind Pick(CameraKind wish)
         {
             if (Angles.Count == 0 || Angles.Contains(wish)) return wish;
-            foreach (var k in new[] { CameraKind.Orbit, CameraKind.Chase, CameraKind.Flyby, CameraKind.Front, CameraKind.Wing, CameraKind.Nose }) if (Angles.Contains(k)) return k;
+            foreach (var k in new[] { CameraKind.Chase, CameraKind.Flyby, CameraKind.Front, CameraKind.Wing, CameraKind.Nose }) if (Angles.Contains(k)) return k;
             return wish;
         }
     }
@@ -157,7 +157,7 @@ namespace Debrief.Core
                 // The missile's own shot always chases it: the other angles are made for aircraft.
                 if (cutToVictim > ride && o.Missiles) cuts.Add(new Cut { Start = ride, End = cutToVictim, Camera = CameraKind.Chase, Subject = s.Weapon });
                 float close = Math.Min(rec.Duration, Math.Max(impact, e.T) + 4f);
-                if (o.Kills) cuts.Add(new Cut { Start = cutToVictim, End = close, Camera = o.Pick(CameraKind.Orbit), Subject = e.Subject });
+                if (o.Kills) cuts.Add(new Cut { Start = cutToVictim, End = close, Camera = o.Pick(CameraKind.Chase), Subject = e.Subject });
                 busyUntil = o.Kills ? close : cutToVictim;
             }
             return o.Flying ? FillGaps(rec, cuts, o) : cuts;
@@ -171,7 +171,7 @@ namespace Debrief.Core
             var all = new List<Cut>();
             var stars = rec.Tracks.Where(t => t.IsFlyer && t.Samples.Count > 1)
                 .OrderByDescending(t => t.Player != "" && t.Player == rec.LocalPlayer).ThenByDescending(t => t.Player != "").ThenBy(t => t.Index).ToList();
-            var angles = new[] { CameraKind.Flyby, CameraKind.Chase, CameraKind.Wing, CameraKind.Orbit, CameraKind.Front, CameraKind.Nose }.Where(o.Angles.Contains).ToArray();
+            var angles = new[] { CameraKind.Flyby, CameraKind.Chase, CameraKind.Wing, CameraKind.Front, CameraKind.Nose }.Where(o.Angles.Contains).ToArray();
             if (angles.Length == 0) angles = new[] { CameraKind.Chase };
             float length = Math.Max(2f, o.ShotLength);
             int turn = 0;

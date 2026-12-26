@@ -21,7 +21,7 @@ namespace Debrief
         private static readonly Dictionary<string, Type> types = new Dictionary<string, Type>();
         private static readonly Dictionary<(Type, string), MemberInfo> members = new Dictionary<(Type, string), MemberInfo>();
         private static readonly List<string> report = new List<string>();
-        private static Type unit, registry, aircraft, missile, ship, vehicle, building, rotor, definition, cameras, missions, game, datum, cursor, exposure, level, part, rewired, hardpoint, weapon, mount, encyclopedia, assets, bullets, probes;
+        private static Type unit, registry, aircraft, missile, ship, vehicle, building, scenery, rotor, definition, cameras, missions, game, datum, cursor, exposure, level, part, fire, mapSettings, sound, rewired, hardpoint, weapon, mount, encyclopedia, assets, bullets, probes;
 
         /// <summary>True when there is enough of the game to record with.</summary>
         public static bool CanRecord { get; private set; }
@@ -38,23 +38,30 @@ namespace Debrief
                 if (!t.IsNested && (!types.ContainsKey(t.Name) || string.IsNullOrEmpty(t.Namespace))) types[t.Name] = t;
 
             unit = Need("Unit", "transform"); registry = Need("UnitRegistry", "allUnits"); aircraft = Need("Aircraft", "gearDeployed", "Player");
-            missile = Need("Missile", "ownerID", "targetID"); ship = Need("Ship"); vehicle = Need("GroundVehicle"); building = Need("Building"); rotor = Need("RotorShaft");
+            missile = Need("Missile", "ownerID", "targetID"); ship = Need("Ship"); vehicle = Need("GroundVehicle"); building = Need("Building"); scenery = Need("Scenery"); rotor = Need("RotorShaft");
             definition = Need("UnitDefinition", "jsonKey", "unitName", "code", "length"); cameras = Need("CameraStateManager", "i", "mainCamera", "cockpitCamRender");
             missions = Need("MissionManager", "IsRunning", "CurrentMission"); game = Need("GameManager", "gameState"); datum = Need("Datum", "originPosition"); cursor = Need("CursorManager", "Refresh");
             exposure = Need("ExposureController", "UpdateExposure"); level = Need("LevelInfo", "i", "sun");
             if (cameras != null) foreach (var n in new[] { "CheckOriginShift", "cameraMode", "sunObject", "moonObject" }) Note("CameraStateManager." + n, Member(cameras, n) != null);
-            part = Need("UnitPart", "damageMaterial"); if (unit != null) foreach (var n in new[] { "partLookup", "unitState" }) Note("Unit." + n, Member(unit, n) != null);
+            part = Need("UnitPart", "damageMaterial", "hitPoints", "parentUnit", "disintegrateObjects", "disintegrationEffects");
+            foreach (var n in new[] { "InvokeDamage", "Break", "UnitPart_OnParentDetach", "SpawnFragments" }) Note("UnitPart." + n, MethodOf("UnitPart", n) != null);
+            fire = Need("DamageParticles", "systemBehaviours", "fireLight", "orientUpward", "Awake"); mapSettings = Need("MapSettings", "MapImage", "MapSize"); if (level != null) Note("LevelInfo.LoadedMapSettings", Member(level, "LoadedMapSettings") != null);
+            if (definition != null) foreach (var n in new[] { "mapIcon", "mapOrient", "mapIconSize", "width" }) Note("UnitDefinition." + n, Member(definition, n) != null);
+            sound = Need("SoundManager", "i", "EffectsMixer", "HeavyEffectsMixer"); Need("ExplosionAudio", "explosionSounds"); Need("AudioMixerVolume"); Note("AudioMixerVolume.SetEffectsAudioFilterStrength", MethodOf("AudioMixerVolume", "SetEffectsAudioFilterStrength") != null);
+            Need("Turbojet", "turbineSpoolAudio", "turbineIntakeAudio", "exteriorSpoolSound", "turbineAudioBasePitch", "turbineAudioPitchRange", "turbineAudioVolume"); Need("Turbofan", "turbineSpoolAudio", "turbineIntakeAudio", "exteriorSpoolSound", "turbineAudioBasePitch", "turbineAudioPitchRange", "turbineAudioVolume");
+            Need("DuctedFan", "fanSource", "exteriorSound", "unthrottledVolume", "throttledVolume", "pitch"); Need("Gun", "fireSounds", "fireStart", "fireSustained", "fireEnd", "volume", "pitch");
+            if (unit != null) foreach (var n in new[] { "partLookup", "unitState" }) Note("Unit." + n, Member(unit, n) != null);
             if (aircraft != null) foreach (var n in new[] { "cockpitRenderers", "exteriorRenderers" }) Note("Aircraft." + n, Member(aircraft, n) != null);
             if (definition != null) Note("UnitDefinition.unitPrefab", Member(definition, "unitPrefab") != null);
             if (aircraft != null) foreach (var n in new[] { "GetInputs", "weaponManager" }) Note("Aircraft." + n, Member(aircraft, n) != null);
             Need("LandingGear", "gearHinge", "hingeFoldMotion", "hingeBaseAngles", "foldDegrees", "foldSpeed", "strutRotationTransform", "strutRotation", "unsprung", "gearDoors", "movingParts");
-            if (rotor != null) foreach (var n in new[] { "hubRotator", "rotorHinges" }) Note("RotorShaft." + n, Member(rotor, n) != null);
-            Need("SwashRotor", "segments"); Need("PropFan", "props"); Need("ConstantSpeedProp", "hubVisible", "propDisc", "propDiscMeshes", "blades");
+            if (rotor != null) foreach (var n in new[] { "hubRotator", "rotorHinges", "rotorSource", "exteriorSound", "volume", "pitch" }) Note("RotorShaft." + n, Member(rotor, n) != null);
+            Need("SwashRotor", "segments"); Need("PropFan", "props", "source", "exteriorSound", "volumeBase", "rpmVolumePortion", "pitchMultiplier", "rpmPitchPortion"); Need("ConstantSpeedProp", "hubVisible", "propDisc", "propDiscMeshes", "blades", "propAudio", "exteriorSound", "volumeBase", "pitchBase", "rpmModifyVolume", "rpmModifyPitch");
             Need("ControlSurface", "visibleMesh", "pitchRange", "rollRange", "yawRange", "servoSpeed", "flap", "splitUpper", "splitLower", "maxSplit", "yawSplitFactor");
-            Need("JetNozzle", "afterburners", "heatHaze"); Need("TurbineEngine", "heatHazeParticles"); Need("VaporEffect", "emitters");
+            Need("JetNozzle", "afterburners", "heatHaze"); Need("TurbineEngine", "heatHazeParticles", "volume"); Need("VaporEffect", "emitters");
             Need("TrailEmitter", "trailSystem", "emitTransform", "emitDelay", "emitLifetime", "segmentLength", "opacity", "opacityVariation", "scaleVariation");
             Need("VaporEmitter", "particles", "alphaThresholdVelocity", "localSpace", "transonic", "contrail", "emitFrequency", "emitTransforms");
-            if (missile != null) foreach (var n in new[] { "motors", "foldingFins", "warhead" }) Note("Missile." + n, Member(missile, n) != null);
+            if (missile != null) foreach (var n in new[] { "motors", "foldingFins", "warhead", "flightSound" }) Note("Missile." + n, Member(missile, n) != null);
             Need("ControlInputs", "pitch", "roll", "yaw", "throttle", "brake", "customAxis1");
             Need("WeaponManager", "hardpointSets"); Need("HardpointSet", "hardpoints"); hardpoint = Need("Hardpoint", "mount", "spawnedPrefab", "transform"); Note("Hardpoint.ShowPylon", MethodOf("Hardpoint", "ShowPylon") != null); weapon = Need("Weapon");
             mount = Need("WeaponMount", "jsonKey", "prefab", "Cargo"); encyclopedia = Need("Encyclopedia", "WeaponLookup"); assets = Need("GameAssets", "i", "tracer");
@@ -163,8 +170,11 @@ namespace Debrief
             var t = u.GetType();
             bool Is(Type k) => k != null && k.IsAssignableFrom(t);
             if (Is(aircraft)) return rotor != null && u.GetComponentInChildren(rotor, true) != null ? UnitKind.Helicopter : UnitKind.Aircraft;
-            return Is(missile) ? UnitKind.Missile : Is(ship) ? UnitKind.Ship : Is(vehicle) ? UnitKind.Vehicle : Is(building) ? UnitKind.Building : UnitKind.Other;
+            return Is(missile) ? UnitKind.Missile : Is(ship) ? UnitKind.Ship : Is(vehicle) ? UnitKind.Vehicle : Is(building) || Is(scenery) ? UnitKind.Building : UnitKind.Other;
         }
+
+        /// <summary>What a unit made from this model would be.</summary>
+        public static UnitKind KindOf(GameObject model) { var u = unit != null && model != null ? model.GetComponent(unit) : null; return u != null ? KindOf(u) : UnitKind.Other; }
 
         public static bool IsDisabled(Component u) => Read(u, "disabled") is bool b && b;
         /// <summary>Landed and put away, rather than destroyed. The game disables the aircraft in both cases.</summary>
@@ -352,6 +362,88 @@ namespace Debrief
             if (d != null && Read(d, "renderers") is IEnumerable all) foreach (var o in all) list.Add(o as Renderer);
             if (list.Count == 0) { var own = p.GetComponent<Renderer>(); if (own != null) list.Add(own); }
             return list;
+        }
+
+        // ---- damage ----
+
+        public static Component UnitOfPart(Component p) => Read(p, "parentUnit") as Component;
+        public static float HealthOf(Component p) => Value(p, "hitPoints");
+        public static Component PartAbove(Component c) => part != null ? c.GetComponentInParent(part) : null;
+        public static Component UnitAbove(Component c) => unit != null ? c.GetComponentInParent(unit) : null;
+
+        /// <summary>The parts of a living unit under names that also fit its original model.</summary>
+        public static IEnumerable<(Component, string)> PartsOf(Component u) => Named(List(u, "partLookup"));
+        public static IEnumerable<(Component, string)> PartsIn(GameObject model) => Named(part != null ? model.GetComponentsInChildren(part, true) : new object[0]);
+        private static IEnumerable<(Component, string)> Named(IEnumerable<object> all)
+        {
+            var seen = new Dictionary<string, int>();
+            foreach (var o in all)
+                if (o is Component c && c != null) { seen.TryGetValue(c.name, out int n); seen[c.name] = n + 1; yield return (c, c.name + "#" + n); }
+        }
+
+        /// <summary>The renderers that show damage on a part, and those that vanish when it bursts.</summary>
+        public static List<Renderer> DamageShownBy(Component p) { var list = Painted(p); list.RemoveAll(r => r == null); return list; }
+        public static List<Renderer> LostWith(Component p) { var list = new List<Renderer>(); foreach (var o in List(p, "disintegrateObjects")) if (o is GameObject g && g.GetComponent<Renderer>() is Renderer r && r != null) list.Add(r); return list; }
+
+        /// <summary>One-time effects of a part that bursts. Its fires report themselves.</summary>
+        public static IEnumerable<string> BurstsOf(Component p) { foreach (var o in List(p, "disintegrationEffects")) if (o is GameObject g && !IsFire(g)) yield return g.name; }
+        public static bool IsFire(GameObject effect) => fire != null && effect.GetComponent(fire) != null;
+
+        /// <summary>The effects that fires and bursts were made from, by name.</summary>
+        public static Dictionary<string, GameObject> DamageEffects()
+        {
+            var found = new Dictionary<string, GameObject>();
+            void Add(GameObject g) { if (g != null && !g.scene.IsValid() && !found.ContainsKey(g.name)) found[g.name] = g; }
+            // Whole effects first, then those that are part of a bigger one.
+            for (int inner = 0; inner < 2 && fire != null; inner++)
+                foreach (var o in Resources.FindObjectsOfTypeAll(fire)) if (o is Component c && (c.transform.parent != null) == (inner == 1)) Add(c.gameObject);
+            if (part != null) foreach (var o in Resources.FindObjectsOfTypeAll(part)) foreach (var e in List(o, "disintegrationEffects")) Add(e as GameObject);
+            return found;
+        }
+
+        // ---- map ----
+
+        public struct Icon { public Sprite Picture; public bool Turns; public float Size, Width, Length; }
+        public static Dictionary<string, Icon> Icons()
+        {
+            var found = new Dictionary<string, Icon>();
+            if (definition != null)
+                foreach (var d in Resources.FindObjectsOfTypeAll(definition))
+                {
+                    string key = ModelKey(d);
+                    if (key != "" && !found.ContainsKey(key) && Read(d, "mapIcon") is Sprite s && s != null)
+                        found[key] = new Icon { Picture = s, Turns = Read(d, "mapOrient") is bool b && b, Size = Value(d, "mapIconSize"), Width = Value(d, "width"), Length = Value(d, "length") };
+                }
+            return found;
+        }
+
+        /// <summary>The picture of the whole map that the game's own map screen uses. Its middle is the map's zero point.</summary>
+        public static Sprite MapPicture(out Vector2 size)
+        {
+            size = Vector2.zero;
+            var m = Read(Read(level, null, "i"), "LoadedMapSettings");
+            if (IsGone(m) || !(Read(m, "MapImage") is Sprite s) || s == null || !(Read(m, "MapSize") is Vector2 v) || v.x < 1f || v.y < 1f) return null;
+            size = v; return s;
+        }
+
+        // ---- sound ----
+
+        public static UnityEngine.Audio.AudioMixerGroup Mixer(bool heavy) => Read(Read(sound, null, "i"), heavy ? "HeavyEffectsMixer" : "EffectsMixer") as UnityEngine.Audio.AudioMixerGroup;
+        /// <summary>Takes away the muffled sound of a pilot under high G.</summary>
+        public static void ClearHearing() { try { MethodOf("AudioMixerVolume", "SetEffectsAudioFilterStrength")?.Invoke(null, new object[] { 22000f, 1f }); } catch (TargetInvocationException) { } }
+        public static AudioSource Speaker(object from, string name) => Read(from, name) is AudioSource s && s != null ? s : null;
+        public static AudioClip Clip(object from, string name) => Read(from, name) is AudioClip s && s != null ? s : null;
+
+        /// <summary>The guns an aircraft or vehicle has, on itself or on what was hung under it.</summary>
+        public static IEnumerable<Component> GunsOf(GameObject model, string loadout)
+        {
+            foreach (var g in Find(model, "Gun")) yield return g;
+            if (loadout == "" || !(Read(encyclopedia, null, "WeaponLookup") is IDictionary known)) yield break;
+            foreach (var line in loadout.Split('\n'))
+            {
+                var f = line.Split('\t');
+                if (f.Length == 3 && known.Contains(f[2]) && Read(known[f[2]], "prefab") is GameObject prefab && prefab != null) foreach (var g in Find(prefab, "Gun")) yield return g;
+            }
         }
 
         // ---- controls, weapons and gun rounds ----

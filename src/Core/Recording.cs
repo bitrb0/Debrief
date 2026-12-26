@@ -41,6 +41,38 @@ namespace Debrief.Core
         }
     }
 
+    /// <summary>A piece of a unit that was damaged or broke off. Pieces that never were are not recorded.</summary>
+    public sealed class Piece
+    {
+        public struct State { public float T, Health; public bool Loose, Burst, Gone; }
+        public string Name = "";
+        public readonly List<State> States = new List<State>();
+        /// <summary>Where it went after it came loose. Only the samples of this track are used.</summary>
+        public readonly Track Path = new Track();
+
+        /// <summary>Full health before the first change.</summary>
+        public State StateAt(float t)
+        {
+            int lo = 0, hi = States.Count;
+            while (lo < hi) { int mid = (lo + hi) / 2; if (States[mid].T <= t) lo = mid + 1; else hi = mid; }
+            return lo == 0 ? new State { Health = 100f } : States[lo - 1];
+        }
+        public bool FliesAt(float t) => Path.Samples.Count > 0 && t >= Path.Start && StateAt(t).Loose;
+    }
+
+    /// <summary>A fire, smoke or burst that the game started, on a unit (perhaps on one piece of it) or in the open.</summary>
+    public sealed class Burning
+    {
+        public float T;
+        public int Unit = -1, Piece = -1;
+        /// <summary>The name of the game's effect.</summary>
+        public string Effect = "";
+        /// <summary>From the piece or unit it sits on.</summary>
+        public Vec3 Offset; public Quat Turn = Quat.Identity;
+        /// <summary>On the map.</summary>
+        public Vec3 Place;
+    }
+
     public struct Pose
     {
         public Vec3 Pos;
@@ -71,6 +103,8 @@ namespace Debrief.Core
         public string Loadout = "";
         /// <summary>Which of those weapons were gone, one bit each, from each moment on.</summary>
         public readonly List<KeyValuePair<float, byte[]>> Spent = new List<KeyValuePair<float, byte[]>>();
+
+        public readonly List<Piece> Pieces = new List<Piece>();
 
         private int hint;
 
@@ -198,6 +232,7 @@ namespace Debrief.Core
         public readonly List<Track> Tracks = new List<Track>();
         /// <summary>In order of time.</summary>
         public readonly List<Tracer> Tracers = new List<Tracer>();
+        public readonly List<Burning> Fires = new List<Burning>();
         public float Duration;
         /// <summary>False when the game stopped before the file was finished. Everything up to then still plays.</summary>
         public bool Complete;

@@ -76,14 +76,15 @@ namespace Debrief
             Lens = Settings.Lens.Value;
             float zoom = this.zoom * Settings.Distance.Value, high = Settings.Height.Value, side = Settings.Side.Value;
             var kind = Kind;
-            if (kind == CameraKind.Flyby && vel.magnitude < 15f) kind = CameraKind.Orbit;   // nothing to fly by
+            if (kind == CameraKind.Flyby && vel.magnitude < 15f) kind = CameraKind.Chase;   // nothing to fly by
             switch (kind)
             {
                 case CameraKind.Chase:
                 {
                     // Swing behind slightly late, like a camera on a long arm.
-                    Quaternion late = U.Q(Subject.At(Mathf.Max(Subject.Start, t - Settings.Delay.Value)).Rot);
-                    Vector3 up = Vector3.Slerp(Vector3.up, late * Vector3.up, 0.45f);
+                    Quaternion late = Facing(Mathf.Max(Subject.Start, t - Settings.Delay.Value));
+                    // Missiles spin around their own axis, which says nothing about which way is up.
+                    Vector3 up = Subject.IsFlyer ? Vector3.Slerp(Vector3.up, late * Vector3.up, 0.45f) : Vector3.up;
                     Quaternion arm = Quaternion.LookRotation(late * Vector3.forward, up) * Quaternion.Euler(pitch, yaw + side, 0);
                     float d = (size * 1.5f + 5f) * zoom;
                     Position = at + arm * new Vector3(0, (0.24f + high * 0.5f) * d, -d);
@@ -119,23 +120,27 @@ namespace Debrief
                 case CameraKind.Front:
                 {
                     // Flying ahead of the aircraft and looking back at it.
-                    Quaternion late = U.Q(Subject.At(Mathf.Max(Subject.Start, t - Settings.Delay.Value * 0.5f)).Rot);
-                    Vector3 up = Vector3.Slerp(Vector3.up, late * Vector3.up, 0.6f);
+                    Quaternion late = Facing(Mathf.Max(Subject.Start, t - Settings.Delay.Value * 0.5f));
+                    Vector3 up = Subject.IsFlyer ? Vector3.Slerp(Vector3.up, late * Vector3.up, 0.6f) : Vector3.up;
                     Quaternion arm = Quaternion.LookRotation(late * Vector3.forward, up) * Quaternion.Euler(pitch, yaw, 0);
                     float d = (size * 1.4f + 4f) * zoom;
                     Position = at + arm * new Vector3(0.45f * d, (0.12f + high * 0.5f) * d, d);
                     Rotation = Quaternion.LookRotation(at - Position, up);
                     break;
                 }
-                default:
-                {
-                    float d = (size * 1.8f + 8f) * zoom;
-                    var arm = Quaternion.Euler(Mathf.Clamp(14f + high * 40f + pitch, -85f, 85f), yaw + side + 40f + t * 6f, 0);
-                    Position = at - arm * Vector3.forward * d;
-                    Rotation = arm;
-                    break;
-                }
             }
+        }
+
+        /// <summary>Which way the subject is going. A wreck tumbles, so there the path counts and not the nose.</summary>
+        private Quaternion Facing(float t)
+        {
+            if (!(t >= Subject.DestroyedAt)) return U.Q(Subject.At(t).Rot);
+            for (float s = t; s > Subject.DestroyedAt; s -= 0.5f)
+            {
+                var v = U.V(Subject.At(s).Vel);
+                if (v.sqrMagnitude > 100f) return Quaternion.LookRotation(v);
+            }
+            return U.Q(Subject.At(Subject.DestroyedAt).Rot);
         }
 
         private static float Ground(Vector3 at, Vector3 origin)

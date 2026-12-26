@@ -10,12 +10,12 @@ namespace Debrief.Core
     //   "DBRF", format version (int32), header block, then any number of data blocks.
     //   Block = compressed length (int32), checksum of the compressed bytes (uint32), compressed bytes.
     // Each block stands alone, so a crash can only lose the last couple of seconds.
-    internal enum Op : byte { Track = 1, Sample = 2, Destroyed = 3, Removed = 4, Links = 5, Clock = 6, End = 7, Identity = 8, LocalPlayer = 9, Controls = 10, Loadout = 11, Spent = 12, Tracer = 13 }
+    internal enum Op : byte { Track = 1, Sample = 2, Destroyed = 3, Removed = 4, Links = 5, Clock = 6, End = 7, Identity = 8, LocalPlayer = 9, Controls = 10, Loadout = 11, Spent = 12, Tracer = 13, Piece = 14, PieceState = 15, PieceSample = 16, Burning = 17 }
 
     public static class ReplayFile
     {
         public const string Extension = ".debrief";
-        public const int FormatVersion = 2;
+        public const int FormatVersion = 3;
         internal static readonly byte[] Magic = { (byte)'D', (byte)'B', (byte)'R', (byte)'F' };
         private const int MaxBlock = 64 * 1024 * 1024;
 
@@ -100,6 +100,13 @@ namespace Debrief.Core
             return rec.Tracks[i];
         }
 
+        private static Piece GetPiece(Recording rec, BinaryReader r)
+        {
+            var list = Get(rec, r.ReadInt32()).Pieces; int i = r.ReadUInt16();
+            if (i >= list.Count) throw new InvalidDataException("The recording refers to a part it never described.");
+            return list[i];
+        }
+
         private static void ReadOps(BinaryReader r, Recording rec)
         {
             float clock = 0;
@@ -119,7 +126,22 @@ namespace Debrief.Core
                     case Op.Links: { var k = Get(rec, r.ReadInt32()); k.Owner = r.ReadInt32(); k.Target = r.ReadInt32(); break; }
                     case Op.Destroyed: Get(rec, r.ReadInt32()).DestroyedAt = clock; break;
                     case Op.Removed: Get(rec, r.ReadInt32()).RemovedAt = clock; break;
-                    case Op.Sample: ReadSample(r, rec, clock); break;
+                    case Op.Sample: ReadSample(r, Get(rec, r.ReadUInt16() | r.ReadByte() << 16), clock); break;
+                    case Op.Piece: Get(rec, r.ReadInt32()).Pieces.Add(new Piece { Name = r.ReadString() }); break;
+                    case Op.PieceState:
+                    {
+                        var p = GetPiece(rec, r); byte bits = r.ReadByte();
+                        p.States.Add(new Piece.State { T = clock, Health = r.ReadSByte(), Loose = (bits & 1) != 0, Burst = (bits & 2) != 0, Gone = (bits & 4) != 0 });
+                        break;
+                    }
+                    case Op.PieceSample: ReadSample(r, GetPiece(rec, r).Path, clock); break;
+                    case Op.Burning:
+                    {
+                        var fire = new Burning { T = clock, Unit = r.ReadInt32(), Piece = r.ReadInt32(), Effect = r.ReadString(), Offset = ReadVec(r) };
+                        fire.Turn = UnpackRotation(r.ReadByte(), r.ReadInt16(), r.ReadInt16(), r.ReadInt16()); fire.Place = ReadVec(r);
+                        rec.Fires.Add(fire);
+                        break;
+                    }
                     case Op.Controls:
                         Get(rec, r.ReadInt32()).Inputs.Add(new Controls { T = clock, Pitch = r.ReadSByte() / 100f, Roll = r.ReadSByte() / 100f, Yaw = r.ReadSByte() / 100f,
                             Throttle = r.ReadSByte() / 100f, Brake = r.ReadSByte() / 100f, Axis = r.ReadSByte() / 100f });
@@ -138,9 +160,8 @@ namespace Debrief.Core
 
         private static Vec3 ReadVec(BinaryReader r) => new Vec3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
 
-        private static void ReadSample(BinaryReader r, Recording rec, float clock)
+        private static void ReadSample(BinaryReader r, Track track, float clock)
         {
-            var track = Get(rec, r.ReadUInt16() | r.ReadByte() << 16);
             byte bits = r.ReadByte();
             if ((bits & 0x80) != 0)
             {
@@ -185,7 +206,7 @@ namespace Debrief.Core
     /// <summary>Writes a recording as it happens. Not thread safe: call it from one thread.</summary>
     public sealed class ReplayWriter : IDisposable
     {
-        private sealed class State { public Sample Last; public float LastSeen; public bool Any, Destroyed, Removed; public int Owner = -1, Target = -1; public sbyte[] Controls; public string Loadout = ""; public byte[] Spent; }
+        private sealed class State { public Sample Last; public float LastSeen; public bool Any, Destroyed, Removed; public int Owner = -1, Target = -1; public sbyte[] Controls; public string Loadout = ""; public byte[] Spent; public readonly List<State> Pieces = new List<State>(); }
 
         private readonly Stream file;
         private readonly MemoryStream block = new MemoryStream();
@@ -246,14 +267,17 @@ namespace Debrief.Core
         /// <summary>Adds a position. Returns false when nothing changed and it was left out.</summary>
         public bool AddSample(int track, Vec3 pos, Quat rot, SampleFlags flags)
         {
-            var s = states[track];
+            return Put(states[track], pos, rot, flags, () => { w.Write((byte)Op.Sample); w.Write((ushort)(track & 0xFFFF)); w.Write((byte)(track >> 16)); });
+        }
+
+        private bool Put(State s, Vec3 pos, Quat rot, SampleFlags flags, Action head)
+        {
             if (s.Removed || !pos.IsFinite) return false;
             rot = rot.Normalized;
             bool still = s.Any && flags == s.Last.Flags && Vec3.Distance(pos, s.Last.Pos) < 0.03f && Quat.AngleDegrees(rot, s.Last.Rot) < 0.3f;
             if (still) { s.LastSeen = clock; return false; }
             bool held = s.Any && s.LastSeen > s.Last.T;
-            w.Write((byte)Op.Sample);
-            w.Write((ushort)(track & 0xFFFF)); w.Write((byte)(track >> 16));
+            head();
             w.Write((byte)((byte)flags & 0x7F | (held ? 0x80 : 0)));
             if (held) w.Write(s.LastSeen);
             w.Write(pos.X); w.Write(pos.Y); w.Write(pos.Z);
@@ -262,6 +286,33 @@ namespace Debrief.Core
             s.Last = new Sample { T = clock, Pos = pos, Rot = rot, Flags = flags };
             s.LastSeen = clock; s.Any = true;
             return true;
+        }
+
+        /// <summary>Names a part of a unit, once it has something to tell. Returns its number within that unit.</summary>
+        public int AddPiece(int track, string name)
+        {
+            var list = states[track].Pieces;
+            if (list.Count >= ushort.MaxValue) throw new InvalidOperationException("Too many parts on one unit.");
+            w.Write((byte)Op.Piece); w.Write(track); w.Write(name ?? "");
+            list.Add(new State());
+            return list.Count - 1;
+        }
+
+        public void SetPiece(int track, int piece, float health, bool loose, bool burst, bool gone)
+        {
+            w.Write((byte)Op.PieceState); w.Write(track); w.Write((ushort)piece); w.Write((byte)((loose ? 1 : 0) | (burst ? 2 : 0) | (gone ? 4 : 0)));
+            w.Write((sbyte)Math.Round(float.IsNaN(health) ? 0 : Math.Max(-100f, Math.Min(100f, health))));
+        }
+
+        public bool AddPieceSample(int track, int piece, Vec3 pos, Quat rot) =>
+            Put(states[track].Pieces[piece], pos, rot, 0, () => { w.Write((byte)Op.PieceSample); w.Write(track); w.Write((ushort)piece); });
+
+        public void AddBurning(int track, int piece, string effect, Vec3 offset, Quat turn, Vec3 place)
+        {
+            if (!offset.IsFinite || !place.IsFinite) return;
+            w.Write((byte)Op.Burning); w.Write(track); w.Write(piece); w.Write(effect ?? ""); w.Write(offset.X); w.Write(offset.Y); w.Write(offset.Z);
+            ReplayFile.PackRotation(turn, out byte which, out short a, out short b, out short c);
+            w.Write(which); w.Write(a); w.Write(b); w.Write(c); w.Write(place.X); w.Write(place.Y); w.Write(place.Z);
         }
 
         public void SetControls(int track, float pitch, float roll, float yaw, float throttle, float brake, float axis)

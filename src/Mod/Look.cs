@@ -2,13 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using UnityEngine;
-using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
 
 namespace Debrief
 {
     /// <summary>
-    /// The film look of Cinematic mode: sharper rendering, motion blur and depth of field. The parts of Unity that do this
+    /// The film look of Cinematic mode: more detail at a distance, motion blur and depth of field. The game's own drawing
+    /// resolution must stay as it is: its clouds keep the largest size they ever saw, and break for good when it changes. The parts of Unity that do this
     /// are not in the public reference files, so they are found by name. Whatever is not there is simply skipped.
     /// </summary>
     internal sealed class Look
@@ -16,15 +16,12 @@ namespace Debrief
         private const BindingFlags Any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
         private readonly GameObject host;
         private readonly object blur, focus;
-        private readonly Object pipeline;
-        private readonly object scaleBefore, samplesBefore;
         private readonly float lodBefore;
-        private float scaleShown = float.NaN; private bool filmShown;
+        private float detailShown = float.NaN;
 
         public Look(int layer)
         {
-            pipeline = GraphicsSettings.currentRenderPipeline;
-            scaleBefore = Get(pipeline, "renderScale"); samplesBefore = Get(pipeline, "msaaSampleCount"); lodBefore = QualitySettings.lodBias;
+            lodBefore = QualitySettings.lodBias;
             try
             {
                 Type volume = Find("UnityEngine.Rendering.Volume", "Unity.RenderPipelines.Core.Runtime"), profile = Find("UnityEngine.Rendering.VolumeProfile", "Unity.RenderPipelines.Core.Runtime"),
@@ -59,26 +56,18 @@ namespace Debrief
                 Override(focus, "mode", f > 0.01f ? 2 : 0);   // 2 is the camera-like one
                 Override(focus, "focusDistance", Mathf.Max(0.5f, distance)); Override(focus, "aperture", Mathf.Lerp(16f, 1f, f)); Override(focus, "focalLength", Mathf.Clamp(12f / Mathf.Tan(lens * 0.5f * Mathf.Deg2Rad) * (1f + 4f * f), 1f, 300f));
             }
-            float scale = film ? Settings.Sharpness.Value : float.NaN;
-            if (film == filmShown && (scale == scaleShown || !film)) return;
-            filmShown = film; scaleShown = scale;
-            if (film) { Set(pipeline, "renderScale", Mathf.Clamp((scaleBefore is float s ? s : 1f) * scale, 0.5f, 2f)); if (samplesBefore is int n) Set(pipeline, "msaaSampleCount", Mathf.Max(4, n)); QualitySettings.lodBias = Mathf.Max(lodBefore, 4f); }
-            else Restore();
+            float detail = film ? Mathf.Max(1f, Settings.Detail.Value) : 1f;
+            if (detail == detailShown) return;
+            detailShown = detail; QualitySettings.lodBias = lodBefore * detail;
         }
 
-        private void Restore()
-        {
-            if (scaleBefore != null) Set(pipeline, "renderScale", scaleBefore);
-            if (samplesBefore != null) Set(pipeline, "msaaSampleCount", samplesBefore);
-            QualitySettings.lodBias = lodBefore;
-        }
+        private void Restore() => QualitySettings.lodBias = lodBefore;
 
         public void Destroy() { Restore(); if (host != null) Object.Destroy(host); }
 
         private static Type Find(string name, string assembly) => Type.GetType(name + ", " + assembly);
         private static readonly Dictionary<(Type, string), PropertyInfo> props = new Dictionary<(Type, string), PropertyInfo>();
         private static PropertyInfo Prop(Type t, string name) { if (!props.TryGetValue((t, name), out var p)) { for (var c = t; c != null && p == null; c = c.BaseType) p = c.GetProperty(name, Any | BindingFlags.DeclaredOnly); props[(t, name)] = p; } return p; }
-        private static object Get(object o, string name) => o == null ? null : Prop(o.GetType(), name)?.GetValue(o, null);
         private static void Set(object o, string name, object value)
         {
             if (o == null) return;

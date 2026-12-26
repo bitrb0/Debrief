@@ -19,6 +19,8 @@ namespace Debrief
         public int StandIns { get; private set; }
 
         private readonly Transform air;
+        private readonly Dictionary<Track, KeyValuePair<Vector3, Quaternion>> parked = new Dictionary<Track, KeyValuePair<Vector3, Quaternion>>();
+        private Vector3 lastOrigin; private int frame;
         public Dictionary<string, GameObject> Models => models;
         /// <summary>A switched-off place to build things in.</summary>
         public Transform Shelf => shelf.transform;
@@ -43,6 +45,7 @@ namespace Debrief
         public void Show(Recording rec, float t, Vector3 origin, Vector3 eye, bool film)
         {
             float started = Time.realtimeSinceStartup;
+            bool shifted = origin != lastOrigin; lastOrigin = origin; frame++;
             foreach (var track in rec.Tracks)
             {
                 if (track.Kind == UnitKind.Building) continue;   // the map's own buildings stay in place
@@ -59,9 +62,13 @@ namespace Debrief
                 var p = track.At(t);
                 if (rig != null && rig.HasSmoke) rig.Drift(t, origin, film && (track.Kind == UnitKind.Missile || visible) && (U.V(p.Pos) + origin - eye).sqrMagnitude < (track.Kind == UnitKind.Missile ? 9e8f : 3.6e7f));
                 if (g.activeSelf != visible) g.SetActive(visible);
-                if (!visible) continue;
-                g.transform.SetPositionAndRotation(U.V(p.Pos) + origin, U.Q(p.Rot));
-                rig?.Pose(track, t);
+                if (!visible) { parked.Remove(track); continue; }
+                Vector3 at = U.V(p.Pos); var turn = U.Q(p.Rot); float far = (at + origin - eye).sqrMagnitude;
+                // Most ground units stand still. Moving hundreds of models to where they already are costs a lot, so that is skipped.
+                bool still = !shifted && parked.TryGetValue(track, out var was) && was.Key == at && was.Value == turn;
+                if (!still) { g.transform.SetPositionAndRotation(at + origin, turn); parked[track] = new KeyValuePair<Vector3, Quaternion>(at, turn); }
+                // Flaps and wheels cannot be seen from far away, so those are kept up to date less often.
+                if (rig != null && (far < 1.6e7f || (track.Index + frame) % 8 == 0 || track.Pieces.Count > 0)) rig.Pose(track, t, origin);
             }
         }
 
@@ -85,7 +92,7 @@ namespace Debrief
             if (template != null)
             {
                 g = Object.Instantiate(template, root.transform);
-                if (rigs.TryGetValue(key, out var rig)) moving[track] = rig.For(template.transform, g.transform, air, track);
+                if ((track.IsFlyer || track.Kind == UnitKind.Missile || track.Pieces.Count > 0) && rigs.TryGetValue(key, out var rig)) moving[track] = rig.For(template.transform, g.transform, air, track);
             }
             else { g = StandIn(track); StandIns++; }
             g.name = "Replay " + track.Label;
@@ -121,7 +128,7 @@ namespace Debrief
                     foreach (var r in GameBridge.RenderersNamed(g, "exteriorRenderers")) r.enabled = true;
                     foreach (var kv in GameBridge.Paint(g, track.ModelKey, track.Side)) kv.Key.sharedMaterial = kv.Value;
                 }
-                if (track.IsFlyer || track.Kind == UnitKind.Missile) rig = Rig.Of(g, track.IsFlyer ? GameBridge.Arm(g, track.Loadout) : new List<GameObject>());
+                rig = Rig.Of(g, track.IsFlyer ? GameBridge.Arm(g, track.Loadout) : new List<GameObject>(), track.IsFlyer || track.Kind == UnitKind.Missile);
                 Shell.Strip(g); Shell.Quiet(g);
                 g.transform.localPosition = Vector3.zero; g.transform.localRotation = Quaternion.identity;
                 g.SetActive(true);

@@ -27,7 +27,7 @@ static class Tests
         int a = w.AddTrack(11, UnitKind.Aircraft, 15, "A-1", "Compass", "CI-22", "compass", "Boscali", "Pilot");
         int b = w.AddTrack(12, UnitKind.Aircraft, 15, "B-1", "Vortex", "FS-20", "vortex", "Primeva", "");
         int truck = w.AddTrack(13, UnitKind.Vehicle, 6, "Truck", "Truck", "", "truck", "Primeva", "");
-        int m1 = -1, m2 = -1;
+        int m1 = -1, m2 = -1, wing = -1;
         for (int i = 0; i <= 1200; i++)
         {
             float t = i * 0.05f;
@@ -37,6 +37,10 @@ static class Tests
             w.AddSample(a, pa, Euler(0, 90, 0), i < 100 ? SampleFlags.GearDown : 0);
             if (t <= 32) w.AddSample(b, pb, Euler(0, 90, 0), t >= 30 ? SampleFlags.Disabled : 0);
             if (i == 600) w.MarkDestroyed(b);
+            if (i == 600) { wing = w.AddPiece(b, "wing_L#0"); w.SetPiece(b, wing, 40, false, false, false); }
+            if (i == 604) { w.SetPiece(b, wing, -30, true, true, false); w.AddBurning(b, wing, "fire_small", new Vec3(1, 0, 0), Quat.Identity, pb); }
+            if (i >= 604 && i < 640) w.AddPieceSample(b, wing, new Vec3(12530 + 100 * (t - 30.2f), 3000 - 50 * (t - 30.2f), 500), Quat.Identity);
+            if (i == 640) w.SetPiece(b, wing, -30, true, true, true);
             if (i == 641) w.MarkRemoved(b);
             if (i == 40) w.SetLocalPlayer("Pilot");
             w.SetControls(a, 0, 0, 0, i < 200 ? 0.5f : 1f, 0, 0);
@@ -91,6 +95,11 @@ static class Tests
         Near(truck.At(49).Pos.X, 1, .01, "truck still parked at 49 s"); Near(truck.At(55).Pos.X, 51, .2, "truck driving at 55 s");
         Near(B.DestroyedAt, 30, .06, "destroyed time"); Check(B.ExistsAt(31) && !B.AliveAt(31) && !B.ExistsAt(33), "wreck stays then goes");
         Check(M1.Owner == 0 && M1.Target == 1 && M2.Owner == 0 && M2.Target == 1, "links kept after losing lock");
+
+        // Damage.
+        var W = B.Pieces.Single(); Check(W.Name == "wing_L#0" && W.StateAt(10).Health == 100 && !W.StateAt(10).Loose, "wing whole at first");
+        Check(W.StateAt(30.1f).Health == 40 && !W.FliesAt(30.1f) && W.FliesAt(31) && W.StateAt(31).Burst && !W.StateAt(31).Gone && W.StateAt(32.01f).Gone, "wing is hit, breaks off, goes");
+        Near(W.Path.At(31.2f).Pos.X, 12630, .5, "loose wing flies its own way"); Check(rec.Fires.Count == 1 && rec.Fires[0].Unit == 1 && rec.Fires[0].Effect == "fire_small" && rec.Fires[0].Offset.X == 1, "fire kept"); Near(rec.Fires[0].T, 30.2, .01, "fire time");
 
         // Turning flight: smooth curve and a sensible G.
         var turn = new Track { Kind = UnitKind.Aircraft };

@@ -15,7 +15,12 @@ namespace Debrief
         private readonly Dictionary<uint, int> trackById = new Dictionary<uint, int>();
         private readonly List<int> gone = new List<int>();
         private readonly Dictionary<object, Tracer> rounds = new Dictionary<object, Tracer>();
-        private int roundErrors;
+        private int roundErrors, damageErrors;
+        private sealed class Part { public Component Of; public Seen Owner; public string Name; public int Number = -1; public bool Loose, Burst; public float Health = 100f; }
+        private readonly Dictionary<int, Part> parts = new Dictionary<int, Part>();
+        private readonly HashSet<int> partsKnown = new HashSet<int>();   // units whose parts are in the list above
+        private readonly List<Part> flying = new List<Part>();
+        private bool oddFrame;
         private ReplayWriter writer;
         private object mission;
         private float clock, nextFast, nextSlow, nextIdentity;
@@ -80,7 +85,7 @@ namespace Debrief
             var stream = new FileStream(CurrentFile, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
             writer = new ReplayWriter(stream, map, name, "", Plugin.Version, DateTime.UtcNow);
             mission = now; nameTries = 15; clock = nextFast = nextSlow = nextIdentity = 0;
-            units.Clear(); trackById.Clear(); rounds.Clear();
+            units.Clear(); trackById.Clear(); rounds.Clear(); parts.Clear(); partsKnown.Clear(); flying.Clear();
             Plugin.Log.LogInfo("Recording to " + CurrentFile + " (map " + map + ")");
         }
 
@@ -145,6 +150,15 @@ namespace Debrief
                 writer.AddSample(s.Track, new Vec3(p.x, p.y, p.z), new Quat(r.x, r.y, r.z, r.w), flags);
                 if (down) writer.MarkDestroyed(s.Track);   // only the first call counts
             }
+            // Ten times a second is enough for falling pieces.
+            if (oddFrame = !oddFrame)
+                for (int i = flying.Count - 1; i >= 0; i--)
+                {
+                    var p = flying[i];
+                    if (p.Of == null) { writer.SetPiece(p.Owner.Track, p.Number, p.Health, true, p.Burst, true); flying.RemoveAt(i); continue; }
+                    Vector3 at = p.Of.transform.position - origin; var r = p.Of.transform.rotation;
+                    writer.AddPieceSample(p.Owner.Track, p.Number, U.V(at), new Quat(r.x, r.y, r.z, r.w));
+                }
             foreach (int k in gone)
             {
                 writer.MarkRemoved(units[k].Track);
@@ -166,6 +180,54 @@ namespace Debrief
             for (int i = 0; i < s.Weapons.Count; i++) if (s.Weapons[i] == null || !s.Weapons[i].activeSelf) bits[i / 8] |= (byte)(1 << i % 8);
             writer.SetSpent(s.Track, bits);
         }
+
+        // ---- damage ----
+
+        private Part PartOf(Component part)
+        {
+            if (parts.TryGetValue(part.GetInstanceID(), out var known)) return known;
+            var unit = GameBridge.UnitOfPart(part);
+            if (unit == null || !units.TryGetValue(unit.GetInstanceID(), out var s) || !partsKnown.Add(unit.GetInstanceID())) return null;
+            foreach (var (p, name) in GameBridge.PartsOf(unit)) parts[p.GetInstanceID()] = new Part { Of = p, Owner = s, Name = name };
+            return parts.TryGetValue(part.GetInstanceID(), out known) ? known : null;
+        }
+
+        private int NumberOf(Part p) => p.Number >= 0 ? p.Number : p.Number = writer.AddPiece(p.Owner.Track, p.Name);
+
+        public void PartChanged(Component part, bool loose, bool burst)
+        {
+            var p = PartOf(part);
+            // The aircraft's own object is followed anyway.
+            if (p == null || p.Owner.PutAway) return;
+            loose &= p.Of.transform != p.Owner.Unit.transform;
+            float health = Mathf.Clamp(GameBridge.HealthOf(part), -100f, 100f);
+            if (p.Loose == (p.Loose | loose) && p.Burst == (p.Burst | burst) && Mathf.Abs(health - p.Health) < 4f) return;
+            bool starts = loose && !p.Loose, bursts = burst && !p.Burst;
+            p.Loose |= loose; p.Burst |= burst; p.Health = health;
+            writer.SetPiece(p.Owner.Track, NumberOf(p), health, p.Loose, p.Burst, false);
+            if (starts) flying.Add(p);
+            if (!bursts) return;
+            foreach (var name in GameBridge.BurstsOf(part)) Burn(p.Owner, p, name, part.transform, part.transform);
+        }
+
+        public void FireStarted(Component fire)
+        {
+            string name = fire.gameObject.name.Replace("(Clone)", "").Trim();
+            var part = GameBridge.PartAbove(fire); var p = part != null ? PartOf(part) : null;
+            if (p != null) { Burn(p.Owner, p, name, fire.transform, part.transform); return; }
+            var unit = GameBridge.UnitAbove(fire);
+            Seen s = null; if (unit != null) units.TryGetValue(unit.GetInstanceID(), out s);
+            Burn(s, null, name, fire.transform, s != null ? unit.transform : null);
+        }
+
+        private void Burn(Seen s, Part p, string effect, Transform at, Transform on)
+        {
+            Vector3 place = at.position - GameBridge.Origin, offset = on != null ? Quaternion.Inverse(on.rotation) * (at.position - on.position) : place;
+            Quaternion r = on != null ? Quaternion.Inverse(on.rotation) * at.rotation : at.rotation;
+            writer.AddBurning(s != null ? s.Track : -1, p != null ? NumberOf(p) : -1, effect, U.V(offset), new Quat(r.x, r.y, r.z, r.w), U.V(place));
+        }
+
+        public void DamageTrouble(Exception e) { if (damageErrors++ < 5) Plugin.Log.LogWarning("Some damage was not recorded: " + e); }
 
         public void RoundFired(object gunfire, Vector3 muzzle, float size, Color color)
         {

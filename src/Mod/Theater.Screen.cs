@@ -14,8 +14,8 @@ namespace Debrief
         private GUIStyle text, small, right, title, button, row;
         private Texture2D white;
         private Vector2 fileScroll, unitScroll, shotScroll;
-        private Rect mapWorld; private int unitFilter, listTab;
-        private bool scrubbing, setup;
+        private int unitFilter, listTab;
+        private bool scrubbing, setup; private static readonly Rect setupArea = new Rect(W / 2 - 480, 72, 960, 560);
         private readonly List<Rect> covered = new List<Rect>(), coveredNext = new List<Rect>();
         private static readonly string[] unitFilters = { "Air", "Ground", "All" };
         private static readonly Color panelColor = new Color(0.05f, 0.07f, 0.09f, 0.82f), accent = new Color(0.55f, 0.85f, 1f);
@@ -29,6 +29,10 @@ namespace Debrief
             Styles();
             viewH = W * Screen.height / Screen.width;
             GUI.matrix = Matrix4x4.Scale(new Vector3(Screen.width / W, Screen.width / W, 1));
+            // Reading the mouse and keys does not need a picture, so only do the work for events that matter here.
+            var kind = Event.current.type;
+            if (kind == EventType.Layout || kind == EventType.KeyDown || kind == EventType.KeyUp) return;
+            if (Active) watch.Restart();
             coveredNext.Clear();
             try
             {
@@ -39,7 +43,7 @@ namespace Debrief
                     {
                         // A clean picture: the controls only show while the mouse moves.
                         if (map) DrawMap();
-                        if (setup || map || scrubbing || Time.unscaledTime - mouseMovedAt < 2.5f) { DrawModes(); if (setup) DrawSetup(); DrawBar(); }
+                        if (setup || map || following || scrubbing || Time.unscaledTime - mouseMovedAt < 2.5f) { if (following) DrawUnits(); DrawModes(); if (setup) DrawSetup(); DrawBar(); }
                     }
                     else
                     {
@@ -52,6 +56,7 @@ namespace Debrief
             }
             catch (ExitGUIException) { throw; }
             catch (Exception e) { Plugin.Log.LogError("Screen problem: " + e); panels = false; }
+            if (Active) Spent(4);
             if (Event.current.type == EventType.Repaint) { covered.Clear(); covered.AddRange(coveredNext); }
         }
 
@@ -87,15 +92,16 @@ namespace Debrief
 
         private void DrawModes()
         {
-            var r = new Rect(W / 2 - 250, 12, 500, 48); Panel(r);
+            var r = new Rect(W / 2 - 250, 12, Film ? 850 : 500, 48); if (Film) r.x = W / 2 - 425; Panel(r);
             if (Button(new Rect(r.x + 6, r.y + 6, 130, 36), "Cinematic", Film)) Settings.Cinematic.Value = true;
             if (Button(new Rect(r.x + 142, r.y + 6, 130, 36), "Tactical", !Film)) Settings.Cinematic.Value = false;
             if (Button(new Rect(r.x + 290, r.y + 6, 204, 36), "Camera and director", setup)) setup = !setup;
+            if (Film && Button(new Rect(r.x + 500, r.y + 6, 344, 36), "Following: " + (rig.Subject != null ? rig.Subject.Label : "nothing"), following)) following = !following;
         }
 
         private void DrawSetup()
         {
-            var r = new Rect(W / 2 - 480, 72, 960, 520); Panel(r);
+            var r = setupArea; Panel(r);
             // Mostly solid, so that the numbers stay readable over a bright sky.
             Fill(r, panelColor);
             float x = r.x + 24, y = r.y + 16;
@@ -124,7 +130,8 @@ namespace Debrief
             Slide("Shake", Settings.Shake, 0f, 1f, Percent(Settings.Shake.Value));
             Slide("Motion blur", Settings.MotionBlur, 0f, 1f, Percent(Settings.MotionBlur.Value));
             Slide("Background blur", Settings.Focus, 0f, 1f, Percent(Settings.Focus.Value));
-            Slide("Sharpness (costs FPS)", Settings.Sharpness, 1f, 2f, Settings.Sharpness.Value.ToString("0.0") + "x");
+            Slide("Far detail (costs FPS)", Settings.Detail, 1f, 4f, Settings.Detail.Value.ToString("0.0") + "x");
+            Slide("Sound volume", Settings.Volume, 0f, 1f, Percent(Settings.Volume.Value));
             if (Button(new Rect(x, r.yMax - 48, 200, 34), "Reset sliders")) Settings.ResetCamera();
 
             x = r.x + 500; y = r.y + 16; bool changed = false;
@@ -227,21 +234,49 @@ namespace Debrief
             var r = new Rect(16, 16, 330, viewH - 150);
             Panel(r);
             unitFilter = GUI.Toolbar(new Rect(r.x + 10, r.y + 10, r.width - 20, 30), unitFilter, unitFilters, button);
-            var list = rec.Tracks.Where(k => Wanted(k) && k.ExistsAt(time)).OrderBy(k => !k.AliveAt(time)).ThenBy(k => k.Side).ThenByDescending(k => k.Player != "").ThenBy(k => k.Index).ToList();
+            if (Time.unscaledTime - rowsAt > 0.25f || rowsFor != unitFilter) ListRows();
             var area = new Rect(r.x + 10, r.y + 50, r.width - 20, r.height - 60);
-            unitScroll = GUI.BeginScrollView(area, unitScroll, new Rect(0, 0, area.width - 18, list.Count * 30));
-            int from = Mathf.Max(0, (int)(unitScroll.y / 30)), to = Mathf.Min(list.Count, from + (int)(area.height / 30) + 2);
+            unitScroll = GUI.BeginScrollView(area, unitScroll, new Rect(0, 0, area.width - 18, rows.Count * 30));
+            int from = Mathf.Max(0, (int)(unitScroll.y / 30)), to = Mathf.Min(rows.Count, from + (int)(area.height / 30) + 2);
+            Track open = null, chosen = null;
             for (int i = from; i < to; i++)
             {
-                var k = list[i]; var at = new Rect(0, i * 30, area.width - 18, 28);
+                var (k, shot, shots) = rows[i]; float indent = shot != null ? 24 : 0; var at = new Rect(indent, i * 30, area.width - 18 - indent, 28);
                 if (k == rig.Subject) Fill(at, new Color(accent.r, accent.g, accent.b, 0.25f));
                 Fill(new Rect(at.x, at.y, 4, at.height), Palette.Of(k.Side));
-                var old = GUI.color; if (!k.AliveAt(time)) GUI.color = new Color(1, 1, 1, 0.45f);
-                if (GUI.Button(at, k.Label, row)) Follow(k);
+                // Missiles this aircraft fired fold out below it.
+                if (shots > 0 && Button(new Rect(at.xMax - 58, at.y + 1, 56, 26), (opened.Contains(k) ? "-  " : "+  ") + shots, opened.Contains(k))) open = k;
+                var name = shots > 0 ? new Rect(at.x, at.y, at.width - 62, at.height) : at;
+                var old = GUI.color; if (!k.AliveAt(time)) GUI.color = new Color(1, 1, 1, 0.5f);
+                if (GUI.Button(name, shot != null ? Clock(shot.Launch) + "  " + k.TypeLabel + "  " + ResultOf(shot) : k.Label, row)) chosen = k;
                 GUI.color = old;
             }
             GUI.EndScrollView();
+            if (open != null) { if (!opened.Remove(open)) opened.Add(open); rowsAt = -1f; }
+            if (chosen == null) return;
+            Follow(chosen);
+            // A missile that is not in the air right now is shown from its launch.
+            if (chosen.Kind == UnitKind.Missile && !chosen.ExistsAt(time)) { rig.Kind = CameraKind.Chase; Jump(chosen.Start); playing = true; reverse = false; }
         }
+
+        private readonly List<(Track, Shot, int)> rows = new List<(Track, Shot, int)>();
+        private readonly HashSet<Track> opened = new HashSet<Track>();
+        private float rowsAt = -1f; private int rowsFor;
+
+        private void ListRows()
+        {
+            rowsAt = Time.unscaledTime; rowsFor = unitFilter; rows.Clear();
+            var fired = analysis.Shots.Where(s => s.Shooter != null).ToLookup(s => s.Shooter);
+            foreach (var k in rec.Tracks.Where(k => Wanted(k) && k.ExistsAt(time) && !(k.Kind == UnitKind.Missile && k.Owner >= 0))
+                         .OrderBy(k => !k.AliveAt(time)).ThenBy(k => k.Side).ThenByDescending(k => k.Player != "").ThenBy(k => k.Index))
+            {
+                int n = fired[k].Count();
+                rows.Add((k, null, n));
+                if (n > 0 && opened.Contains(k)) foreach (var s in fired[k].OrderBy(s => s.Launch)) rows.Add((s.Weapon, s, 0));
+            }
+        }
+
+        private static string ResultOf(Shot s) => s.Result == ShotResult.Kill ? "KILL" : s.Result == ShotResult.NearMiss ? "close" : s.Result == ShotResult.Miss ? "miss" : "flying";
 
         // ---- right: numbers for the followed unit ----
 
@@ -304,7 +339,7 @@ namespace Debrief
                 var s = shots[i]; var at = new Rect(0, i * 76, area.width - 18, 72);
                 Fill(at, new Color(1, 1, 1, time >= s.Launch && time <= s.End ? 0.16f : 0.05f));
                 Write(new Rect(8, at.y + 4, at.width - 100, 22), Clock(s.Launch) + "  " + s.Weapon.TypeLabel, text, Palette.Of(s.Weapon.Side != "" ? s.Weapon.Side : s.Shooter?.Side));
-                string result = s.Result == ShotResult.Kill ? "KILL" : s.Result == ShotResult.NearMiss ? "close" : s.Result == ShotResult.Miss ? "miss" : "flying";
+                string result = ResultOf(s);
                 Write(new Rect(at.width - 90, at.y + 4, 82, 22), result, right, s.Result == ShotResult.Kill ? new Color(1f, 0.6f, 0.4f) : Color.white);
                 GUI.Label(new Rect(8, at.y + 26, at.width - 16, 20), (s.Shooter?.Label ?? "?") + "  >  " + (s.Target?.Label ?? "no target"), small);
                 GUI.Label(new Rect(8, at.y + 47, at.width - 16, 20), "Range " + Range(s.RangeAtLaunch) + "   from " + Height(s.ShooterAltitude) + "   closest " + Range(s.ClosestApproach), small);
@@ -325,7 +360,7 @@ namespace Debrief
                 if (at.yMax < shotScroll.y || at.y > shotScroll.y + area.height) continue;
                 Fill(at, new Color(1, 1, 1, 0.05f)); Fill(new Rect(at.x, at.y, 4, at.height), Palette.Of(e.Subject.Side));
                 GUI.Label(new Rect(10, at.y + 4, at.width - 14, 40), Clock(e.T) + "  " + e.Text, wrap);
-                if (GUI.Button(at, GUIContent.none, GUIStyle.none)) { Follow(e.Subject); rig.Kind = CameraKind.Orbit; Jump(e.T - 5); playing = true; reverse = false; }
+                if (GUI.Button(at, GUIContent.none, GUIStyle.none)) { Follow(e.Subject); rig.Kind = CameraKind.Chase; Jump(e.T - 5); playing = true; reverse = false; }
             }
             GUI.EndScrollView();
         }
@@ -346,45 +381,6 @@ namespace Debrief
                 Fill(new Rect(x - 3, y - 3, 6, 6), c);
                 Write(new Rect(x + 9, y - 10, 340, 20), (u.Kind == UnitKind.Missile ? u.TypeLabel : u.Label) + "  " + Range(s.z), small, c);
             }
-        }
-
-        // ---- map from above ----
-
-        private void FitMap()
-        {
-            float x0 = float.MaxValue, z0 = float.MaxValue, x1 = float.MinValue, z1 = float.MinValue;
-            foreach (var k in rec.Tracks)
-                if (k.IsFlyer || k.Kind == UnitKind.Ship)
-                    for (int i = 0; i < k.Samples.Count; i += 20) { var p = k.Samples[i].Pos; x0 = Mathf.Min(x0, p.X); x1 = Mathf.Max(x1, p.X); z0 = Mathf.Min(z0, p.Z); z1 = Mathf.Max(z1, p.Z); }
-            if (x1 < x0) { x0 = z0 = -5000; x1 = z1 = 5000; }
-            float side = Mathf.Max(x1 - x0, z1 - z0, 4000f) * 1.1f;
-            mapWorld = new Rect((x0 + x1 - side) / 2, (z0 + z1 - side) / 2, side, side);
-        }
-
-        private void DrawMap()
-        {
-            float size = Mathf.Min(900, viewH - 180); var r = new Rect(362 + (W - 376 - 362 - size) / 2, 24, size, size);
-            Panel(r);
-            Vector2 At(Vec3 p) => new Vector2(r.x + (p.X - mapWorld.x) / mapWorld.width * size, r.yMax - (p.Z - mapWorld.y) / mapWorld.height * size);
-            float grid = mapWorld.width > 60000 ? 20000 : mapWorld.width > 15000 ? 5000 : 1000;
-            for (float g = Mathf.Ceil(mapWorld.x / grid) * grid; g < mapWorld.xMax; g += grid) Fill(new Rect(At(new Vec3(g, 0, 0)).x, r.y, 1, size), new Color(1, 1, 1, 0.08f));
-            for (float g = Mathf.Ceil(mapWorld.y / grid) * grid; g < mapWorld.yMax; g += grid) Fill(new Rect(r.x, At(new Vec3(0, 0, g)).y, size, 1), new Color(1, 1, 1, 0.08f));
-            GUI.Label(new Rect(r.x + 10, r.y + 6, 500, 22), "North is up. One square is " + Range(grid) + ". Click a unit to follow it.", small);
-            Track nearest = null; float reach = 18f; var ev = Event.current;
-            foreach (var k in rec.Tracks)
-            {
-                if (k.Kind == UnitKind.Building || k.Kind == UnitKind.Other || !k.AliveAt(time)) continue;
-                var c = Palette.Of(k.Side); var p = At(k.At(time).Pos);
-                if (!r.Contains(p)) continue;
-                if (k.IsFlyer && ev.type == EventType.Repaint)
-                    for (int i = 1; i <= 30; i++) { float t = time - i * 2f; if (t < k.Start) break; var q = At(k.At(t).Pos); c.a = 0.6f * (1 - i / 31f); if (r.Contains(q)) Fill(new Rect(q.x - 1, q.y - 1, 2, 2), c); }
-                c.a = 1; float s = k.IsFlyer ? 9 : k.Kind == UnitKind.Ship ? 8 : k.Kind == UnitKind.Missile ? 3 : 4;
-                if (k == rig.Subject) Fill(new Rect(p.x - s / 2 - 3, p.y - s / 2 - 3, s + 6, s + 6), Color.white);
-                Fill(new Rect(p.x - s / 2, p.y - s / 2, s, s), c);
-                if (k.IsFlyer) Write(new Rect(p.x + 9, p.y - 9, 200, 18), k.Player != "" ? k.Player : k.TypeLabel, small, c);
-                float d = Vector2.Distance(p, ev.mousePosition); if (d < reach) { reach = d; nearest = k; }
-            }
-            if (nearest != null && ev.type == EventType.MouseDown && ev.button == 0 && r.Contains(ev.mousePosition)) { Follow(nearest); ev.Use(); }
         }
     }
 

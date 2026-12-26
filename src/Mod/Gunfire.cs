@@ -8,7 +8,7 @@ namespace Debrief
     internal sealed class Gunfire
     {
         private const int Most = 400;
-        private const float Flash = 0.05f;
+        private const float Flash = 0.035f;
         private readonly GameObject root = new GameObject("Debrief gunfire");
         private readonly List<GameObject> rounds = new List<GameObject>(), flashes = new List<GameObject>();
         private readonly List<Renderer> looks = new List<Renderer>();
@@ -21,7 +21,7 @@ namespace Debrief
         public Gunfire(Recording rec, Mesh quad, Texture2D glow)
         {
             this.quad = quad; model = GameBridge.TracerModel;
-            flashLook = new Material(U.FlatShader) { mainTexture = glow, renderQueue = 3002, color = new Color(6f, 3.6f, 1.4f, 1f) };
+            flashLook = new Material(U.FlatShader) { mainTexture = glow, renderQueue = 3002, color = new Color(2.4f, 1.6f, 0.8f, 0.8f) };
             foreach (var r in rec.Tracers) longest = Mathf.Max(longest, r.Seconds);
         }
 
@@ -38,8 +38,8 @@ namespace Debrief
             for (int i = lo; i < list.Count && list[i].Start <= t && n < Most; i++)
             {
                 var r = list[i]; float age = t - r.Start;
-                if (age < Flash) Blink(f++, U.V(r.From) + origin, Mathf.Clamp(r.Size * 1.2f, 0.8f, 6f), eye);
-                if (age > r.Seconds) { if (age < r.Seconds + Flash) Blink(f++, U.V(r.To) + origin, Mathf.Clamp(r.Size, 0.6f, 5f), eye); continue; }
+                if (age < Flash) Blink(f++, Muzzle(rec, r, t) + origin, Mathf.Clamp(r.Size * 0.18f, 0.2f, 1.5f), eye);
+                if (age > r.Seconds) { if (age < r.Seconds + Flash) Blink(f++, U.V(r.To) + origin, Mathf.Clamp(r.Size * 0.35f, 0.3f, 2.5f), eye); continue; }
                 Vector3 at = U.V(r.At(t)) + origin; float far = Vector3.Distance(at, eye);
                 if (far > 15000f) continue;
                 var fly = U.V((r.At(t + 0.02f) - r.At(t)) * 50f) - camVelocity;
@@ -51,6 +51,15 @@ namespace Debrief
             }
             for (int i = n; i < rounds.Count; i++) if (rounds[i].activeSelf) rounds[i].SetActive(false);
             for (int i = f; i < flashes.Count; i++) if (flashes[i].activeSelf) flashes[i].SetActive(false);
+        }
+
+        /// <summary>The flash stays at the gun while the aircraft flies on.</summary>
+        private static Vector3 Muzzle(Recording rec, Tracer r, float t)
+        {
+            Vector3 at = U.V(r.From);
+            if (r.Shooter < 0 || r.Shooter >= rec.Tracks.Count || rec.Tracks[r.Shooter].Samples.Count == 0) return at;
+            Core.Pose then = rec.Tracks[r.Shooter].At(r.Start), now = rec.Tracks[r.Shooter].At(t);
+            return U.V(now.Pos) + U.Q(now.Rot) * (Quaternion.Inverse(U.Q(then.Rot)) * (at - U.V(then.Pos)));
         }
 
         private GameObject Round(int i, Color color)

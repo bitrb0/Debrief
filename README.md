@@ -1,9 +1,8 @@
-# Debrief 0.3.0
+# Debrief 0.4.0
 
 An in-game replay mode for Nuclear Option with two modes: **Cinematic** (a clean picture with film cameras) and **Tactical** (labels, numbers and lists).
 
-Version 0.2.0 was tried in the game and worked. What is new in 0.3.0 passed its tests outside the game and was checked against the game's files,
-but has not been seen in the game yet.
+Version 0.3.0 was tried in the game. What is new in 0.4.0 passed its tests outside the game and was checked against the game's files, but has not been seen in the game yet.
 
 ## Install
 1. You need BepInEx 5, the mod loader that Nuclear Option mods use. If other mods already work, you have it.
@@ -13,10 +12,10 @@ but has not been seen in the game yet.
 To remove it, delete `BepInEx/plugins/Debrief`. Recordings are in `Debrief Replays` in the game folder and are yours to delete.
 
 ## What to look at in this version
-1. Record a new flight. Weapons, gun fire, engine glow and control surfaces only show in recordings made with 0.3.0 or later.
-2. Fire a missile and the gun, use the afterburner, and pull hard turns at speed for the wing vapor.
+1. Record a new flight. Broken-off parts, fires and smoke only show in recordings made with 0.4.0 or later.
+2. Shoot something down, and get shot down yourself.
 3. Press **F9**, click **Watch this match so far** and move the mouse to see the controls.
-4. If replays stutter, lower **Sharpness** under **Camera and director**.
+4. If replays stutter, lower **Far detail** under **Camera and director**. When a replay closes, the log says how long each part of Debrief took per frame.
 
 ## Watching a recording
 Replays freeze time, so they only open in single player. Start any single player mission on the same map, press F9, pick a file.
@@ -31,9 +30,9 @@ Replays freeze time, so they only open in single player. Start any single player
 | Tab | Next aircraft |
 | C | Switch between Cinematic and Tactical |
 | V | Camera and director settings |
-| 1 2 3 4 5 | Chase, orbit, nose, flyby, free camera |
-| 7 8 | Wing tip, front camera |
-| 6 | Director: automatic camera cuts |
+| 1 2 3 4 5 6 | Chase, nose, flyby, free, wing tip, front camera |
+| 0 | Director on or off |
+| F | Choose what to follow in Cinematic mode |
 | Right mouse, wheel | Look around, zoom |
 | WASD, Q, E | Move the free camera (Shift is faster) |
 | M, L, T | Map, name labels, flight trails (the last two in Tactical) |
@@ -41,9 +40,10 @@ Replays freeze time, so they only open in single player. Start any single player
 
 "Tacview file" in the list saves a copy that opens in the real Tacview.
 
-## Known gaps in 0.3.0
-- No sound. Swing wings, tilting engines, weapon bay doors and gun turrets do not move.
-- Nuclear explosions miss their shock wave, and wrecks do not break apart.
+## Known gaps in 0.4.0
+- Swing wings, tilting engines, weapon bay doors and gun turrets do not move.
+- Nuclear explosions miss their shock wave.
+- Sound: no sonic booms or voices. An aircraft with several kinds of guns uses the sound of the first.
 - Aircraft wear the paint of one living aircraft of the same type, or the default paint if there is none. Individual liveries are not recorded.
 - An aircraft that rearms with different weapons keeps showing the first ones.
 - Destroyed buildings still stand in the replay.

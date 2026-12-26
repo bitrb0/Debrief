@@ -22,6 +22,11 @@ namespace Debrief
                 & Hook(harmony, GameBridge.MethodOf("CameraStateManager", "FixedUpdate"), nameof(BeforeCamera), null);
             Hook(harmony, GameBridge.MethodOf("BulletSim", "AddBullet"), null, nameof(AfterRound));
             Hook(harmony, GameBridge.MethodOf("BulletSim", "Remove", "Bullet"), nameof(BeforeRoundEnds), null);
+            Hook(harmony, GameBridge.MethodOf("UnitPart", "InvokeDamage"), null, nameof(AfterHit));
+            Hook(harmony, GameBridge.MethodOf("UnitPart", "Break"), null, nameof(AfterBreak));
+            Hook(harmony, GameBridge.MethodOf("UnitPart", "UnitPart_OnParentDetach"), null, nameof(AfterBreak));
+            Hook(harmony, GameBridge.MethodOf("UnitPart", "SpawnFragments"), null, nameof(AfterBurst));
+            Hook(harmony, GameBridge.MethodOf("DamageParticles", "Awake"), null, nameof(AfterFire));
         }
 
         private static bool Hook(Harmony harmony, MethodInfo target, string before, string after)
@@ -31,6 +36,16 @@ namespace Debrief
             try { harmony.Patch(target, Mine(before), Mine(after)); return true; }
             catch (Exception e) { Plugin.Log.LogWarning("Could not hook " + target.Name + ": " + e.Message); return false; }
         }
+
+        private static void Tell(Action what)
+        {
+            if (Recorder == null || !Recorder.Recording) return;
+            try { what(); } catch (Exception e) { Recorder.DamageTrouble(e); }
+        }
+        private static void AfterHit(Component __instance) => Tell(() => Recorder.PartChanged(__instance, false, false));
+        private static void AfterBreak(Component __instance) => Tell(() => Recorder.PartChanged(__instance, true, false));
+        private static void AfterBurst(Component __instance) => Tell(() => Recorder.PartChanged(__instance, false, true));
+        private static void AfterFire(Component __instance) => Tell(() => Recorder.FireStarted(__instance));
 
         private static bool BeforeCamera() => !CameraHeld;
 
