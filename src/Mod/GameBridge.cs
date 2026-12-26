@@ -64,7 +64,7 @@ namespace Debrief
             if (missile != null) foreach (var n in new[] { "motors", "foldingFins", "warhead", "flightSound", "basePitch", "pitchRange", "maxPitchSpeed" }) Note("Missile." + n, Member(missile, n) != null);
             Need("ControlInputs", "pitch", "roll", "yaw", "throttle", "brake", "customAxis1");
             Need("WeaponManager", "hardpointSets", "targetList"); Need("HardpointSet", "hardpoints"); hardpoint = Need("Hardpoint", "mount", "spawnedPrefab", "transform"); Note("Hardpoint.ShowPylon", MethodOf("Hardpoint", "ShowPylon") != null); weapon = Need("Weapon");
-            mount = Need("WeaponMount", "jsonKey", "prefab", "Cargo"); encyclopedia = Need("Encyclopedia", "WeaponLookup"); assets = Need("GameAssets", "i", "tracer", "sonicBoom");
+            mount = Need("WeaponMount", "jsonKey", "prefab", "Cargo"); encyclopedia = Need("Encyclopedia", "WeaponLookup"); assets = Need("GameAssets", "i", "tracer", "sonicBoom", "splash_large", "rotorStrike_water"); Need("WaterManager"); Note("WaterManager.GetPositionOnWater", MethodOf("WaterManager", "GetPositionOnWater") != null); Note("WaterManager.GetWaterBlocks", MethodOf("WaterManager", "GetWaterBlocks") != null); Need("RandomSound", "source", "clips", "oneShotClips");
             bullets = Need("BulletSim", "bullets", "owner"); Note("BulletSim.AddBullet", MethodOf("BulletSim", "AddBullet") != null); probes = Need("ReflectionProbeManager", "i", "UpdateReflectionProbe");
             rewired = Type.GetType("Rewired.ReInput, Rewired_Core"); Note("Rewired.ReInput.controllers", rewired != null && Member(rewired, "controllers") != null);
             if (unit != null) foreach (var n in new[] { "disabled", "unitName", "definition", "persistentID", "NetworkHQ" }) Note("Unit." + n, Member(unit, n) != null);
@@ -642,6 +642,25 @@ namespace Debrief
         public static Component RoundOwner(object gunfire) { var o = Read(gunfire, "owner") as Component; return o != null ? o : null; }
         public static Vector3 RoundPosition(object round) { var p = Read(round, "position"); return new Vector3(Value(p, "x"), Value(p, "y"), Value(p, "z")); }
         public static GameObject TracerModel => Read(Read(assets, null, "i"), "tracer") is GameObject g && g != null ? g : null;
+
+        public static GameObject Splash => Read(Read(assets, null, "i"), "splash_large") is GameObject g && g != null ? g : null;
+        public static GameObject SmallSplash => Read(Read(assets, null, "i"), "rotorStrike_water") is GameObject g && g != null ? g : null;
+
+        // Besides the sea, which is at height 0, the game has lakes and pools.
+        private static Func<Vector3, Vector3> onWater;
+        public static float Water(Vector3 place)
+        {
+            if (onWater == null) onWater = (Func<Vector3, Vector3>)Delegate.CreateDelegate(typeof(Func<Vector3, Vector3>), MethodOf("WaterManager", "GetPositionOnWater"));
+            return onWater(place).y;
+        }
+        public static float HighestWater
+        {
+            get
+            {
+                try { return Mathf.Max(0f, Value(MethodOf("WaterManager", "GetWaterBlocks").Invoke(null, null), "highestGlobalY")); }
+                catch (Exception e) { Plugin.Log.LogWarning("Only the sea will splash: " + (e.InnerException ?? e).Message); return 0f; }
+            }
+        }
 
         /// <summary>The game's explosion for a warhead: "airEffect", "terrainEffect", "armorEffect", "waterSurfaceEffect" or "underwaterEffect".</summary>
         public static GameObject Blast(GameObject missileModel, string effect)

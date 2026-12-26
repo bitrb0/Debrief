@@ -356,7 +356,7 @@ namespace Debrief
             {
                 float amount = Mathf.Clamp01((power - b.From) / Mathf.Max(1e-4f, b.To - b.From));
                 // On the material itself, as the game does. A property block treats the color as an ordinary one and makes bright values far brighter.
-                if (b.Metal != null) b.Metal.SetColor("_EmissionColor", Color.white * (amount * b.GlowBright * Settings.EngineGlow.Value));
+                if (b.Metal != null) b.Metal.SetColor("_EmissionColor", Color.white * (amount * b.GlowBright));
                 if (b.Flame == null) continue;
                 b.Flame.enabled = amount > 0.01f;
                 if (amount <= 0.01f) continue;

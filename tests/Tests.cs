@@ -143,6 +143,21 @@ static class Tests
         for (int i = 1; i < film.Count; i++) Check(Math.Abs(film[i].Start - film[i - 1].End) < .01, "still no gap at cut " + i);
         Check(an.RidesOf(A, s => Strike.Of(s, 10f))[0].End >= hit.To - .01, "a ride waits for the wreck");
 
+        // The director stays with one aircraft and what it fires, unless it is told otherwise.
+        foreach (var star in new[] { A, B })
+        {
+            var solo = Director.Plan(rec, an, new DirectorOptions { Impact = true, Star = star });
+            Check(solo.All(c => c.Subject == star || c.Shot != null && (c.Shot.Shooter == star || c.Subject == star) || c.Subject.Kind == UnitKind.Missile && c.Subject.Owner == star.Index), "the director stays with " + star.Label);
+            Near(solo[0].Start, 0, .01, "from the start"); Near(solo.Last().End, rec.Duration, .02, "to the end"); for (int i = 1; i < solo.Count; i++) Check(Math.Abs(solo[i].Start - solo[i - 1].End) < .01, "without a gap at cut " + i);
+        }
+        Check(Director.Plan(rec, an, new DirectorOptions { Star = B }).All(c => c.Subject == B), "and does not visit whoever shot it down");
+
+        // Splashes: fast things only, not again at once, and not above the water.
+        var wet = new Recording(); Track Fall(UnitKind kind, float speed) { var k = new Track { Kind = kind, Size = 15 }; for (int i = 0; i <= 200; i++) k.Samples.Add(new Sample { T = i * .05f, Pos = new Vec3(0, 100 - i * .05f * speed, 0), Rot = Quat.Identity }); wet.Tracks.Clear(); wet.Tracks.Add(k); return k; }
+        Fall(UnitKind.Other, 50); var drops = Splash.Find(wet, 0, p => 0); Near(drops[0].T, 2, .06, "splash when it reaches the water"); Near(drops[0].Place.Y, 0, 1e-4, "on the surface"); Near(drops[1].T - drops[0].T, 2, .06, "and not again for two seconds");
+        Fall(UnitKind.Other, 15); Check(Splash.Find(wet, 0, p => 0).Count == 0, "slow things make none"); Fall(UnitKind.Other, 50); Near(Splash.Find(wet, 50, p => 50)[0].T, 1, .06, "a lake up in the hills"); Check(Splash.Find(wet, 50, p => float.NegativeInfinity).Count == 0, "no water, no splash");
+        Fall(UnitKind.Aircraft, 50); Check(Splash.Find(wet, 0, p => 0).Count(d => d.T < 2.1f) == 5, "a whole aircraft hits with all its parts"); Fall(UnitKind.Missile, 50).DestroyedAt = 2; wet.Tracks[0].Samples.RemoveAll(q => q.T > 2.05f); Check(Splash.Find(wet, 0, p => 0).Count == 0, "a warhead has its own explosion");
+
         // Movement survives packing: big jumps, standing still, and every largest part of the rotation.
         var odd = new MemoryStream(); var chance = new Random(5); var put = new List<(float T, Vec3 P, Quat R)>();
         using (var w = new ReplayWriter(odd, "", "", "", "", DateTime.UtcNow))

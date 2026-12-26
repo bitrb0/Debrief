@@ -211,6 +211,10 @@ namespace Debrief
             foreach (var a in GameBridge.Find(effect, "ExplosionAudio"))
                 foreach (var s in GameBridge.List(a, "explosionSounds"))
                     if (GameBridge.Speaker(s, "source") is AudioSource like && GameBridge.Read(s, "clips") is AudioClip[] clips) list.Add((like, Array.FindAll(clips, c => c != null)));
+            // A splash picks one of several sounds.
+            if (list.Count == 0) foreach (var s in GameBridge.Find(effect, "RandomSound"))
+                if (GameBridge.Speaker(s, "source") is AudioSource like)
+                    foreach (var name in new[] { "clips", "oneShotClips" }) if (GameBridge.Read(s, name) is AudioClip[] some && some.Length > 0) list.Add((like, Array.FindAll(some, c => c != null)));
             // Smaller effects simply start their own sound.
             if (list.Count == 0) foreach (var s in effect.GetComponentsInChildren<AudioSource>(true)) if (s.clip != null && s.playOnAwake && !s.loop) list.Add((s, new[] { s.clip }));
             return list;

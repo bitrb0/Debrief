@@ -26,6 +26,7 @@ namespace Debrief
         private readonly Puppets puppets;
         private readonly Recording rec;
         private readonly Fires fires;
+        private readonly Splashes splashes;
         /// <summary>Units whose damage was recorded, so that nothing has to be made up for them.</summary>
         private readonly HashSet<int> told = new HashSet<int>();
         private Vector3 lastEye; private float lastTime = -1;
@@ -50,6 +51,7 @@ namespace Debrief
             };
             quad.RecalculateBounds();
             guns = new Gunfire(rec, quad, glow); fires = new Fires(rec, puppets, world);
+            try { splashes = new Splashes(rec, puppets, world); if (splashes.Count > 0) Plugin.Log.LogInfo("Water splashes: " + splashes.Count + "."); } catch (System.Exception e) { Plugin.Log.LogWarning("No water splashes: " + e); }
             foreach (var b in rec.Fires) told.Add(b.Unit);
             foreach (var k in rec.Tracks)
             {
@@ -66,7 +68,7 @@ namespace Debrief
         public void Destroy()
         {
             foreach (var b in blasts) b.Real?.Destroy();
-            guns.Destroy(); fires.Destroy(); Object.Destroy(world.gameObject);
+            guns.Destroy(); fires.Destroy(); splashes?.Destroy(); Object.Destroy(world.gameObject);
             Object.Destroy(root); Object.Destroy(glow); Object.Destroy(quad); Object.Destroy(lineLook);
             foreach (var b in blasts) { if (b.FireLook != null) Object.Destroy(b.FireLook); if (b.SmokeLook != null) Object.Destroy(b.SmokeLook); }
         }
@@ -78,7 +80,7 @@ namespace Debrief
             Vector3 pace = gone > 0.001f && gone < 0.2f ? (eye - lastEye) / (t - lastTime) : Vector3.zero;
             lastEye = eye; lastTime = t;
             guns.Show(rec, t, origin, cam, pace.sqrMagnitude < 4e6f ? pace : Vector3.zero);
-            fires.Show(t, eye);
+            fires.Show(t, eye); splashes?.Show(t, eye);
             foreach (var k in rec.Tracks)
             {
                 bool missile = k.Kind == UnitKind.Missile;
@@ -185,6 +187,7 @@ namespace Debrief
         {
             foreach (var b in blasts) if (b.T >= from && b.T <= to && Choose(b)) yield return (b.Effect, b.T, b.At);
             foreach (var b in fires.Bursts()) if (b.T >= from && b.T <= to) yield return b;
+            if (splashes != null) foreach (var b in splashes.Between(from, to)) yield return b;
         }
 
         private GameObject Borrowed(float size)

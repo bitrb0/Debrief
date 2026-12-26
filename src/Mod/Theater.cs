@@ -175,7 +175,8 @@ namespace Debrief
         {
             if (!director && rig.Kind == CameraKind.Impact) rig.Kind = CameraKind.Chase;
             // The director has its own plan. Whoever it shows last is where the player takes over.
-            if (director || rig.Kind == CameraKind.Free || anchor == null) { anchor = rig.Subject; return; }
+            if (director) { anchor = Settings.WholeBattle.Value || star == null ? rig.Subject : star; return; }
+            if (rig.Kind == CameraKind.Free || anchor == null) { anchor = rig.Subject; return; }
             var show = anchor;
             if (anchor.Kind != UnitKind.Missile)
             {
@@ -218,7 +219,21 @@ namespace Debrief
             return 1f;
         }
 
-        private void Replan() { cuts = Director.Plan(rec, analysis, Settings.ForDirector()); }
+        private Track star;   // the unit the director stays with
+        private void Replan() { cuts = Director.Plan(rec, analysis, Settings.ForDirector(star)); }
+
+        private void Choose(Track k)
+        {
+            if (k != null && k.Kind == UnitKind.Missile && k.Owner >= 0 && k.Owner < rec.Tracks.Count) k = rec.Tracks[k.Owner];
+            if (k == null || k == star || k.Kind == UnitKind.Missile) return;
+            star = k; Replan();
+        }
+
+        private void ToggleDirector()
+        {
+            if (!director) Choose(anchor ?? rig.Subject);
+            director = !director;
+        }
 
         private void Direct()
         {
@@ -392,7 +407,8 @@ namespace Debrief
             picker = false; time = 0; playing = true; reverse = false; speed = 3; map = false; panels = true;
             rig.Subject = rec.Tracks.Where(k => k.IsFlyer && k.Samples.Count > 1).OrderByDescending(k => k.Player != "" && k.Player == rec.LocalPlayer).ThenByDescending(k => k.Player != "").FirstOrDefault()
                 ?? rec.Tracks.FirstOrDefault(k => k.Samples.Count > 0);
-            rig.Kind = CameraKind.Chase; rig.ResetView(); director = cuts.Count > 0;
+            rig.Kind = CameraKind.Chase; rig.ResetView();
+            star = rig.Subject; Replan(); director = cuts.Count > 0;
             if (rig.Subject != null) time = Mathf.Max(0, rig.Subject.Start);
             FitMap();
             message = "";
@@ -445,7 +461,7 @@ namespace Debrief
             if (Input.GetKeyDown(KeyCode.Alpha4)) Use(CameraKind.Free);
             if (Input.GetKeyDown(KeyCode.Alpha5)) Use(CameraKind.Wing);
             if (Input.GetKeyDown(KeyCode.Alpha6)) Use(CameraKind.Front);
-            if (Input.GetKeyDown(KeyCode.Alpha0)) director = !director;
+            if (Input.GetKeyDown(KeyCode.Alpha0)) ToggleDirector();
             if (Input.GetKeyDown(KeyCode.F)) following = !following;
             if (Input.GetKeyDown(KeyCode.C)) Settings.Cinematic.Value = !Film;
             if (Input.GetKeyDown(KeyCode.V)) { setup = !setup; lookOpen = false; }
@@ -483,6 +499,8 @@ namespace Debrief
 
         private void Follow(Track k)
         {
+            // The director keeps its chair when it is given another aircraft to stay with.
+            Choose(k); if (director && !Settings.WholeBattle.Value && k.IsFlyer) { rowsAt = -1f; return; }
             director = false; rig.Subject = anchor = k; rig.ResetView(true);
             if (k.Kind == UnitKind.Missile && k.Owner >= 0 && k.Owner < rec.Tracks.Count) opened.Add(rec.Tracks[k.Owner]);
             rowsAt = -1f;

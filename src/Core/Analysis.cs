@@ -173,6 +173,8 @@ namespace Debrief.Core
         public readonly HashSet<CameraKind> Angles = new HashSet<CameraKind> { CameraKind.Flyby, CameraKind.Chase, CameraKind.Wing, CameraKind.Front };
         public bool Launches = true, Missiles = true, Kills = true, Flying = true, PlayersOnly = false, Impact = false;
         public float ShotLength = 9f;
+        /// <summary>Stay with this unit and what it fires. Nothing: the whole battle.</summary>
+        public Track Star;
         /// <summary>The wished angle if it is allowed, otherwise any allowed one.</summary>
         internal CameraKind Pick(CameraKind wish)
         {
@@ -188,21 +190,26 @@ namespace Debrief.Core
         public static List<Cut> Plan(Recording rec, Analysis analysis, DirectorOptions options = null)
         {
             var o = options ?? new DirectorOptions();
+            // A player who was shot down comes back as a new unit, and that is still them.
+            bool Star(Track k) => k != null && (k == o.Star || o.Star.Player != "" && k.Player == o.Star.Player);
             var cuts = new List<Cut>();
             float busyUntil = 0;
             // Without missile and kill shots there is nothing to plan around, so the gaps fill everything.
             foreach (var e in analysis.Events.Where(e => e.Kind == EventKind.Kill && e.Shot != null && (o.Launches || o.Missiles || o.Kills))
                          .OrderBy(e => e.T).ThenByDescending(e => Interest(e)))
             {
-                var s = e.Shot;
+                var s = e.Shot; bool own = o.Star == null || Star(s.Shooter);
+                if (!own && !Star(e.Subject)) continue;
                 float impact = Math.Min(s.End, e.T);
                 float ride = Math.Max(s.Launch, impact - 7f);
                 float open = s.Launch < ride - 0.5f || s.Shooter == null ? ride : Math.Max(0, s.Launch - 3f);
                 // The camera behind the missile would fly through whoever fired it, so stay with them until there is room.
                 bool roomy = Math.Max(ride, s.Clear) < impact - 2f;
                 ride = Math.Max(ride, roomy ? s.Clear : impact - 1.5f);
+                // When the star is the one that is hit, there is no need to visit whoever fired.
+                if (!own) open = ride = Math.Max(ride, impact - (o.Impact ? Strike.Lead : 1.5f));
                 if (open < busyUntil || e.Subject.Kind == UnitKind.Building) continue;
-                if (o.PlayersOnly && e.Subject.Player == "" && (s.Shooter == null || s.Shooter.Player == "")) continue;
+                if (o.PlayersOnly && o.Star == null && e.Subject.Player == "" && (s.Shooter == null || s.Shooter.Player == "")) continue;
                 if (open < ride && o.Launches) cuts.Add(new Cut { Start = open, End = ride, Camera = o.Pick(CameraKind.Chase), Subject = s.Shooter });
                 float cutToVictim = Math.Max(ride, impact - (o.Impact ? Strike.Lead : 1.5f));
                 // The missile's own shot always chases it: the other angles are made for aircraft.
@@ -211,13 +218,13 @@ namespace Debrief.Core
                 if (o.Kills) cuts.Add(new Cut { Start = cutToVictim, End = close, Camera = o.Impact ? CameraKind.Impact : o.Pick(CameraKind.Chase), Subject = e.Subject, Shot = s });
                 busyUntil = o.Kills ? close : cutToVictim;
             }
-            return o.Flying ? FillGaps(rec, cuts, o) : cuts;
+            return o.Flying || o.Star != null ? FillGaps(rec, cuts, o, o.Star != null ? rec.Tracks.Where(k => Star(k) && k.Samples.Count > 0).OrderBy(k => k.Start).ToList() : null) : cuts;
         }
 
         private static int Interest(ReplayEvent e) =>
             (e.Subject.IsFlyer ? 4 : 0) + (e.Other != null && e.Other.Player != "" ? 2 : 0) + (e.Subject.Player != "" ? 2 : 0);
 
-        private static List<Cut> FillGaps(Recording rec, List<Cut> planned, DirectorOptions o)
+        private static List<Cut> FillGaps(Recording rec, List<Cut> planned, DirectorOptions o, List<Track> own)
         {
             var all = new List<Cut>();
             var stars = rec.Tracks.Where(t => t.IsFlyer && t.Samples.Count > 1)
@@ -233,6 +240,13 @@ namespace Debrief.Core
                 {
                     float end = until - at < length * 1.55f ? until : at + length;
                     float mid = (at + end) / 2;
+                    if (own != null)
+                    {
+                        // Never leave the star: before it is there show where it will be, after it is gone where it ended.
+                        var star = own.LastOrDefault(t => t.Start <= mid) ?? own[0];
+                        all.Add(new Cut { Start = at, End = end, Camera = angles[turn++ % angles.Length], Subject = star });
+                        at = end; continue;
+                    }
                     // Players take turns first; without any, whoever is flying.
                     var here = stars.Where(t => t.AliveAt(at) && t.AliveAt(mid) && t.At(mid).Vel.Length > 15f).ToList();
                     if (here.Count == 0) here = stars.Where(t => t.AliveAt(at)).ToList();

@@ -1,8 +1,8 @@
-# Debrief 0.7.2
+# Debrief 0.7.3
 
 An in-game replay mode for Nuclear Option with two modes: **Cinematic** (a clean picture with film cameras) and **Tactical** (labels, numbers and lists).
 
-New in 0.7.2: an impact camera that shows a hit and the wreck from the side, and a new look for the whole interface. New in 0.7.1: buttons and keys that go one frame back or forward, and an engine glow that is set the way the game sets it, with a slider. All of this was checked outside the game and has not been seen in the game yet.
+New in 0.7.3: water splashes, a director that stays with the selected aircraft, and speeds in knots with the Mach number beside them. All of this was checked outside the game and has not been seen in the game yet.
 
 ## Install
 1. You need BepInEx 5, the mod loader that Nuclear Option mods use. If other mods already work, you have it.
@@ -12,12 +12,12 @@ New in 0.7.2: an impact camera that shows a hit and the wreck from the side, and
 To remove it, delete `BepInEx/plugins/Debrief`. Recordings are in `Debrief Replays` in the game folder and are yours to delete.
 
 ## What to look at in this version
-1. Press the **|<** and **>|** buttons beside Play, or the comma and full stop keys. Each press should pause and go one frame.
-2. Hold one down. After a moment it should keep stepping slowly.
-3. Look at an afterburner from straight behind. The nozzle should glow, but no longer hide behind a ball of light. The flame should look the same as before.
-4. If the glow is still off, move the **Engine glow** slider under **Camera & director**. 100% is meant to match the game.
-5. Follow a missile, or ride one with **B**. About two seconds before it hits, the picture should cut to a camera beside the target, and stay with the wreck. Drag to turn around it, and press **I** to switch it off or on.
-6. Look over the new interface: file list, both modes, the settings window, the map.
+1. Water: open the Cruise Missile Interception recording of 26 December and go to 1:45. The aircraft that crashes should throw up water, with sound. Missiles that fall into the sea make a smaller splash.
+2. Press **0** for the director. It should only show the selected aircraft, what it fires and what it hits. Pick another aircraft in the list or with Tab, and the director should move to that one.
+3. Under **Camera & director**, set "Director follows" to "Whole battle". It should cut around the map again.
+4. Hits should no longer play in slow motion, unless you tick it.
+5. In Tactical, speeds are in knots. The Mach number is on the right of the same box and turns amber from Mach 1.
+6. "Reset sliders" now also resets the sound volume and the shot length. The engine glow slider is gone.
 
 ## Watching a recording
 Press F9 in the main menu or in any single player mission on the same map, and pick a file. Replays freeze time, so they do not open in multiplayer.
@@ -55,7 +55,7 @@ Current targets are only recorded from 0.5.0 on. For older files the replay goes
 
 Recordings made with 0.7.0 or newer do not open in versions before 0.7.0. Older recordings still open.
 
-## Known gaps in 0.7.2
+## Known gaps in 0.7.3
 - Swing wings, tilting engines, weapon bay doors and gun turrets do not move.
 - Nuclear explosions miss their shock wave.
 - Sound: no voices. An aircraft with several kinds of guns uses the sound of the first.

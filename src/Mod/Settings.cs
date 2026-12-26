@@ -8,8 +8,8 @@ namespace Debrief
     /// <summary>Everything the player can change in the replay itself. Kept in the mod's settings file between games.</summary>
     internal static class Settings
     {
-        public static ConfigEntry<bool> Cinematic, SlowHits, ImpactView, RideMissiles, FollowTarget, Launches, Missiles, Kills, Flying, PlayersOnly;
-        public static ConfigEntry<float> Distance, Height, Side, Lens, Delay, Shake, MotionBlur, Focus, Detail, Volume, ShotLength, TrailWidth, EngineGlow;
+        public static ConfigEntry<bool> Cinematic, SlowHits, ImpactView, RideMissiles, FollowTarget, Launches, Missiles, Kills, Flying, PlayersOnly, WholeBattle;
+        public static ConfigEntry<float> Distance, Height, Side, Lens, Delay, Shake, MotionBlur, Focus, Detail, Volume, ShotLength, TrailWidth;
         public static ConfigEntry<ChaseStyle> Chase;
         public static ConfigEntry<int> KeepDays;
         public static readonly Dictionary<CameraKind, ConfigEntry<bool>> Angles = new Dictionary<CameraKind, ConfigEntry<bool>>();
@@ -24,7 +24,7 @@ namespace Debrief
             RideMissiles = f.Bind("Camera", "RideMissiles", false, "With the director off: ride along with what the followed aircraft fires, then return to it.");
             ImpactView = f.Bind("Camera", "ImpactView", true, "Just before a followed weapon hits, switch to a camera beside the target that shows the hit and the wreck.");
             FollowTarget = f.Bind("Camera", "FollowTarget", false, "With the director off: show the followed aircraft's current target from the same angle, and return when it has none.");
-            SlowHits = f.Bind("Director", "SlowMotionOnHits", true, "Slow down for a moment when something is hit, in Cinematic mode with the director on.");
+            SlowHits = f.Bind("Director", "SlowMotionOnHits", false, "Slow down for a moment when something is hit, in Cinematic mode with the director on.");
             Distance = Range("Camera", "Distance", 1f, 0.4f, 4f, "How far the camera stands from what it follows.");
             Height = Range("Camera", "Height", 0f, -1f, 1f, "Lower or higher than normal.");
             Side = Range("Camera", "Side", 0f, -180f, 180f, "Turns the chase camera around the aircraft, in degrees.");
@@ -36,18 +36,19 @@ namespace Debrief
             Focus = Range("Look", "BackgroundBlur", 0f, 0f, 1f, "Blurs what is not at the distance of the aircraft, in Cinematic mode.");
             Detail = Range("Look", "Detail", 1.5f, 1f, 4f, "Keeps full detail on objects that are further away, in Cinematic mode. Lower this if replays stutter.");
             Volume = Range("Sound", "Volume", 0.8f, 0f, 1f, "How loud replays are.");
-            EngineGlow = Range("Look", "EngineGlow", 1f, 0f, 1.5f, "How bright the engine nozzle glows with the afterburner on. 1 is the game's own brightness. The flame itself does not change.");
             TrailWidth = Range("Look", "TrailWidth", 1f, 0.3f, 4f, "How thick flight and missile trails are in Tactical mode.");
             Launches = f.Bind("Director", "Launches", true, "Show the shooter just before a launch."); Missiles = f.Bind("Director", "Missiles", true, "Ride along with missiles.");
             Kills = f.Bind("Director", "Kills", true, "Show the target when it is hit."); Flying = f.Bind("Director", "Flying", true, "Show aircraft flying between fights.");
-            PlayersOnly = f.Bind("Director", "PlayersOnly", false, "Only show fights that involve a player.");
+            WholeBattle = f.Bind("Director", "WholeBattle", false, "Off: the director stays with the selected aircraft and what it fires. On: it cuts to fights anywhere on the map.");
+            PlayersOnly = f.Bind("Director", "PlayersOnly", false, "With WholeBattle on: only show fights that involve a player.");
             ShotLength = Range("Director", "ShotLength", 9f, 3f, 25f, "Seconds between camera changes while flying.");
             foreach (var k in new[] { CameraKind.Chase, CameraKind.Nose, CameraKind.Flyby, CameraKind.Wing, CameraKind.Front }) Angles[k] = f.Bind("Director", "Use" + k, k != CameraKind.Nose, "Let the director use the " + k + " camera.");
         }
 
-        public static DirectorOptions ForDirector()
+        /// <param name="star">The selected unit.</param>
+        public static DirectorOptions ForDirector(Track star = null)
         {
-            var o = new DirectorOptions { Launches = Launches.Value, Missiles = Missiles.Value, Kills = Kills.Value, Flying = Flying.Value, PlayersOnly = PlayersOnly.Value, Impact = ImpactView.Value, ShotLength = ShotLength.Value };
+            var o = new DirectorOptions { Launches = Launches.Value, Missiles = Missiles.Value, Kills = Kills.Value, Flying = Flying.Value, PlayersOnly = PlayersOnly.Value, Impact = ImpactView.Value, Star = WholeBattle.Value ? null : star, ShotLength = ShotLength.Value };
             o.Angles.Clear();
             foreach (var a in Angles) if (a.Value.Value) o.Angles.Add(a.Key);
             return o;
@@ -56,6 +57,6 @@ namespace Debrief
         /// <summary>Dragging a slider changes a setting many times a second, so the file is only written when the replay closes.</summary>
         public static void HoldSaving(bool hold) { file.SaveOnConfigSet = !hold; if (!hold) file.Save(); }
 
-        public static void ResetCamera() { foreach (var e in new[] { Distance, Height, Side, Lens, Delay, Shake, MotionBlur, Focus, Detail, TrailWidth, EngineGlow }) e.Value = (float)e.DefaultValue; }
+        public static void ResetSliders() { foreach (var e in new[] { Distance, Height, Side, Lens, Delay, Shake, MotionBlur, Focus, Detail, Volume, TrailWidth, ShotLength }) e.Value = (float)e.DefaultValue; }
     }
 }

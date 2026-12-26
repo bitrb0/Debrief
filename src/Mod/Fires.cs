@@ -37,7 +37,7 @@ namespace Debrief
             if (rec.Fires.Count == 0) return;
             var effects = GameBridge.DamageEffects();
             foreach (var b in rec.Fires)
-                if (effects.TryGetValue(b.Effect, out var g)) all.Add(new Fire { Source = b, Effect = g });
+                if (effects.TryGetValue(b.Effect, out var g)) { if (b.Place.Y > -0.5f || GameBridge.IsFire(g)) all.Add(new Fire { Source = b, Effect = g }); }   // under water the game shows a splash instead
                 else if (missing.Add(b.Effect)) Plugin.Log.LogWarning("The game's effect '" + b.Effect + "' was not found, so it will not show.");
         }
 

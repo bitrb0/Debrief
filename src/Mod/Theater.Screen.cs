@@ -129,7 +129,9 @@ namespace Debrief
         private static void Caption(float x, float y, string s) => GUI.Label(new Rect(x, y, 430, 18), s.ToUpperInvariant(), Skin.Caption);
 
         private static string Clock(float t) => (int)t / 60 + ":" + ((int)t % 60).ToString("00");
-        private static string Speed(float ms) => float.IsNaN(ms) ? "?" : Plugin.Imperial.Value ? (ms * 1.94384f).ToString("0") + " kt" : (ms * 3.6f).ToString("0") + " km/h";
+        private static string Speed(float ms) => float.IsNaN(ms) ? "?" : (ms * 1.94384f).ToString("0") + " kt";
+        /// <summary>By the game's own speed of sound, which falls with height.</summary>
+        private static float Mach(float ms, float height) => ms / Mathf.Max(340f - 0.005f * height, 290f);
         private static string Height(float m) => float.IsNaN(m) ? "?" : Plugin.Imperial.Value ? (m * 3.28084f).ToString("#,0") + " ft" : m.ToString("#,0") + " m";
         private static string Range(float m) => float.IsNaN(m) ? "?" : Plugin.Imperial.Value ? (m / 1852f).ToString("0.0") + " nm" : m < 1000 ? m.ToString("0") + " m" : (m / 1000).ToString("0.0") + " km";
 
@@ -220,13 +222,13 @@ namespace Debrief
         {
             var r = setupArea; Panel(r, true);
             float x = r.x + 24, y = r.y + 20;
-            void Head(string s) { Caption(x, y, s); y += 28; }
+            float narrow = 68; void Head(string s) { Caption(x, y, s); y += 28; }
             void Slide(string name, BepInEx.Configuration.ConfigEntry<float> e, float from, float to, string shown)
             {
                 GUI.Label(new Rect(x, y, 170, 24), name, text);
                 float v = Slider(new Rect(x + 168, y, 200, 24), e.Value, from, to, (float)e.DefaultValue);
                 if (Mathf.Abs(v - e.Value) > (to - from) * 0.001f) e.Value = v;
-                Write(new Rect(x + 374, y, 62, 24), shown, right, e.Value == (float)e.DefaultValue ? Skin.Muted : Color.white); y += 34;
+                Write(new Rect(x + 368, y, narrow, 24), shown, right, e.Value == (float)e.DefaultValue ? Skin.Muted : Color.white); y += 34;
             }
             bool Tick(string name, BepInEx.Configuration.ConfigEntry<bool> e, float dx)
             {
@@ -249,10 +251,9 @@ namespace Debrief
             Slide("Motion blur", Settings.MotionBlur, 0f, 1f, Percent(Settings.MotionBlur.Value));
             Slide("Background blur", Settings.Focus, 0f, 1f, Percent(Settings.Focus.Value));
             Slide("Far detail", Settings.Detail, 1f, 4f, Settings.Detail.Value.ToString("0.0") + "x");
-            Slide("Engine glow", Settings.EngineGlow, 0f, 1.5f, Percent(Settings.EngineGlow.Value));
             Slide("Sound volume", Settings.Volume, 0f, 1f, Percent(Settings.Volume.Value));
             Slide("Trail width", Settings.TrailWidth, 0.3f, 4f, Settings.TrailWidth.Value.ToString("0.0") + "x");
-            if (Button(new Rect(x, r.yMax - 54, 140, 34), "Reset sliders")) Settings.ResetCamera();
+            if (Button(new Rect(x, r.yMax - 54, 140, 34), "Reset sliders")) { Settings.ResetSliders(); Replan(); }
             Write(new Rect(x + 156, r.yMax - 54, 300, 36), "Shake, blur and far detail only work in Cinematic. More far detail costs frame rate.", Skin.WrapSmall, Skin.Muted);
 
             Fill(new Rect(r.x + 484, r.y + 20, 1, r.height - 40), Skin.Edge);
@@ -264,8 +265,10 @@ namespace Debrief
             y += 16; Head("Director shows");
             changed |= Tick("Launches", Settings.Launches, 0); changed |= Tick("Missile rides", Settings.Missiles, 214); y += 38;
             changed |= Tick("Hits", Settings.Kills, 0); changed |= Tick("Flying", Settings.Flying, 214); y += 38;
-            changed |= Tick("Only players' fights", Settings.PlayersOnly, 0); Tick("Slow motion on hits", Settings.SlowHits, 214); y += 48;
-            float before = Settings.ShotLength.Value;
+            Tick("Slow motion on hits", Settings.SlowHits, 0); y += 54; Head("Director follows");
+            bool all = Settings.WholeBattle.Value; int scope = Tabs(new Rect(x, y, 420, 34), all ? 1 : 0, "Selected aircraft", "Whole battle"); if ((scope == 1) != all) { Settings.WholeBattle.Value = !all; changed = true; } y += 42;
+            if (all) { changed |= Tick("Only players' fights", Settings.PlayersOnly, 0); y += 42; }
+            narrow = 52; float before = Settings.ShotLength.Value;
             Slide("Shot length", Settings.ShotLength, 3f, 25f, Settings.ShotLength.Value.ToString("0") + " s");
             changed |= before != Settings.ShotLength.Value;
             y += 16; Head("When a missile arrives");
@@ -427,7 +430,7 @@ namespace Debrief
                 Sign(at, sign, 16, Skin.Ink);
             }
             // Left: who holds the camera.
-            if (Button(At(84, 10), "Director", director)) director = !director;
+            if (Button(At(84, 10), "Director", director)) ToggleDirector();
             int camera = Tabs(At(396), director ? -1 : Array.IndexOf(cameras, rig.Kind), cameraNames); if (camera >= 0 && (director || cameras[camera] != rig.Kind)) Use(cameras[camera]);
             // Middle: playing.
             x = W / 2 - 298;
@@ -556,7 +559,7 @@ namespace Debrief
                 var box = new Rect(x, y, w, h); Shape(box, Skin.Tile, Skin.Card); Caption(x + 10, y + 6, name); GUI.Label(new Rect(x + 10, y + 21, w - 12, h - 21), value, big); x += w + 8;
             }
             void Next(float h) { x = r.x + 14; y += h + 8; }
-            Number(half, 58, "Speed", Speed(p.Vel.Length), Skin.Big); Number(half, 58, "Altitude", Height(p.Pos.Y), Skin.Big); Next(58);
+            float mach = Mach(p.Vel.Length, p.Pos.Y); float left = x; Number(half, 58, "Speed", Speed(p.Vel.Length), Skin.Big); Write(new Rect(left, y + 26, half - 10, 22), "M " + mach.ToString("0.00"), right, mach >= 1f ? Skin.Amber : Skin.Muted);  Number(half, 58, "Altitude", Height(p.Pos.Y), Skin.Big); Next(58);
             Number(third, 48, "Climb", (p.Vel.Y >= 0 ? "+" : "") + p.Vel.Y.ToString("0") + " m/s", text); Number(third, 48, "Heading", heading.ToString("000") + "\u00b0", text); Number(third, 48, "Load (est.)", k.IsFlyer ? k.LoadFactor(time).ToString("0.0") + " G" : "\u2013", text); Next(48);
             Number(third, 48, "Pitch", pitch.ToString("0") + "\u00b0", text); Number(third, 48, "Roll", roll.ToString("0") + "\u00b0", text); Number(third, 48, "Gear", !k.IsFlyer ? "\u2013" : k.Flags(time).HasFlag(SampleFlags.GearDown) ? "down" : "up", text); Next(48);
             var foe = k.Kind == UnitKind.Missile && k.Target >= 0 ? rec.Tracks[k.Target] : NearestFoe(k, p.Pos); bool there = foe != null && foe.ExistsAt(time);
@@ -607,7 +610,7 @@ namespace Debrief
                 Badge(new Rect(at.width - 62, at.y + 8, 52, 18), s);
                 GUI.Label(new Rect(12, at.y + 29, at.width - 20, 18), (s.Shooter?.Label ?? "?") + "  \u2192  " + (s.Target?.Label ?? "no target"), small);
                 Write(new Rect(12, at.y + 48, at.width - 20, 18), "Range " + Range(s.RangeAtLaunch) + "    from " + Height(s.ShooterAltitude) + "    closest " + Range(s.ClosestApproach), small, Skin.Muted);
-                if (GUI.Button(at, GUIContent.none, GUIStyle.none)) { Follow(s.Weapon); rig.Kind = CameraKind.Chase; Jump(s.Launch); playing = true; reverse = false; }
+                if (GUI.Button(at, GUIContent.none, GUIStyle.none)) { director = false; Follow(s.Weapon); rig.Kind = CameraKind.Chase; Jump(s.Launch); playing = true; reverse = false; }
             }
             GUI.EndScrollView();
         }
@@ -623,7 +626,7 @@ namespace Debrief
                 if (at.yMax < shotScroll.y || at.y > shotScroll.y + area.height) continue;
                 Shape(at, Skin.Tile, Skin.Card); Shape(new Rect(at.x + 4, at.y + 8, 4, at.height - 16), Skin.Track, Palette.Of(e.Subject.Side));
                 Write(new Rect(16, at.y + 5, 42, 20), Clock(e.T), small, Skin.Muted); GUI.Label(new Rect(56, at.y + 5, at.width - 64, 40), e.Text, Skin.WrapSmall);
-                if (GUI.Button(at, GUIContent.none, GUIStyle.none)) { Follow(e.Subject); rig.Kind = CameraKind.Chase; Jump(e.T - 5); playing = true; reverse = false; }
+                if (GUI.Button(at, GUIContent.none, GUIStyle.none)) { director = false; Follow(e.Subject); rig.Kind = CameraKind.Chase; Jump(e.T - 5); playing = true; reverse = false; }
             }
             GUI.EndScrollView();
         }
