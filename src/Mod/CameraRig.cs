@@ -21,6 +21,8 @@ namespace Debrief
 
         /// <summary>What the chase camera keeps in sight behind the subject, or nothing.</summary>
         public Track Look;
+        // Going from one thing to look at to the next: where the camera arm and the picture were before, and since when.
+        private Track lookedAt, lookedFrom; private float turnedAt = -99f, drawnAt = -99f; private Quaternion armWas, viewWas, armNow, viewNow;
         private float bearing = float.NaN;   // where the unlocked camera looks, in degrees
 
         public void ResetView(bool keepZoom = false) { yaw = pitch = 0; if (!keepZoom) zoom = 1f; bearing = float.NaN; }
@@ -121,13 +123,22 @@ namespace Debrief
                     // Missiles spin around their own axis, which says nothing about which way is up.
                     else if (style == ChaseStyle.Follow) up = Subject.IsFlyer ? late * Vector3.up : Vector3.up;
                     else if (Subject.IsFlyer) ahead = Level(t, late);
-                    Quaternion arm = Quaternion.LookRotation(ahead, up) * Quaternion.Euler(pitch, yaw + side, 0);
                     float d = Arm((size * 1.5f + 5f) * zoom, size * 0.6f + 1f);
-                    Position = at + arm * new Vector3(0, (0.24f + high * 0.5f) * d, -d);
-                    // Turned by hand, the camera goes around the aircraft; left alone it points at what it looks for.
-                    Rotation = Quaternion.LookRotation(at + arm * new Vector3(0, 0.06f * d, size * 0.8f) - Position, up);
-                    float turned = Mathf.Abs(yaw) + Mathf.Abs(pitch) + Mathf.Abs(side);
-                    if (looks && turned < 25f) Rotation = Quaternion.Slerp(Quaternion.LookRotation(U.V(Look.At(t).Pos) - Position, up), Rotation, Mathf.SmoothStep(0f, 1f, turned / 25f));
+                    var back = new Vector3(0, (0.24f + high * 0.5f) * d, -d);
+                    // First the picture as it is without a hand on the mouse: an arm behind the subject, and a view along it or at the target.
+                    Quaternion arm = Quaternion.LookRotation(ahead, up), view = Quaternion.LookRotation(new Vector3(0, 0.06f * d, size * 0.8f) - back);
+                    if (looks) view = Quaternion.Inverse(arm) * Quaternion.LookRotation(U.V(Look.At(t).Pos) - (at + arm * back), up);
+                    // Something new to look at: swing over to it, do not jump.
+                    float real = Time.unscaledTime; var seen = looks ? Look : null;
+                    if (lookedFrom != Subject || real - drawnAt > 0.25f) turnedAt = -99f;
+                    else if (seen != lookedAt) { armWas = armNow; viewWas = viewNow; turnedAt = real; }
+                    lookedAt = seen; lookedFrom = Subject; drawnAt = real;
+                    float swing = Mathf.SmoothStep(0f, 1f, (real - turnedAt) / 0.9f);
+                    if (swing < 1f) { arm = Quaternion.Slerp(armWas, arm, swing); view = Quaternion.Slerp(viewWas, view, swing); }
+                    armNow = arm; viewNow = view;
+                    // Then turn all of it around the subject, which so keeps its place in the picture.
+                    arm *= Quaternion.Euler(pitch, yaw + side, 0);
+                    Position = at + arm * back; Rotation = arm * view;
                     break;
                 }
                 case CameraKind.Nose:

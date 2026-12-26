@@ -130,7 +130,7 @@ namespace Debrief
             if (Button(new Rect(r.x + 142, r.y + 6, 130, 36), "Tactical", !Film)) Settings.Cinematic.Value = false;
             if (Button(new Rect(r.x + 290, r.y + 6, 204, 36), "Camera and director", setup)) { setup = !setup; lookOpen = false; }
             var at = new Rect(r.x + 500, r.y + 6, 250, 36); var seen = looking == 1 ? LookedAt : chosen;
-            if (Button(at, "Look at: " + (looking == 0 ? "ahead" : (looking == 1 ? "target" + (seen != null ? ", " : "") : "") + (seen != null ? seen.TypeLabel : "")), looking > 0 || lookOpen)) { lookOpen = !lookOpen; setup = false; lookAtRows = -1f; }
+            if (Button(at, "Look at: " + (looking == 0 ? "ahead" : (looking == 1 ? "target, " + (seen == null ? "none now" : "") : "") + (seen != null ? seen.TypeLabel : "")), looking > 0 || lookOpen)) { lookOpen = !lookOpen; setup = false; lookAtRows = -1f; }
             lookArea = new Rect(at.x, r.yMax + 4, 420, 560);
             if (Film && Button(new Rect(r.x + 756, r.y + 6, 344, 36), "Following: " + (rig.Subject != null ? rig.Subject.Label : "nothing"), following)) following = !following;
         }

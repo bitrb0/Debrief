@@ -67,33 +67,30 @@ namespace Debrief.Core
         }
 
         /// <summary>
-        /// Whom a unit is after at a moment. A missile has its own target. A pilot has the one they selected; where that was not
-        /// recorded, the target of a shot that is in the air or about to be fired counts, and otherwise the nearest enemy.
+        /// Whom a unit is after at a moment, or nobody. A missile has its own target. A pilot has the one they selected, and it stays
+        /// for a moment after they let go of it or destroyed it. Only where a recording says nothing about selected targets do the
+        /// shots count. It never guesses: a camera that jumps to someone who was not a target is worse than one that looks ahead.
         /// </summary>
         public Track TargetOf(Recording rec, Track k, float t)
         {
             if (k == null || k.Samples.Count == 0) return null;
             if (k.Kind == UnitKind.Missile) { var own = Find(rec, k.Target); return own != null && own.ExistsAt(t) ? own : null; }
-            var aim = Find(rec, k.AimAt(t));
-            if (aim != null && aim.ExistsAt(t)) return aim;
-            Track best = null; float when = float.MaxValue;
-            foreach (var s in Shots)
-                if (s.Shooter == k && s.Target != null && s.Target.ExistsAt(t) && t > s.Launch - 8f && t < s.End + 2f && Math.Abs(t - s.Launch) < when) { when = Math.Abs(t - s.Launch); best = s.Target; }
-            return best ?? NearestEnemy(rec, k, t);
-        }
-
-        /// <summary>Aircraft count before anything on the ground.</summary>
-        public static Track NearestEnemy(Recording rec, Track me, float t)
-        {
-            Track best = null; float bestD = float.MaxValue; var from = me.At(t).Pos;
-            foreach (var k in rec.Tracks)
+            Track best = null;
+            if (k.Aims.Count > 0)
             {
-                if (k == me || k.Kind == UnitKind.Missile || k.Kind == UnitKind.Building || k.Kind == UnitKind.Other || k.Side == me.Side || k.Side == "" || !k.AliveAt(t)) continue;
-                float d = Vec3.Distance(k.At(t).Pos, from) + (k.IsFlyer ? 0f : 100000f);
-                if (d < bestD) { bestD = d; best = k; }
+                foreach (var a in k.Aims)
+                {
+                    if (a.Key > t) break;
+                    if (a.Value >= 0) best = Find(rec, a.Value); else if (t > a.Key + Linger) best = null;
+                }
+                return best != null && best.ExistsAt(t) ? best : null;
             }
+            float when = float.MaxValue;
+            foreach (var s in Shots)
+                if (s.Shooter == k && s.Target != null && s.Target.ExistsAt(t) && t > s.Launch - 2f && t < s.End + Linger && Math.Abs(t - s.Launch) < when) { when = Math.Abs(t - s.Launch); best = s.Target; }
             return best;
         }
+        private const float Linger = 4f;
 
         private static void Closest(Track m, Track target, float from, float to, float step, Shot s)
         {

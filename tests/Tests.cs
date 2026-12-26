@@ -121,7 +121,7 @@ static class Tests
 
         // What an aircraft is aiming at: its own choice first, then where its missile is heading.
         Check(A.AimAt(4) == -1 && A.AimAt(6) == rec.Tracks.IndexOf(B) && A.AimAt(9) == -1, "chosen target is kept");
-        Check(an.TargetOf(rec, A, 6) == B, "look at the chosen target"); Check(an.TargetOf(rec, s1.Weapon, 15) == B, "a missile's target is what it flies at");
+        Check(an.TargetOf(rec, A, 6) == B, "look at the chosen target"); Check(an.TargetOf(rec, A, 4) == null, "nobody before that"); Check(an.TargetOf(rec, A, 9) == B && an.TargetOf(rec, A, 13) == null, "it stays for a moment, and nobody else is made up"); Check(an.TargetOf(rec, s1.Weapon, 15) == B, "a missile's target is what it flies at");
 
         // Automatic director: covers the whole replay, no overlaps, subjects exist.
         Check(A.ControlsAt(5, out var c5) && Math.Abs(c5.Throttle - .5f) < .011, "throttle held"); Check(A.ControlsAt(20, out var c20) && Math.Abs(c20.Throttle - 1f) < .011, "throttle later"); Check(!M1.ControlsAt(12, out _), "missiles have no stick");
@@ -158,6 +158,9 @@ static class Tests
         Check(jump < inside * 1.6 + 256, $"map squares fit together ({jump} at the seam, {inside} beside it)");
         var flat = Square(0, 0, (x, z) => 100f); var sea = Square(0, 0, (x, z) => Relief.NoGround); bool even = true; for (int i = 0; i < flat.Length; i++) even &= flat[i] == flat[i % 4] && sea[i] == sea[i % 4];
         Check(even, "level ground is one colour"); Check(flat[0] > sea[0] + 20, "land is lighter than sea");
+
+        // A recording without selected targets goes by the shots.
+        var kept = A.Aims.ToList(); A.Aims.Clear(); Check(an.TargetOf(rec, A, 12) == B && an.TargetOf(rec, A, 5) == null && an.TargetOf(rec, B, 12) == null, "older recordings use the shots"); A.Aims.AddRange(kept);
 
         // Empty recording must not break anything.
         var none = new MemoryStream(); new ReplayWriter(none, "", "", "", "", DateTime.UtcNow).Dispose();
