@@ -44,7 +44,7 @@ namespace Debrief
                 float age = t - s.What.T;
                 if (age < 0f) break;
                 if (age > (s.Tried ? s.Lasts : 20f)) continue;
-                s.Distance = (U.V(s.What.Place) - eye).sqrMagnitude;
+                s.Distance = (U.V(s.What.Place) - eye).sqrMagnitude * U.Closer * U.Closer;
                 if (s.Distance < Reach * Reach) near.Add(s);
             }
             if (near.Count > Most) { near.Sort((a, b) => a.Distance.CompareTo(b.Distance)); near.RemoveRange(Most, near.Count - Most); }

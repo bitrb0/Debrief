@@ -131,7 +131,7 @@ namespace Debrief
                     widths.keys = keys; line.widthCurve = widths; line.widthMultiplier = 1f;
                     continue;
                 }
-                float far = cam != null ? Vector3.Distance(cam.transform.position, buffer[0]) * 0.0012f : 0f;
+                float far = cam != null ? Vector3.Distance(cam.transform.position, buffer[0]) * 0.0012f * U.Closer : 0f;
                 line.startWidth = Mathf.Max(missile ? 0.8f : wreck ? 3f : 0.25f, Mathf.Min(far, 12f)); line.endWidth = missile ? line.startWidth * 4f : line.startWidth;
             }
             foreach (var b in blasts)
@@ -152,7 +152,7 @@ namespace Debrief
             if (age < 0 || age > 40f) { b.Real?.Show(-1f); b.Spray?.Show(-1f); return b.Real != null; }
             if (b.Real == null)
             {
-                if ((b.At - eye).sqrMagnitude > 2.25e8f || !Choose(b)) return false;
+                if ((b.At - eye).sqrMagnitude * U.Closer * U.Closer > 2.25e8f || !Choose(b)) return false;
                 try { b.Real = new Explosion(b.Effect, puppets.Shelf, world, b.Spot, b.Facing, (uint)(b.T * 1000f)); if (b.Dud) b.Fall = Falling(b); if (b.Water != null) b.Spray = new Explosion(b.Water, puppets.Shelf, world, b.Surface, Quaternion.identity, (uint)(b.T * 1000f) + 77u); }
                 catch (System.Exception e) { b.Effect = null; Plugin.Log.LogWarning("Using a simple explosion: " + e.Message); return false; }
             }

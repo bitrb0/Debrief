@@ -41,6 +41,8 @@ namespace Debrief
         private Track wingOf; private float wingDrawnAt = -99f, wingSide = 1f, wingShot = float.NaN, wingSlides, wingTurns; private Vector3 wingPlace, wingAim;
         /// <summary>What to keep out of. Nothing: there is only the ground.</summary>
         public Obstacles Obstacles;
+        /// <summary>The television crew on the ground, and the shot that the director wants it to film.</summary>
+        public Telecast Crew; public Shot Shown;
         /// <summary>Where the eyes of the pilot are in the aircraft that is followed.</summary>
         public Vector3? Eye;
         /// <summary>The field of view of the game's own cockpit camera.</summary>
@@ -109,12 +111,13 @@ namespace Debrief
         public void Place(float t, Vector3 origin, bool film)
         {
             if (strike != null) { Witness(t, origin, film); return; }
+            if (Kind == CameraKind.TV && Crew != null && Subject != null && Subject.Samples.Count > 0 && Broadcast(t, film)) return;
             bool follows = Kind != CameraKind.Free && Subject != null && Subject.Samples.Count > 0; Vector3 middle = follows ? U.V(Subject.At(t).Pos) + Vector3.up * Mathf.Clamp(Subject.Size * 0.1f, 0.5f, 3f) : Vector3.zero;
             inside = follows && Roofed(middle, origin);
             if (follows) Follow(Mathf.Clamp(t, Subject.Start, Mathf.Min(Subject.End, Mathf.Max(Subject.LastSample, Subject.Start))), origin);
             if (Subject != null && Subject.Samples.Count > 0) Reach = Vector3.Distance(Position, U.V(Subject.At(t).Pos));
             if (follows && Seated(t)) { if (film && Settings.Shake.Value > 0.01f) Rotation *= Tremble(t); return; }
-            if (follows && !inside && Obstacles != null && (Kind == CameraKind.Chase || Kind == CameraKind.Wing || Kind == CameraKind.Front || Kind == CameraKind.Cockpit)) Dodge(t, middle, origin);
+            if (follows && !inside && Obstacles != null && (Kind == CameraKind.Chase || Kind == CameraKind.Wing || Kind == CameraKind.Front || Kind == CameraKind.Cockpit || Kind == CameraKind.TV)) Dodge(t, middle, origin);
             Settle(follows, middle, origin);
             if (film && Kind != CameraKind.Free && Settings.Shake.Value > 0.01f && Subject != null) Rotation *= Tremble(t);
         }
@@ -150,7 +153,7 @@ namespace Debrief
                 {
                     float s = Mathf.Min(last, t + i * (fresh ? 0.8f : 0.6f)); var p = Subject.At(s);
                     // A camera on the wing turns with the aircraft, one behind it mostly does not.
-                    var at = U.V(p.Pos) + lift; var here = at + (Kind == CameraKind.Chase || Kind == CameraKind.Cockpit ? arm : U.Q(p.Rot) * Quaternion.Inverse(rot) * arm);
+                    var at = U.V(p.Pos) + lift; var here = at + (Kind == CameraKind.Chase || Kind == CameraKind.Cockpit || Kind == CameraKind.TV ? arm : U.Q(p.Rot) * Quaternion.Inverse(rot) * arm);
                     if (Obstacles.Blocks(here, at, Subject, s, origin) || i > 0 && Obstacles.TreesAlong(before, here)) return false;
                     before = here;
                 }
@@ -223,6 +226,28 @@ namespace Debrief
             Rotation *= Shiver(t, amount);
         }
 
+        private Telecast.Stand Crewed(float t) => float.IsNaN(ShotFrom) ? Crew.At(Subject, t) : Crew.At(Subject, t, ShotFrom, ShotTo, Shown);
+
+        /// <summary>Whether the crew has a view of the hit that the director wants to show, or at least of this moment.</summary>
+        public bool Televises(float t) { if (Crew == null || Subject == null || Subject.Samples.Count == 0) return false; var s = Crewed(t); return s.Works && (Shown == null || s.Hit || t < Shown.Launch + 4f); }
+
+        /// <summary>The television crew. False when nobody can see the subject from the ground, for example in a hangar.</summary>
+        private bool Broadcast(float t, bool film)
+        {
+            var stand = Crewed(t); if (!stand.Works) return false;
+            var v = Crew.Show(stand, t); Position = U.V(v.Place); Lens = Mathf.Clamp(v.Lens * zoom, 0.3f, 90f); Reach = v.Distance;
+            Rotation = Quaternion.LookRotation(U.V(v.Way)) * Quaternion.Euler(pitch, yaw, 0f);
+            float hands = Settings.Shake.Value * 4f; if (hands < 0.05f) return true;
+            // Hands: a slow drift, small corrections, a tremble. All of it in parts of the picture, because a long lens shows more of it.
+            float Wave(float pace, float row) => Mathf.PerlinNoise(t * pace, row) - 0.5f;
+            float Drift(float row) => (Wave(0.55f, row) * 0.10f + Wave(1.7f, row + 3f) * 0.045f + Wave(6.5f, row + 7f) * 0.012f) * Lens * Mathf.Min(hands, 2.5f) * (film ? 1f : 0.5f);
+            float jolt = 0f;
+            // The blast wave takes its time to arrive.
+            if (stand.Hit && stand.Shot != null) { float felt = t - Mathf.Min(stand.Shot.End, stand.Shot.Weapon.LastSample) - v.Distance / 340f; if (felt > 0f && v.Distance < 3000f) jolt = Mathf.Exp(-3.5f * felt) * 0.9f; }
+            Rotation *= Quaternion.Euler(Drift(2.1f), Drift(31.4f), Wave(0.4f, 17.3f) * 3.5f * Mathf.Min(hands, 2f)) * Shiver(t, jolt * Lens / 12f * Mathf.Min(hands, 2f));
+            return true;
+        }
+
         private static Quaternion Shiver(float t, float amount)
         {
             float Wave(float row) => (Mathf.PerlinNoise(t * 9f, row) + 0.5f * Mathf.PerlinNoise(t * 23f, row + 5f) - 0.75f) * amount;
@@ -252,7 +277,7 @@ namespace Debrief
             float zoom = this.zoom * Settings.Distance.Value, high = Settings.Height.Value, side = Settings.Side.Value;
             var kind = Kind;
             if (kind == CameraKind.Flyby && (inside || vel.magnitude < 15f && Subject.IsFlyer)) kind = CameraKind.Chase;   // nothing to fly by
-            if (kind == CameraKind.Cockpit && !Seated(t)) kind = CameraKind.Chase;
+            if (kind == CameraKind.Cockpit && !Seated(t) || kind == CameraKind.TV) kind = CameraKind.Chase;
             float turned = Framing.Turn + (float.IsNaN(ShotFrom) ? 0f : Framing.Drift * (t - ShotFrom));
             switch (kind)
             {

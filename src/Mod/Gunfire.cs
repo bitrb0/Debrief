@@ -41,7 +41,7 @@ namespace Debrief
                 if (age < Flash) Blink(f++, Muzzle(rec, r, t) + origin, Mathf.Clamp(r.Size * 0.18f, 0.2f, 1.5f), eye);
                 if (age > r.Seconds) { if (age < r.Seconds + Flash) Blink(f++, U.V(r.To) + origin, Mathf.Clamp(r.Size * 0.35f, 0.3f, 2.5f), eye); continue; }
                 Vector3 at = U.V(r.At(t)) + origin; float far = Vector3.Distance(at, eye);
-                if (far > 15000f) continue;
+                if (far * U.Closer > 15000f) continue;
                 var fly = U.V((r.At(t + 0.02f) - r.At(t)) * 50f) - camVelocity;
                 if (fly.sqrMagnitude < 1f) continue;
                 var g = Round(n, new Color(r.R, r.G, r.B)); n++;

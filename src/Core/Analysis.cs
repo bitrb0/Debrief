@@ -156,7 +156,7 @@ namespace Debrief.Core
         }
     }
 
-    public enum CameraKind { Chase, Nose, Flyby, Free, Wing, Front, Impact, Cockpit }
+    public enum CameraKind { Chase, Nose, Flyby, Free, Wing, Front, Impact, Cockpit, TV }
 
     /// <summary>A place for the camera around its subject. All zero is the normal place.</summary>
     public struct Framing

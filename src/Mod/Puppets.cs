@@ -108,10 +108,10 @@ namespace Debrief
                 if (g == null) continue;
                 moving.TryGetValue(track, out var rig);
                 var p = track.At(t);
-                if (rig != null && rig.HasSmoke) rig.Drift(t, origin, film && (track.Kind == UnitKind.Missile || visible) && (U.V(p.Pos) + origin - eye).sqrMagnitude < (track.Kind == UnitKind.Missile ? 9e8f : 3.6e7f));
+                if (rig != null && rig.HasSmoke) rig.Drift(t, origin, film && (track.Kind == UnitKind.Missile || visible) && (U.V(p.Pos) + origin - eye).sqrMagnitude * U.Closer * U.Closer < (track.Kind == UnitKind.Missile ? 9e8f : 3.6e7f));
                 if (g.activeSelf != visible) g.SetActive(visible);
                 if (!visible) { parked.Remove(track); continue; }
-                Vector3 at = U.V(p.Pos); var turn = U.Q(p.Rot); float far = (at + origin - eye).sqrMagnitude;
+                Vector3 at = U.V(p.Pos); var turn = U.Q(p.Rot); float far = (at + origin - eye).sqrMagnitude * U.Closer * U.Closer;
                 // Most ground units stand still. Moving hundreds of models to where they already are costs a lot, so that is skipped.
                 bool still = !shifted && parked.TryGetValue(track, out var was) && was.Key == at && was.Value == turn;
                 if (!still) { g.transform.SetPositionAndRotation(at + origin, turn); parked[track] = new KeyValuePair<Vector3, Quaternion>(at, turn); }
@@ -272,6 +272,8 @@ namespace Debrief
         public static Vector3 V(Vec3 v) => new Vector3(v.X, v.Y, v.Z);
         public static Vec3 V(Vector3 v) => new Vec3(v.x, v.y, v.z);
         public static Quaternion Q(Quat q) => new Quaternion(q.X, q.Y, q.Z, q.W);
+        /// <summary>A long lens brings things closer: 0.1 means that they look as if they were at a tenth of their distance.</summary>
+        public static float Closer = 1f;
         private static Shader flat;
         /// <summary>Always included in Unity games, needs no lighting and supports see-through colours.</summary>
         public static Shader FlatShader => flat != null ? flat : flat = Shader.Find("Sprites/Default") ?? Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("UI/Default");

@@ -6,7 +6,7 @@ namespace Debrief.Core
 {
     public sealed class DirectorOptions
     {
-        public readonly HashSet<CameraKind> Angles = new HashSet<CameraKind> { CameraKind.Flyby, CameraKind.Chase, CameraKind.Wing, CameraKind.Front };
+        public readonly HashSet<CameraKind> Angles = new HashSet<CameraKind> { CameraKind.Flyby, CameraKind.Chase, CameraKind.Wing, CameraKind.Front, CameraKind.TV };
         public bool Launches = true, Missiles = true, Kills = true, Flying = true, PlayersOnly = false, Impact = false;
         /// <summary>Choose what to look at: targets and enemies close by.</summary>
         public bool Aims = true;
@@ -19,7 +19,7 @@ namespace Debrief.Core
         internal CameraKind Pick(CameraKind wish)
         {
             if (Angles.Count == 0 || Angles.Contains(wish)) return wish;
-            foreach (var k in new[] { CameraKind.Chase, CameraKind.Flyby, CameraKind.Front, CameraKind.Wing, CameraKind.Nose }) if (Angles.Contains(k)) return k;
+            foreach (var k in new[] { CameraKind.Chase, CameraKind.Flyby, CameraKind.Front, CameraKind.Wing, CameraKind.TV, CameraKind.Nose }) if (Angles.Contains(k)) return k;
             return wish;
         }
     }
@@ -38,7 +38,7 @@ namespace Debrief.Core
             // A player who was shot down comes back as a new unit, and that is still them.
             bool Star(Track k) => k != null && (k == o.Star || o.Star.Player != "" && k.Player == o.Star.Player);
             var cuts = new List<Cut>();
-            float busyUntil = 0;
+            float busyUntil = 0; int fired = 0;
             // Without missile and kill shots there is nothing to plan around, so the gaps fill everything.
             foreach (var e in analysis.Events.Where(e => e.Kind != EventKind.Launch && (o.Launches || o.Missiles || o.Kills))
                          .OrderBy(e => e.T).ThenByDescending(e => Interest(e)))
@@ -68,6 +68,13 @@ namespace Debrief.Core
                 if (!own) open = ride = Math.Max(ride, impact - (o.Impact ? Strike.Lead : 1.5f));
                 if (open < busyUntil) continue;
                 if (o.PlayersOnly && o.Star == null && e.Subject.Player == "" && (s.Shooter == null || s.Shooter.Player == "")) continue;
+                // Every other shot is left to the crew on the ground, from the launch to the hit when the flight is short.
+                if (own && s.Shooter != null && o.Launches && o.Kills && o.Angles.Contains(CameraKind.TV) && s.Launch - 1f >= busyUntil && impact - s.Launch <= 12f && fired++ % 2 == 0)
+                {
+                    busyUntil = Math.Min(rec.Duration, Math.Max(impact, e.T) + (o.Impact ? 8f : 5f));
+                    cuts.Add(new Cut { Start = Math.Max(Math.Max(0f, s.Launch - 3f), cuts.Count > 0 ? cuts[cuts.Count - 1].End : 0f), End = busyUntil, Camera = CameraKind.TV, Subject = s.Shooter, Shot = s });
+                    continue;
+                }
                 if (open < ride && o.Launches) cuts.Add(new Cut { Start = open, End = ride, Camera = o.Pick(CameraKind.Chase), Subject = s.Shooter, Look = o.Aims && Fits(s.Shooter, e.Subject, open) && Fits(s.Shooter, e.Subject, ride) ? e.Subject : null });
                 float cutToVictim = Math.Max(ride, impact - (o.Impact ? Strike.Lead : 1.5f));
                 // The missile's own shot always chases it: the other angles are made for aircraft.
@@ -153,10 +160,10 @@ namespace Debrief.Core
             // Without a star everyone who can do something takes part. What only stands around is not worth a look.
             var cast = own != null ? null : rec.Tracks.Where(k => k.Samples.Count > 1 && (k.IsFlyer || k.Kind == UnitKind.Vehicle || k.Kind == UnitKind.Ship) && (!o.PlayersOnly || k.Player != "")).ToList();
             var seen = new Dictionary<Track, float>();
-            var angles = new[] { CameraKind.Flyby, CameraKind.Chase, CameraKind.Wing, CameraKind.Front, CameraKind.Nose }.Where(o.Angles.Contains).ToArray();
+            var angles = new[] { CameraKind.Flyby, CameraKind.Chase, CameraKind.Wing, CameraKind.Front, CameraKind.TV, CameraKind.Nose }.Where(o.Angles.Contains).ToArray();
             if (angles.Length == 0) angles = new[] { CameraKind.Chase };
             // With nothing to look at, an aircraft going past shows more than a camera that hangs behind it.
-            var quiet = o.Aims ? new[] { CameraKind.Flyby, CameraKind.Wing, CameraKind.Flyby, CameraKind.Front, CameraKind.Flyby, CameraKind.Chase, CameraKind.Nose }.Where(o.Angles.Contains).ToArray() : angles;
+            var quiet = o.Aims ? new[] { CameraKind.Flyby, CameraKind.Wing, CameraKind.TV, CameraKind.Front, CameraKind.Flyby, CameraKind.Chase, CameraKind.Nose }.Where(o.Angles.Contains).ToArray() : angles;
             if (quiet.Length == 0) quiet = angles;
             float length = Math.Max(2f, o.ShotLength);
             int turn = 0, view = 0, pair = 0, calm = 0;

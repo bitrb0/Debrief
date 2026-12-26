@@ -16,6 +16,8 @@ namespace Debrief.Core
         public Vec3 Side = new Vec3(0, 0.4f, -0.92f);
         private readonly Vec3 spot; private readonly bool still;
         private readonly float room;
+        /// <summary>How far away to stay from the blast, in metres.</summary>
+        public float Room => room;
 
         private Strike(Shot shot, float yield)
         {

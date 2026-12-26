@@ -144,6 +144,27 @@ static class Tests
         for (int i = 1; i < film.Count; i++) Check(Math.Abs(film[i].Start - film[i - 1].End) < .01, "still no gap at cut " + i);
         Check(an.RidesOf(A, s => Strike.Of(s, 10f))[0].End >= hit.To - .01, "a ride waits for the wreck");
 
+        // The television crew: on the ground, everything in the picture, and with the missile only when the place of the hit can be seen.
+        {
+            Telecast Crew(Func<Vec3, Vec3, float, bool> sees) => new Telecast(rec, an, s => Strike.Of(s, 10f), new Telecast.Land { Height = (x, z) => 100f, Sees = sees ?? ((a, b, n) => true) });
+            var tv = Crew(null); var plan = tv.Plan(A); Check(plan.Count > 0 && plan.Any(p => p.Shot == s1 && p.Hit), "the crew plans for the shot that hits");
+            for (int i = 1; i < plan.Count; i++) Check(Math.Abs(plan[i].From - plan[i - 1].To) < .01, "the crew never stops filming, " + i);
+            bool framed = true, low = true, follows = false, both = false; float biggest = 0; Telecast.Stand was = null; Vec3 way = default;
+            for (float t = Math.Max(0, A.Start); t < rec.Duration; t += 1 / 30f)
+            {
+                var stand = tv.At(A, t); var v = tv.Show(stand, t); low &= Math.Abs(v.Place.Y - 101.8f) < .01; float aside = (float)(Math.Acos(Math.Min(1, Vec3.Dot((v.At - v.Place).Normalized, v.Way))) * 180 / Math.PI);
+                if (t - stand.From > .2f) framed &= aside < v.Lens * .5f; if (stand.Hit && t > s1.Launch + 2 && t < s1.End - .1f) follows |= v.Main == s1.Weapon; if (stand.Hit && t > s1.End + .5f) both |= v.Main == s1.Target;
+                if (stand == was) biggest = Math.Max(biggest, (float)(Math.Acos(Math.Min(1, Vec3.Dot(way, v.Way))) * 180 / Math.PI) / v.Lens); was = stand; way = v.Way;
+            }
+            Check(low, "the crew stands on the ground"); Check(framed, "what it films stays in the picture"); Check(follows && both, "it goes with the missile and stays with the target"); Check(biggest < .4f, $"no jerks ({biggest:0.00} of the picture)");
+            var again = Crew(null); Check(Vec3.Distance(again.At(A, s1.Launch + 1).Place, tv.At(A, s1.Launch + 1).Place) < .001, "always from the same place");
+            // Something hides the target from everywhere.
+            var spot = hit.Middle(hit.Impact); var blind = Crew((a, b, n) => Vec3.Distance(b, spot) > 30); bool gone = true;
+            for (float t = s1.Launch + 6; t < s1.End + 3; t += .1f) { var v = blind.Show(blind.At(A, t), t); gone &= v.Main == A && !blind.At(A, t).Hit; }
+            Check(gone, "without a view of the hit it goes back to the aircraft"); Check(!Crew((a, b, n) => false).At(A, 1).Works, "and it says so when nothing can be seen at all");
+            var solely = new DirectorOptions(); solely.Angles.Clear(); solely.Angles.Add(CameraKind.TV); Check(Director.Plan(rec, an, solely).Any(c => c.Camera == CameraKind.TV), "the director can use the crew");
+        }
+
         // Wheels: they turn with the way over the ground, backwards too, and not in the air.
         {
             Track Drive(UnitKind kind, double speed, double climb, SampleFlags flags) { var k = new Track { Kind = kind }; for (int i = 0; i <= 100; i++) k.Samples.Add(new Sample { T = i * .1f, Pos = new Vec3(0, (float)(5 + climb * i * .1), (float)(speed * i * .1)), Rot = Quat.Identity, Flags = flags }); return k; }

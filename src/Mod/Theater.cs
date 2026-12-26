@@ -89,7 +89,7 @@ namespace Debrief
                 }
                 if (director) Direct(); else { rig.Framing = default; rig.ShotFrom = rig.ShotTo = float.NaN; cutLook = null; }
                 Accompany();
-                rig.Look = LookedAt; rig.Strike = Hit();
+                rig.Shown = director ? showing : null; rig.Look = LookedAt; rig.Strike = Hit();
                 rig.Launcher = rig.Subject != null && rig.Subject.Kind == UnitKind.Missile && rig.Subject.Owner >= 0 && rig.Subject.Owner < rec.Tracks.Count && time < rig.Subject.Start + 8f ? rec.Tracks[rig.Subject.Owner] : null;
                 var origin = GameBridge.Origin;
                 rig.Input(Mathf.Min(Time.unscaledDeltaTime, 0.1f), !MouseOnPanel, dragging);
@@ -101,6 +101,7 @@ namespace Debrief
                 // The world may just have been re-centred around the camera.
                 origin = GameBridge.Origin;
                 stage.Aim(rig.Position + origin, rig.Rotation, rig.Lens);
+                U.Closer = Mathf.Clamp(Mathf.Tan(rig.Lens * 0.5f * Mathf.Deg2Rad) * 2.4f, 0.03f, 1f);
                 look.Show(Film, rig.Reach, rig.Lens, GunCamera); Spent(0);
                 // Trouble with one of these spoils part of the picture, which is no reason to end the replay.
                 if (trouble[0] < Enough) try { puppets.Show(rec, time, origin, stage.Camera.transform.position, Film); puppets.Sit(InCockpit ? rig.Subject : null); } catch (Exception e) { Trouble(0, "models", e); }
@@ -164,8 +165,8 @@ namespace Debrief
         private Strike Hit()
         {
             Shot s = null;
-            if (director) { if (rig.Kind == CameraKind.Impact) s = showing; }
-            else if (Settings.ImpactView.Value && rig.Kind != CameraKind.Free && rig.Subject != null && rig.Subject.Kind == UnitKind.Missile) s = ShotOf(rig.Subject);
+            if (director) { if (rig.Kind == CameraKind.Impact || rig.Kind == CameraKind.TV && showing != null && !rig.Televises(time)) s = showing; }
+            else if (Settings.ImpactView.Value && rig.Kind != CameraKind.Free && rig.Kind != CameraKind.TV && rig.Subject != null && rig.Subject.Kind == UnitKind.Missile) s = ShotOf(rig.Subject);
             var k = StrikeOf(s);
             // From the nose of the weapon the last moments are the best ones.
             if (k == null || time < (rig.Kind == CameraKind.Nose ? k.Impact : k.From)) return null;
@@ -183,6 +184,22 @@ namespace Debrief
             return k;
         }
 
+        /// <summary>The crew on the ground. It asks the map where it can stand and what it can see from there.</summary>
+        private Telecast Crew()
+        {
+            var trees = obstacles;
+            return new Telecast(rec, analysis, StrikeOf, new Telecast.Land
+            {
+                Height = (x, z) => CameraRig.Ground(new Vector3(x, 0f, z), GameBridge.Origin),
+                Taken = at => trees.InTree(U.V(at)),
+                Sees = (from, to, near) =>
+                {
+                    Vector3 a = U.V(from), way = U.V(to) - a; float far = way.magnitude - near;
+                    return far <= 0f || !Physics.Raycast(a + GameBridge.Origin, way.normalized, far, ~0, QueryTriggerInteraction.Ignore) && !trees.TreesBetween(a, U.V(to));
+                }
+            });
+        }
+
         private Shot showing, lastShot;
         private Shot ShotOf(Track weapon) => lastShot != null && lastShot.Weapon == weapon ? lastShot : lastShot = analysis.Shots.FirstOrDefault(x => x.Weapon == weapon);
 
@@ -198,7 +215,8 @@ namespace Debrief
             if (anchor.Kind != UnitKind.Missile)
             {
                 if (Settings.FollowTarget.Value) show = analysis.TargetOf(rec, anchor, time) ?? anchor;
-                if (Settings.RideMissiles.Value)
+                // The crew on the ground follows missiles in its own way.
+                if (Settings.RideMissiles.Value && rig.Kind != CameraKind.TV)
                 {
                     if (ridesFor != anchor) { ridesFor = anchor; rides = analysis.RidesOf(anchor, Settings.ImpactView.Value ? StrikeOf : (Func<Shot, Strike>)null); }
                     foreach (var r in rides) if (time >= r.Start && time < r.End) { show = r.Subject; break; }
@@ -435,7 +453,7 @@ namespace Debrief
                 Plugin.Log.LogInfo("Trees to keep the camera out of: " + obstacles.Trees + how + " (" + clock.ElapsedMilliseconds + " ms).");
             }
             catch (Exception e) { obstacles = new Obstacles(rec, new (byte[], Vector3)[0]); Plugin.Log.LogWarning("The camera does not see trees: " + e.Message); }
-            rig.Obstacles = obstacles;
+            rig.Obstacles = obstacles; rig.Crew = Crew();
             if (rig.Subject != null) time = Mathf.Max(0, rig.Subject.Start);
             FitMap();
             message = "";
@@ -476,7 +494,7 @@ namespace Debrief
             try { puppets?.Destroy(); } catch (Exception e) { Plugin.Log.LogError(e); }
             try { chart?.Destroy(); chart = null; } catch (Exception e) { Plugin.Log.LogError(e); }
             if (skyBefore is Sky sky) try { GameBridge.SetSky(sky); } catch (Exception e) { Plugin.Log.LogError(e); }
-            skyBefore = null; HazeBack(); obstacles = null; rig.Obstacles = null; radarAt = -1f;
+            skyBefore = null; HazeBack(); obstacles = null; rig.Obstacles = null; rig.Crew = null; U.Closer = 1f; radarAt = -1f;
             try { stage?.Close(); } catch (Exception e) { Plugin.Log.LogError(e); Time.timeScale = 1f; }
             effects = null; look = null; sounds = null; puppets = null; stage = null; rec = null; analysis = null; cuts = null;
             if (Recorder != null) Recorder.Resume();
@@ -510,6 +528,7 @@ namespace Debrief
             if (Input.GetKeyDown(KeyCode.Alpha5)) Use(CameraKind.Wing);
             if (Input.GetKeyDown(KeyCode.Alpha6)) Use(CameraKind.Front);
             if (Input.GetKeyDown(KeyCode.Alpha7)) Use(CameraKind.Cockpit);
+            if (Input.GetKeyDown(KeyCode.Alpha8)) Use(CameraKind.TV);
             if (Input.GetKeyDown(KeyCode.Alpha0)) ToggleDirector();
             if (Input.GetKeyDown(KeyCode.F)) following = !following;
             if (Input.GetKeyDown(KeyCode.C)) Settings.Cinematic.Value = !Film;

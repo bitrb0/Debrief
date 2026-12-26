@@ -6,7 +6,8 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 
 | Version | Date (US Eastern) | Recording format | Main change | Result in the game |
 | --- | --- | --- | --- | --- |
-| 0.7.6 | 26 Dec 2026 | 7 | Cockpit and gun camera prototypes, moving wheels and nozzles, pins | Not tested yet |
+| 0.7.7 | 26 Dec 2026 | 7 | TV camera on the ground that follows launches to the target | Not tested yet |
+| 0.7.6 | 26 Dec 2026 | 7 | Cockpit and gun camera prototypes, moving wheels and nozzles, pins | Not tested yet (will be tested as part of 0.7.7) |
 | 0.7.5 | 26 Dec 2026 | 7 | Flares, ejections, burning wrecks, collapsible UI panels | Passed; shot-down missile smoke fades too fast, and the director sometimes films empty sky |
 | 0.7.4 | 26 Dec 2026 | 6 | Recorded weather, smarter director | Passed, except water bursts, fuel trucks and wing camera |
 | 0.7.3 | 26 Dec 2026 | 5 | Water splashes, knots and Mach | Mostly passed; "Whole battle" stayed on one aircraft |
@@ -25,6 +26,11 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 **Sharing recordings:** a version opens its own recording format and all older ones, but not newer ones. Everyone watching a recording should have the version that made it, or a later one.
 
 ## Versions
+
+### 0.7.7
+- **Added:** TV camera (8), a handheld camera on the ground. It picks a spot with a clear view, zooms in on the aircraft, and follows missiles and bombs to the target when the place of the hit can be seen. If not, it returns to the aircraft.
+- **Changed:** the director uses the TV camera for about every other launch with a short flight, and now and then in quiet moments.
+- **Changed:** smoke, fires and explosions stay visible from further away when the camera is zoomed in.
 
 ### 0.7.6
 - **Added (prototypes):** Cockpit view (7) with a redrawn head-up display, and a gun camera look with F-16 style symbols for Nose.

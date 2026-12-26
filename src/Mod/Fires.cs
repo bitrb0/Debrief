@@ -55,7 +55,7 @@ namespace Debrief
                 float age = t - f.Source.T;
                 if (age < 0 || (f.Tried || !f.Burns) && age > f.Lasts || age > 900f) continue;
                 var at = f.Path != null ? U.V(f.Path(t).Pos) : U.V(f.Source.Place);
-                f.Distance = (at - eye).sqrMagnitude;
+                f.Distance = (at - eye).sqrMagnitude * U.Closer * U.Closer;
                 if (f.Distance > Reach * Reach) continue;
                 // What has just been hit matters more than what is a little closer.
                 f.Rank = f.Distance * (age < 6f ? 0.1f : 1f); near.Add(f);

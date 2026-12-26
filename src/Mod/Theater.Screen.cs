@@ -491,7 +491,7 @@ namespace Debrief
             }
             // Left: who holds the camera.
             if (Button(At(84, 10), "Director", director)) ToggleDirector();
-            int camera = Tabs(At(486), director ? -1 : Array.IndexOf(cameras, rig.Kind), cameraNames); if (camera >= 0 && (director || cameras[camera] != rig.Kind)) Use(cameras[camera]);
+            int camera = Tabs(At(526), director ? -1 : Array.IndexOf(cameras, rig.Kind), cameraNames); if (camera >= 0 && (director || cameras[camera] != rig.Kind)) Use(cameras[camera]);
             // Middle: playing.
             x = W / 2 - 298;
             if (Button(At(58), "\u2212" + "10 s")) Jump(time - 10);
@@ -515,7 +515,7 @@ namespace Debrief
             if (Button(At(76), "Exit")) { Leave(); GUIUtility.ExitGUI(); }
         }
 
-        private static readonly CameraKind[] cameras = { CameraKind.Chase, CameraKind.Nose, CameraKind.Flyby, CameraKind.Free, CameraKind.Wing, CameraKind.Front, CameraKind.Cockpit };
+        private static readonly CameraKind[] cameras = { CameraKind.Chase, CameraKind.Nose, CameraKind.Flyby, CameraKind.Free, CameraKind.Wing, CameraKind.Front, CameraKind.Cockpit, CameraKind.TV };
         private static readonly string[] cameraNames = cameras.Select(k => k.ToString()).ToArray();
 
         // ---- left: units ----

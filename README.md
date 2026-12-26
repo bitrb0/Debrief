@@ -1,8 +1,8 @@
-# Debrief 0.7.6
+# Debrief 0.7.7
 
 An in-game replay mode for Nuclear Option with two modes: **Cinematic** (a clean picture with film cameras) and **Tactical** (labels, numbers and lists).
 
-New in 0.7.6: a first person view from the cockpit and a gun camera look for Nose (both prototypes), turning wheels, nosewheel steering and thrust vectoring, cameras that steer around obstacles, pinned units, less haze at a distance, and a button in the main menu. All of this was checked outside the game and has not been seen in the game yet.
+New in 0.7.7: a TV camera (key 8), a handheld camera on the ground that zooms in on the aircraft and follows what it fires to the target. From 0.7.6, which was not flown before this: a first person view from the cockpit and a gun camera look for Nose (both prototypes), turning wheels, nosewheel steering and thrust vectoring, cameras that steer around obstacles, pinned units, less haze at a distance, and a button in the main menu. All of this was checked outside the game and has not been seen in the game yet.
 
 ## Install
 1. You need BepInEx 5, the mod loader that Nuclear Option mods use. If other mods already work, you have it.
@@ -11,7 +11,7 @@ New in 0.7.6: a first person view from the cockpit and a gun camera look for Nos
 
 To remove it, delete `BepInEx/plugins/Debrief`. Recordings are in `Debrief Replays` in the game folder and are yours to delete.
 
-## What to look at in this version
+## What to look at in this version (0.7.6 and 0.7.7)
 1. A recording opens paused, in Chase, on the player who recorded it.
 2. Shot-down missiles leave smoke that hangs in the air.
 3. Impact view pulls back slowly until the shot ends.
@@ -25,6 +25,10 @@ To remove it, delete `BepInEx/plugins/Debrief`. Recordings are in `Debrief Repla
 11. File list: the version that made each recording, in red if it is not this one, and "Auto-deletes in 6 days".
 12. Prototype: Cockpit view (key 7).
 13. Prototype: gun camera look in Nose (key 2).
+14. TV camera (key 8): it stands on the ground, finds the aircraft with a wide view and zooms in, with the movement of a handheld camera.
+15. TV camera on a launch: it swings to the missile or bomb and stays with it until the hit, if that place can be seen from the ground.
+16. TV camera when the hit is behind a hill or a building: it goes back to the aircraft after the launch.
+17. The director uses the TV camera now and then. "TV" in Camera & director turns that off.
 
 ## Watching a recording
 Use the "Debrief replays" button in the main menu, or press F9 there or in any single player mission on the same map, and pick a file. It opens paused. Replays freeze time, so they do not open in multiplayer.
@@ -45,7 +49,7 @@ Current targets are only recorded from 0.5.0 on. For older files the replay goes
 | Tab | Next aircraft |
 | C | Switch between Cinematic and Tactical |
 | V | Camera and director settings |
-| 1 2 3 4 5 6 7 | Chase, nose, flyby, free, wing, front, cockpit camera |
+| 1 2 3 4 5 6 7 8 | Chase, nose, flyby, free, wing, front, cockpit, TV camera |
 | 0 | Director on or off |
 | B | Ride along with what the followed aircraft fires, then return to it |
 | J | Follow its current target from the same angle, then return to it |
@@ -63,7 +67,8 @@ Current targets are only recorded from 0.5.0 on. For older files the replay goes
 
 The list shows which version made each recording, in red if it is not the one you have. Older recordings still open. Recordings made with 0.7.5 or newer do not open in versions before 0.7.5. A file that cannot be opened says so and has no "Watch" button.
 
-## Known gaps in 0.7.6
+## Known gaps in 0.7.7
+- TV camera: clouds are not taken into account, so one may drift in front of an aircraft that flies high. Flights longer than 20 seconds are shown at the launch and again for the last 8 seconds, with the aircraft in between. Inside a hangar it becomes the chase camera.
 - Cockpit view: the instruments over the glass are drawn by Debrief in the color set for the game's own display, because the original only works in a living aircraft. The screens inside the cockpit stay blank. "Instruments in Cockpit, gun camera in Nose" in Camera & director turns both looks off.
 - Swing wings, tilting engines, weapon bay doors and gun turrets do not move.
 - Nuclear explosions miss their shock wave.
