@@ -23,7 +23,7 @@ namespace Debrief
         private bool oddFrame;
         private ReplayWriter writer;
         private object mission;
-        private float clock, nextFast, nextSlow, nextIdentity;
+        private float clock, nextFast, nextSlow, nextIdentity, nextSky;
         private int errors, nameTries;
 
         /// <summary>True while a replay is open. The file stays open too, so one mission is one recording however often it is watched.</summary>
@@ -79,6 +79,7 @@ namespace Debrief
                 string me = GameBridge.LocalPlayerName;
                 if (me != "") { writer.SetLocalPlayer(me); nameTries = 0; }
             }
+            if (clock >= nextSky) { nextSky = clock + 5f; if (GameBridge.Sky is Sky sky) writer.AddSky(sky); }
             Snapshot(slow, identity);
         }
 
@@ -91,7 +92,7 @@ namespace Debrief
             for (int n = 2; File.Exists(CurrentFile); n++) CurrentFile = Path.Combine(Plugin.Folder, file.Trim() + " (" + n + ")" + ReplayFile.Extension);
             var stream = new FileStream(CurrentFile, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
             writer = new ReplayWriter(stream, map, name, "", Plugin.Version, DateTime.UtcNow);
-            mission = now; nameTries = 15; clock = nextFast = nextSlow = nextIdentity = 0;
+            mission = now; nameTries = 15; clock = nextFast = nextSlow = nextIdentity = nextSky = 0;
             units.Clear(); trackById.Clear(); rounds.Clear(); parts.Clear(); partsKnown.Clear(); flying.Clear();
             Plugin.Log.LogInfo("Recording to " + CurrentFile + " (map " + map + ")");
         }

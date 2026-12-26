@@ -41,7 +41,7 @@ namespace Debrief
             missile = Need("Missile", "ownerID", "targetID"); ship = Need("Ship"); vehicle = Need("GroundVehicle"); building = Need("Building"); scenery = Need("Scenery"); rotor = Need("RotorShaft");
             definition = Need("UnitDefinition", "jsonKey", "unitName", "code", "length"); cameras = Need("CameraStateManager", "i", "mainCamera", "cockpitCamRender");
             missions = Need("MissionManager", "IsRunning", "CurrentMission"); game = Need("GameManager", "gameState"); datum = Need("Datum", "originPosition"); cursor = Need("CursorManager", "Refresh");
-            exposure = Need("ExposureController", "UpdateExposure"); level = Need("LevelInfo", "i", "sun");
+            exposure = Need("ExposureController", "UpdateExposure"); level = Need("LevelInfo", "i", "sun", "timeOfDay", "conditions", "cloudHeight", "volumetricCloudOffset", "windTurbulence", "windSpeed", "moonPhase", "timeFactor");
             if (cameras != null) foreach (var n in new[] { "CheckOriginShift", "cameraMode", "sunObject", "moonObject" }) Note("CameraStateManager." + n, Member(cameras, n) != null);
             part = Need("UnitPart", "damageMaterial", "hitPoints", "parentUnit", "disintegrateObjects", "disintegrationEffects");
             foreach (var n in new[] { "InvokeDamage", "Break", "UnitPart_OnParentDetach", "SpawnFragments" }) Note("UnitPart." + n, MethodOf("UnitPart", n) != null);
@@ -87,7 +87,7 @@ namespace Debrief
         public static string Report()
         {
             var b = new StringBuilder("Game check: " + (report.Count - MissingCount) + " of " + report.Count + " game hooks found");
-            foreach (var r in report) b.Append("\n  ").Append(r);
+            foreach (var r in report) if (r.StartsWith("MISSING")) b.Append("\n  ").Append(r);
             return b.ToString();
         }
 
@@ -157,6 +157,37 @@ namespace Debrief
         public static Vector3 Origin => Read(datum, null, "originPosition") is Vector3 v ? v : Vector3.zero;
 
         public static Vector3 Wind => Vector(Read(level, null, "i"), "windVelocity");
+
+        // ---- time of day and weather ----
+
+        /// <summary>How the sky is right now, or nothing when the game does not say.</summary>
+        public static Core.Sky? Sky
+        {
+            get
+            {
+                var i = Read(level, null, "i"); if (IsGone(i)) return null;
+                var clouds = Read(level, i, "volumetricCloudOffset") is Vector2 v ? v : Vector2.zero;
+                return new Core.Sky { Hour = Value(i, "timeOfDay"), Clouds = Value(i, "conditions"), CloudHeight = Value(i, "cloudHeight"), CloudX = clouds.x, CloudZ = clouds.y, Turbulence = Value(i, "windTurbulence"), Wind = U.V(Vector(i, "windVelocity")), Moon = Read(level, i, "moonPhase") is float m ? m : float.NaN };
+            }
+        }
+
+        /// <summary>Only the picture: the match itself is frozen while this is used.</summary>
+        public static void SetSky(Core.Sky s)
+        {
+            var i = Read(level, null, "i"); if (IsGone(i)) return;
+            Write(level, i, "timeOfDay", s.Hour); Write(level, i, "conditions", s.Clouds); Write(level, i, "cloudHeight", s.CloudHeight); Write(level, i, "volumetricCloudOffset", new Vector2(s.CloudX, s.CloudZ));
+            Write(level, i, "windTurbulence", s.Turbulence); Write(level, i, "windVelocity", U.V(s.Wind)); Write(level, i, "windSpeed", s.Wind.Length); Write(level, i, "moonPhase", float.IsNaN(s.Moon) ? null : (object)s.Moon);
+        }
+
+        /// <summary>The sky the running mission starts with, and how many seconds pass on its clock in one second.</summary>
+        public static Core.Sky? MissionSky(out float pace)
+        {
+            pace = 1f; var plan = Mission == null ? null : Read(Mission, "environment"); var now = Sky;
+            if (plan == null || now == null) return null;
+            pace = Value(Read(level, null, "i"), "timeFactor"); var s = now.Value;
+            s.Hour = Value(plan, "timeOfDay"); s.Clouds = Value(plan, "weatherIntensity"); s.CloudHeight = Value(plan, "cloudAltitude");
+            return s;
+        }
 
         // ---- starting a mission to watch a replay in ----
 

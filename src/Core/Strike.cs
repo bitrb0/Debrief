@@ -25,7 +25,9 @@ namespace Debrief.Core
             still = shot.Result == ShotResult.Miss; spot = shot.Weapon.At(Impact).Pos;
             bool down = k.DestroyedAt < Impact + 7f;
             To = Impact + (still || !down ? 3f : k.IsFlyer ? 7f : 6f);
-            room = 26f + Math.Min(k.Size, 120f) * 2f + (float)Math.Pow(Math.Max(0f, float.IsNaN(yield) ? 0f : yield), 1.0 / 3.0) * 6f;
+            // Vehicles are small, and what is thrown up around them is not.
+            bool ground = !k.IsFlyer && k.Kind != UnitKind.Missile;
+            room = (ground ? 48f : 26f) + Math.Min(k.Size, 120f) * 2f + (float)Math.Pow(Math.Max(0f, float.IsNaN(yield) ? 0f : yield), 1.0 / 3.0) * (ground ? 8f : 6f);
         }
 
         /// <summary>Nothing for shots that did not arrive anywhere.</summary>

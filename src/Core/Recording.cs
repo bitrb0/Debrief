@@ -235,6 +235,32 @@ namespace Debrief.Core
         }
     }
 
+    /// <summary>Time of day and weather at one moment.</summary>
+    public struct Sky
+    {
+        public float T;
+        /// <summary>0 to 24.</summary>
+        public float Hour;
+        /// <summary>0 is clear, 1 is a storm.</summary>
+        public float Clouds;
+        public float CloudHeight, CloudX, CloudZ, Turbulence;
+        public Vec3 Wind;
+        /// <summary>Its day, 0 to 28. NaN when there is none.</summary>
+        public float Moon;
+
+        public static Sky Mix(Sky a, Sky b, float u)
+        {
+            float Between(float x, float y) => x + (y - x) * u;
+            // Midnight and new moon are in the middle of a step, not the end of the world.
+            float Around(float x, float y, float turn) { float d = y - x; if (d < -turn / 2) d += turn; else if (d > turn / 2) d -= turn; return ((x + d * u) % turn + turn) % turn; }
+            return new Sky
+            {
+                T = Between(a.T, b.T), Hour = Around(a.Hour, b.Hour, 24f), Clouds = Between(a.Clouds, b.Clouds), CloudHeight = Between(a.CloudHeight, b.CloudHeight), CloudX = Between(a.CloudX, b.CloudX), CloudZ = Between(a.CloudZ, b.CloudZ),
+                Turbulence = Between(a.Turbulence, b.Turbulence), Wind = a.Wind + (b.Wind - a.Wind) * u, Moon = float.IsNaN(a.Moon) || float.IsNaN(b.Moon) ? a.Moon : Around(a.Moon, b.Moon, 28f)
+            };
+        }
+    }
+
     public sealed class Recording
     {
         public string Map = "", Mission = "", ModVersion = "", LocalPlayer = "";
@@ -243,6 +269,14 @@ namespace Debrief.Core
         /// <summary>In order of time.</summary>
         public readonly List<Tracer> Tracers = new List<Tracer>();
         public readonly List<Burning> Fires = new List<Burning>();
+        /// <summary>In order of time. Empty for recordings from before 0.7.4.</summary>
+        public readonly List<Sky> Skies = new List<Sky>();
+        public Sky SkyAt(float t)
+        {
+            int n = Skies.Count, i = Skies.FindIndex(s => s.T > t);
+            if (i < 0) return Skies[n - 1];
+            return i == 0 ? Skies[0] : Sky.Mix(Skies[i - 1], Skies[i], (t - Skies[i - 1].T) / (Skies[i].T - Skies[i - 1].T));
+        }
         public float Duration;
         /// <summary>False when the game stopped before the file was finished. Everything up to then still plays.</summary>
         public bool Complete;

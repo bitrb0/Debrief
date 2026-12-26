@@ -86,8 +86,8 @@ namespace Debrief
             }
         }
 
-        /// <summary>Whether the game's own smoke is being shown for this one.</summary>
-        public bool Smokes(Track track) => moving.TryGetValue(track, out var rig) && rig.HasSmoke;
+        /// <summary>Whether the game's own model of it is known, and with that whether it smokes. A bomb does not.</summary>
+        public bool Knows(Track track) => Models.ContainsKey(track.ModelKey);
 
         private GameObject Make(Track track)
         {

@@ -21,6 +21,10 @@ namespace Debrief
 
         /// <summary>What the chase camera keeps in sight behind the subject, or nothing.</summary>
         public Track Look;
+        /// <summary>The composition the director asks for. The player's own settings come on top.</summary>
+        public Framing Framing;
+        /// <summary>From when to when the director shows this, so that a flyby passes once in the middle of it. NaN without a director.</summary>
+        public float ShotFrom = float.NaN, ShotTo = float.NaN;
         /// <summary>The hit that is being shown right now, if any. It takes the place of the chosen camera.</summary>
         public Strike Strike
         {
@@ -36,6 +40,9 @@ namespace Debrief
         private float bearing = float.NaN;   // where the unlocked camera looks, in degrees
 
         public void ResetView(bool keepZoom = false) { yaw = pitch = 0; if (!keepZoom) zoom = 1f; bearing = float.NaN; }
+
+        /// <summary>For a new shot: starts with its own picture at once, without swinging over from the one before.</summary>
+        public void Snap() { turnedAt = drawnAt = -99f; }
 
         /// <summary>True for cameras that get closer when zooming. The others stay where they are and only narrow the view.</summary>
         private bool Moves => strike == null && (Kind == CameraKind.Chase || Kind == CameraKind.Wing || Kind == CameraKind.Front);
@@ -139,7 +146,8 @@ namespace Debrief
             Lens = Settings.Lens.Value;
             float zoom = this.zoom * Settings.Distance.Value, high = Settings.Height.Value, side = Settings.Side.Value;
             var kind = Kind;
-            if (kind == CameraKind.Flyby && vel.magnitude < 15f) kind = CameraKind.Chase;   // nothing to fly by
+            if (kind == CameraKind.Flyby && vel.magnitude < 15f && Subject.IsFlyer) kind = CameraKind.Chase;   // nothing to fly by
+            float turned = Framing.Turn + (float.IsNaN(ShotFrom) ? 0f : Framing.Drift * (t - ShotFrom));
             switch (kind)
             {
                 case CameraKind.Chase:
@@ -155,7 +163,7 @@ namespace Debrief
                     // Missiles spin around their own axis, which says nothing about which way is up.
                     else if (style == ChaseStyle.Follow) up = Subject.IsFlyer ? late * Vector3.up : Vector3.up;
                     else if (Subject.IsFlyer) ahead = Level(t, late);
-                    float d = Arm((size * 1.5f + 5f) * zoom, size * 0.6f + 1f);
+                    float d = Arm((size * 1.5f + 5f) * zoom * (1f + Framing.Further), size * 0.6f + 1f);
                     var back = new Vector3(0, (0.24f + high * 0.5f) * d, -d);
                     // First the picture as it is without a hand on the mouse: an arm behind the subject, and a view along it or at the target.
                     Quaternion arm = Quaternion.LookRotation(ahead, up), view = Quaternion.LookRotation(new Vector3(0, 0.06f * d, size * 0.8f) - back);
@@ -169,7 +177,7 @@ namespace Debrief
                     if (swing < 1f) { arm = Quaternion.Slerp(armWas, arm, swing); view = Quaternion.Slerp(viewWas, view, swing); }
                     armNow = arm; viewNow = view;
                     // Then turn all of it around the subject, which so keeps its place in the picture.
-                    arm *= Quaternion.Euler(pitch, yaw + side, 0);
+                    arm *= Quaternion.Euler(pitch + Framing.Rise, yaw + side + turned, 0);
                     Position = at + arm * back; Rotation = arm * view;
                     if (Launcher != null && Launcher.IsFlyer && Launcher.ExistsAt(t)) KeepClear(U.V(Launcher.At(t).Pos), arm * Vector3.forward, up, Vector3.Distance(Position, at));
                     break;
@@ -182,12 +190,22 @@ namespace Debrief
                 case CameraKind.Flyby:
                 {
                     // Stand beside the path a few seconds ahead and let it come past. The recording knows the future.
-                    const float window = 7f;
-                    int n = Mathf.FloorToInt((t - Subject.Start) / window);
-                    float pass = Mathf.Min(Subject.Start + (n + 0.55f) * window, Subject.LastSample);
+                    // A planned shot is one pass, or a few when it is so long that the aircraft would be a dot for most of it.
+                    bool planned = !float.IsNaN(ShotFrom); float window = 7f, first = Subject.Start; int extra = 0;
+                    if (planned) { float all = Mathf.Max(1f, ShotTo - ShotFrom); window = Subject.IsFlyer ? all / Mathf.Max(1f, Mathf.Round(all / 8f)) : all; first = ShotFrom; extra = Mathf.FloorToInt(ShotFrom); }
+                    int n = Mathf.FloorToInt((t - first) / window);
+                    float pass = Mathf.Clamp(first + (n + 0.55f) * window, Subject.Start, Subject.LastSample); n = Mathf.Abs(n + extra);
                     var p = Subject.At(pass);
-                    Vector3 along = U.V(p.Vel); along = along.sqrMagnitude > 1 ? along.normalized : Vector3.forward;
+                    Vector3 along = U.V(p.Vel); along = along.sqrMagnitude > 1 ? along.normalized : U.Q(p.Rot) * Vector3.forward;
                     Vector3 right = Vector3.Cross(Vector3.up, along); right = right.sqrMagnitude > 0.01f ? right.normalized : Vector3.right;
+                    if (!Subject.IsFlyer && Subject.Kind != UnitKind.Missile)
+                    {
+                        // Beside the road, far enough away to see a hit and everything it throws up.
+                        float away = (size * 3f + 35f) * Mathf.Max(0.5f, Settings.Distance.Value);
+                        Position = U.V(p.Pos) + Quaternion.Euler(0, n % 2 == 0 ? 60f : -60f, 0) * Vector3.ProjectOnPlane(along, Vector3.up).normalized * away + Vector3.up * (0.22f + high * 0.5f) * away;
+                        Rotation = Quaternion.LookRotation(at + Vector3.up * size * 0.3f - Position); Lens = Mathf.Clamp(Settings.Lens.Value * this.zoom, 4f, 90f);
+                        break;
+                    }
                     float off = (size * 1.6f + 10f) * Settings.Distance.Value;
                     Position = U.V(p.Pos) + right * (n % 2 == 0 ? off : -off) + Vector3.up * ((n % 3 == 0 ? -0.35f : 0.3f) + high) * off;
                     Rotation = Quaternion.LookRotation(at - Position + Vector3.up * 0.01f);
@@ -198,8 +216,14 @@ namespace Debrief
                 case CameraKind.Wing:
                     zoom = Arm(zoom, 0.5f);
                     // Bolted to the wing tip, looking along the body.
-                    Position = at + rot * new Vector3(size * 0.62f * zoom, size * (0.16f + high * 0.4f), -size * 0.55f * zoom);
-                    Rotation = Quaternion.LookRotation(at + rot * new Vector3(0, size * 0.02f, size * 0.35f) - Position, rot * Vector3.up) * Quaternion.Euler(pitch, yaw, 0);
+                    Vector3 toOther = Look != null && Look != Subject && Look.ExistsAt(t) ? Quaternion.Inverse(rot) * (U.V(Look.At(t).Pos) - at).normalized : Vector3.zero;
+                    // On the wing that is away from what it looks at, so that the aircraft itself is in front of it.
+                    float wing = toOther.x > 0f ? -1f : 1f;
+                    var place = new Vector3(size * 0.62f * zoom * wing, size * (0.16f + high * 0.4f), -size * 0.55f * zoom);
+                    var aim = (new Vector3(0, size * 0.02f, size * 0.35f) - place).normalized;
+                    // Halfway between the two, and less the further it is off to the side, because the aircraft has to stay in view.
+                    aim = Vector3.Slerp(aim, toOther, 0.5f * Mathf.Clamp01(toOther.z * 2f));
+                    Position = at + rot * place; Rotation = Quaternion.LookRotation(rot * aim, rot * Vector3.up) * Quaternion.Euler(pitch, yaw, 0);
                     break;
                 case CameraKind.Front:
                 {

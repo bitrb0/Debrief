@@ -61,7 +61,7 @@ namespace Debrief
             if (paint)
             {
                 Shape(frame, Skin.Panel);
-                Fill(mapArea, Chart.Sea);
+                Fill(mapArea, new Color(Mathf.LinearToGammaSpace(Chart.Sea.r), Mathf.LinearToGammaSpace(Chart.Sea.g), Mathf.LinearToGammaSpace(Chart.Sea.b), Chart.Sea.a));   // the same as the sea in the drawn map
                 if (chart != null && chart.Works) chart.Draw(mapArea, mapMiddle, mapScale, Screen.width / W); else DrawPicture();
                 Grid(out grid);
                 Trails();
@@ -253,7 +253,7 @@ namespace Debrief
         {
             var tex = s.texture; if (tex == null) return;
             Rect cut; try { cut = s.textureRect; } catch (UnityException) { cut = new Rect(0, 0, tex.width, tex.height); }
-            var before = GUI.matrix; var old = GUI.color; GUI.color = c;
+            var before = GUI.matrix; var old = GUI.color; GUI.color = Skin.True(c);
             if (angle != 0f) GUI.matrix = before * Matrix4x4.Translate(at) * Matrix4x4.Rotate(Quaternion.Euler(0, 0, angle)) * Matrix4x4.Translate(-at);
             GUI.DrawTextureWithTexCoords(new Rect(at.x - size.x / 2, at.y - size.y / 2, size.x, size.y), tex, new Rect(cut.x / tex.width, cut.y / tex.height, cut.width / tex.width, cut.height / tex.height));
             GUI.matrix = before; GUI.color = old;

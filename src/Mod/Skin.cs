@@ -22,6 +22,12 @@ namespace Debrief
         public static Texture2D Sign(string name) => signs[name];
         public static bool Ready => White != null && Own != null && Text != null;
 
+        /// <summary>
+        /// A color as the game's screen needs it. It takes the colors of pictures and shapes for light, not for what they are on a
+        /// screen, and so shows them much too bright. Measured: (21, 28, 36) came out as (81, 93, 105). Letters are not affected.
+        /// </summary>
+        public static Color True(Color c) => new Color(Mathf.GammaToLinearSpace(c.r), Mathf.GammaToLinearSpace(c.g), Mathf.GammaToLinearSpace(c.b), c.a);
+
         private static Color Hex(int c, float a = 1f) => new Color((c >> 16 & 255) / 255f, (c >> 8 & 255) / 255f, (c & 255) / 255f, a);
 
         public static void Make()
@@ -87,6 +93,7 @@ namespace Debrief
             var t = new Texture2D(size, size, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave, wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
             var all = new Color[size * size];
             for (int y = 0; y < size; y++) for (int x = 0; x < size; x++) all[y * size + x] = at(x, y);
+            for (int i = 0; i < all.Length; i++) all[i] = True(all[i]);
             t.SetPixels(all); t.Apply();
             return t;
         }

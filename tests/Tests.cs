@@ -152,6 +152,22 @@ static class Tests
         }
         Check(Director.Plan(rec, an, new DirectorOptions { Star = B }).All(c => c.Subject == B), "and does not visit whoever shot it down");
 
+        // The whole battle: everyone gets a turn, not only the player.
+        var wide = Director.Plan(rec, an, new DirectorOptions { ShotLength = 3 });
+        Check(wide.Any(c => c.Subject == A) && wide.Any(c => c.Subject == B), "the whole battle shows both sides");
+        for (int i = 1; i < wide.Count; i++) Check(wide[i].Start >= wide[i - 1].End - .01, "and one thing at a time");
+        Check(wide.All(c => c.Look != c.Subject), "nobody looks at themselves"); Check(Director.Plan(rec, an, new DirectorOptions { Aims = false }).All(c => c.Look == null && c.Framing.Turn == 0), "looking at targets can be switched off");
+
+        // Time of day and weather, over midnight and without a moon.
+        using (var file = new MemoryStream())
+        {
+            var w = new ReplayWriter(file, "m", "", "", "t", DateTime.UtcNow); w.SetClock(0);
+            w.AddSky(new Sky { Hour = 23.9f, Clouds = .2f, CloudHeight = 1800, CloudX = 5, Wind = new Vec3(3, 0, 4), Moon = 27.9f }); w.SetClock(10); w.AddSky(new Sky { Hour = .1f, Clouds = .6f, CloudHeight = 1000, CloudX = 25, Wind = new Vec3(5, 0, 4), Moon = .1f }); w.Dispose();
+            var sky = ReplayFile.Load(new MemoryStream(file.ToArray())); Check(sky.Skies.Count == 2, "skies are kept");
+            Near(sky.SkyAt(2.5f).Hour, 23.95, .001, "before midnight"); Near(sky.SkyAt(7.5f).Hour, .05, .001, "after midnight"); Near(sky.SkyAt(5).Clouds, .4, .001, "clouds in between"); Near(sky.SkyAt(5).Wind.X, 4, .001, "wind in between");
+            Near(sky.SkyAt(7.5f).Moon, .05, .001, "the moon starts over"); Near(sky.SkyAt(99).CloudHeight, 1000, .01, "the last one stays"); Near(sky.SkyAt(-1).CloudX, 5, .01, "and the first");
+        }
+
         // Splashes: fast things only, not again at once, and not above the water.
         var wet = new Recording(); Track Fall(UnitKind kind, float speed) { var k = new Track { Kind = kind, Size = 15 }; for (int i = 0; i <= 200; i++) k.Samples.Add(new Sample { T = i * .05f, Pos = new Vec3(0, 100 - i * .05f * speed, 0), Rot = Quat.Identity }); wet.Tracks.Clear(); wet.Tracks.Add(k); return k; }
         Fall(UnitKind.Other, 50); var drops = Splash.Find(wet, 0, p => 0); Near(drops[0].T, 2, .06, "splash when it reaches the water"); Near(drops[0].Place.Y, 0, 1e-4, "on the surface"); Near(drops[1].T - drops[0].T, 2, .06, "and not again for two seconds");

@@ -68,13 +68,13 @@ namespace Debrief
         {
             bool ours = picker || Active || Covered; Hush(Covered);
             if (ours != inputTaken) { inputTaken = ours; GameBridge.SetGameInput(!ours); }
-            if (ours) { Cursor.lockState = CursorLockMode.None; Cursor.visible = true; }
+            if (ours) { Cursor.lockState = CursorLockMode.None; Cursor.visible = picker || !Active || Stirred; }
             if (!Active) return;
             try
             {
                 if (stage.Broken) { Plugin.Log.LogInfo("The map was unloaded, so the replay closed."); Close(); return; }
                 watch.Restart(); frames[Film ? 1 : 0]++; frameTime[Film ? 1 : 0] += Time.unscaledDeltaTime * 1000.0; slowest[Film ? 1 : 0] = Mathf.Max(slowest[Film ? 1 : 0], Time.unscaledDeltaTime * 1000f);
-                stage.Hold();
+                stage.Hold(); if (rec.Skies.Count > 0) GameBridge.SetSky(rec.SkyAt(time));
                 if (Input.mousePosition != mouseWas || Input.GetMouseButton(0)) { mouseWas = Input.mousePosition; mouseMovedAt = Time.unscaledTime; }
                 float pace = playing ? speeds[speed] * HitPace() * (reverse ? -1 : 1) : 0f;
                 if (playing)
@@ -83,7 +83,7 @@ namespace Debrief
                     if (time >= rec.Duration || time <= 0) playing = false;
                     time = Mathf.Clamp(time, 0, rec.Duration);
                 }
-                if (director) Direct();
+                if (director) Direct(); else { rig.Framing = default; rig.ShotFrom = rig.ShotTo = float.NaN; cutLook = null; }
                 Accompany();
                 rig.Look = LookedAt; rig.Strike = Hit();
                 rig.Launcher = rig.Subject != null && rig.Subject.Kind == UnitKind.Missile && rig.Subject.Owner >= 0 && rig.Subject.Owner < rec.Tracks.Count && time < rig.Subject.Start + 8f ? rec.Tracks[rig.Subject.Owner] : null;
@@ -129,7 +129,7 @@ namespace Debrief
         }
 
         /// <summary>What the chase camera should keep in sight, if anything.</summary>
-        private Track LookedAt => director || looking == 0 || rig.Subject == null ? null : looking == 2 ? chosen : analysis.TargetOf(rec, rig.Subject.Kind == UnitKind.Missile || anchor == null ? rig.Subject : anchor, time);
+        private Track LookedAt => director ? cutLook : looking == 0 || rig.Subject == null ? null : looking == 2 ? chosen : analysis.TargetOf(rec, rig.Subject.Kind == UnitKind.Missile || anchor == null ? rig.Subject : anchor, time);
 
         // ---- going along with missiles and targets, and coming back ----
 
@@ -219,6 +219,7 @@ namespace Debrief
             return 1f;
         }
 
+        private Track cutLook;
         private Track star;   // the unit the director stays with
         private void Replan() { cuts = Director.Plan(rec, analysis, Settings.ForDirector(star)); }
 
@@ -240,8 +241,8 @@ namespace Debrief
             foreach (var c in cuts)
                 if (time >= c.Start && time < c.End)
                 {
-                    showing = c.Shot;
-                    if (rig.Subject != c.Subject || rig.Kind != c.Camera) { rig.Subject = c.Subject; rig.Kind = c.Camera; rig.ResetView(); }
+                    showing = c.Shot; cutLook = c.Look; rig.Framing = c.Framing;
+                    if (rig.Subject != c.Subject || rig.Kind != c.Camera || rig.ShotFrom != c.Start) { rig.ShotFrom = c.Start; rig.ShotTo = c.End; rig.Subject = c.Subject; rig.Kind = c.Camera; rig.ResetView(); rig.Snap(); }
                     return;
                 }
         }
@@ -395,7 +396,7 @@ namespace Debrief
             Hush(false);   // before the stage remembers how things were
             stage = new Stage(GameBridge.MainCamera);
             stage.Open();
-            puppets = new Puppets();
+            Weather(); puppets = new Puppets();
             // Pipelines, cranes and tunnels stand on the map already, so they need no look-alike. Older recordings do not say so.
             foreach (var k in rec.Tracks) if (k.Kind == UnitKind.Other && puppets.Models.TryGetValue(k.ModelKey, out var m) && GameBridge.KindOf(m) == UnitKind.Building) k.Kind = UnitKind.Building;
             int absent = puppets.FindAbsent(rec); if (absent > 0) Plugin.Log.LogInfo(absent + " recorded buildings are not on the map now, so they get look-alikes.");
@@ -417,6 +418,24 @@ namespace Debrief
             Plugin.Log.LogInfo("Replay open: " + rec.Tracks.Count + " units, " + rec.Duration.ToString("0") + " s, " + analysis.Shots.Count + " shots, " + (rec.Complete ? "complete" : "cut short") + ".");
         }
 
+        private Sky? skyBefore;
+        /// <summary>The replay gets the sky it was recorded under. Older recordings do not hold it, so those go by the plan of the mission.</summary>
+        private void Weather()
+        {
+            skyBefore = GameBridge.Sky; string how = "as recorded";
+            if (rec.Skies.Count == 0)
+            {
+                how = "not recorded";
+                if (rec.Mission != "" && rec.Mission == GameBridge.MissionName && GameBridge.MissionSky(out float pace) is Sky start)
+                {
+                    how = "from the mission"; var end = start; start.T = 0; end.T = Mathf.Max(1f, rec.Duration); end.Hour = Mathf.Repeat(start.Hour + end.T * pace / 3600f, 24f);
+                    rec.Skies.Add(start); rec.Skies.Add(end);
+                }
+            }
+            if (rec.Skies.Count > 0) GameBridge.SetSky(rec.SkyAt(0));
+            Plugin.Log.LogInfo("Time of day and weather: " + how + (rec.Skies.Count > 0 ? ", " + rec.SkyAt(0).Hour.ToString("0.0") + " h, clouds " + rec.SkyAt(0).Clouds.ToString("0.00") : "") + ".");
+        }
+
         private void Close()
         {
             dragging = false;
@@ -430,6 +449,8 @@ namespace Debrief
             try { effects?.Destroy(); } catch (Exception e) { Plugin.Log.LogError(e); }
             try { puppets?.Destroy(); } catch (Exception e) { Plugin.Log.LogError(e); }
             try { chart?.Destroy(); chart = null; } catch (Exception e) { Plugin.Log.LogError(e); }
+            if (skyBefore is Sky sky) try { GameBridge.SetSky(sky); } catch (Exception e) { Plugin.Log.LogError(e); }
+            skyBefore = null;
             try { stage?.Close(); } catch (Exception e) { Plugin.Log.LogError(e); Time.timeScale = 1f; }
             effects = null; look = null; sounds = null; puppets = null; stage = null; rec = null; analysis = null; cuts = null;
             if (Recorder != null) Recorder.Resume();

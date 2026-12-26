@@ -158,6 +158,17 @@ namespace Debrief.Core
 
     public enum CameraKind { Chase, Nose, Flyby, Free, Wing, Front, Impact }
 
+    /// <summary>A place for the camera around its subject. All zero is the normal place.</summary>
+    public struct Framing
+    {
+        /// <summary>Degrees around the subject, and up (below zero is down).</summary>
+        public float Turn, Rise;
+        /// <summary>0.2 is a fifth further away than normal, -0.2 a fifth closer.</summary>
+        public float Further;
+        /// <summary>Degrees around the subject for every second. Slow, like a camera on rails.</summary>
+        public float Drift;
+    }
+
     public struct Cut
     {
         public float Start, End;
@@ -165,100 +176,9 @@ namespace Debrief.Core
         public Track Subject;
         /// <summary>For the impact camera: the weapon that arrives.</summary>
         public Shot Shot;
-    }
-
-    /// <summary>What the director may show. Everything is on by default except the nose camera.</summary>
-    public sealed class DirectorOptions
-    {
-        public readonly HashSet<CameraKind> Angles = new HashSet<CameraKind> { CameraKind.Flyby, CameraKind.Chase, CameraKind.Wing, CameraKind.Front };
-        public bool Launches = true, Missiles = true, Kills = true, Flying = true, PlayersOnly = false, Impact = false;
-        public float ShotLength = 9f;
-        /// <summary>Stay with this unit and what it fires. Nothing: the whole battle.</summary>
-        public Track Star;
-        /// <summary>The wished angle if it is allowed, otherwise any allowed one.</summary>
-        internal CameraKind Pick(CameraKind wish)
-        {
-            if (Angles.Count == 0 || Angles.Contains(wish)) return wish;
-            foreach (var k in new[] { CameraKind.Chase, CameraKind.Flyby, CameraKind.Front, CameraKind.Wing, CameraKind.Nose }) if (Angles.Contains(k)) return k;
-            return wish;
-        }
-    }
-
-    /// <summary>Plans the automatic "Ace Combat" edit: who to watch, when, and from where.</summary>
-    public static class Director
-    {
-        public static List<Cut> Plan(Recording rec, Analysis analysis, DirectorOptions options = null)
-        {
-            var o = options ?? new DirectorOptions();
-            // A player who was shot down comes back as a new unit, and that is still them.
-            bool Star(Track k) => k != null && (k == o.Star || o.Star.Player != "" && k.Player == o.Star.Player);
-            var cuts = new List<Cut>();
-            float busyUntil = 0;
-            // Without missile and kill shots there is nothing to plan around, so the gaps fill everything.
-            foreach (var e in analysis.Events.Where(e => e.Kind == EventKind.Kill && e.Shot != null && (o.Launches || o.Missiles || o.Kills))
-                         .OrderBy(e => e.T).ThenByDescending(e => Interest(e)))
-            {
-                var s = e.Shot; bool own = o.Star == null || Star(s.Shooter);
-                if (!own && !Star(e.Subject)) continue;
-                float impact = Math.Min(s.End, e.T);
-                float ride = Math.Max(s.Launch, impact - 7f);
-                float open = s.Launch < ride - 0.5f || s.Shooter == null ? ride : Math.Max(0, s.Launch - 3f);
-                // The camera behind the missile would fly through whoever fired it, so stay with them until there is room.
-                bool roomy = Math.Max(ride, s.Clear) < impact - 2f;
-                ride = Math.Max(ride, roomy ? s.Clear : impact - 1.5f);
-                // When the star is the one that is hit, there is no need to visit whoever fired.
-                if (!own) open = ride = Math.Max(ride, impact - (o.Impact ? Strike.Lead : 1.5f));
-                if (open < busyUntil || e.Subject.Kind == UnitKind.Building) continue;
-                if (o.PlayersOnly && o.Star == null && e.Subject.Player == "" && (s.Shooter == null || s.Shooter.Player == "")) continue;
-                if (open < ride && o.Launches) cuts.Add(new Cut { Start = open, End = ride, Camera = o.Pick(CameraKind.Chase), Subject = s.Shooter });
-                float cutToVictim = Math.Max(ride, impact - (o.Impact ? Strike.Lead : 1.5f));
-                // The missile's own shot always chases it: the other angles are made for aircraft.
-                if (cutToVictim > ride && o.Missiles) cuts.Add(new Cut { Start = ride, End = cutToVictim, Camera = CameraKind.Chase, Subject = s.Weapon });
-                float close = Math.Min(rec.Duration, Math.Max(impact, e.T) + (o.Impact ? 6f : 4f));
-                if (o.Kills) cuts.Add(new Cut { Start = cutToVictim, End = close, Camera = o.Impact ? CameraKind.Impact : o.Pick(CameraKind.Chase), Subject = e.Subject, Shot = s });
-                busyUntil = o.Kills ? close : cutToVictim;
-            }
-            return o.Flying || o.Star != null ? FillGaps(rec, cuts, o, o.Star != null ? rec.Tracks.Where(k => Star(k) && k.Samples.Count > 0).OrderBy(k => k.Start).ToList() : null) : cuts;
-        }
-
-        private static int Interest(ReplayEvent e) =>
-            (e.Subject.IsFlyer ? 4 : 0) + (e.Other != null && e.Other.Player != "" ? 2 : 0) + (e.Subject.Player != "" ? 2 : 0);
-
-        private static List<Cut> FillGaps(Recording rec, List<Cut> planned, DirectorOptions o, List<Track> own)
-        {
-            var all = new List<Cut>();
-            var stars = rec.Tracks.Where(t => t.IsFlyer && t.Samples.Count > 1)
-                .OrderByDescending(t => t.Player != "" && t.Player == rec.LocalPlayer).ThenByDescending(t => t.Player != "").ThenBy(t => t.Index).ToList();
-            var angles = new[] { CameraKind.Flyby, CameraKind.Chase, CameraKind.Wing, CameraKind.Front, CameraKind.Nose }.Where(o.Angles.Contains).ToArray();
-            if (angles.Length == 0) angles = new[] { CameraKind.Chase };
-            float length = Math.Max(2f, o.ShotLength);
-            int turn = 0;
-            float at = 0;
-            void Fill(float until)
-            {
-                while (until - at > 0.01f)
-                {
-                    float end = until - at < length * 1.55f ? until : at + length;
-                    float mid = (at + end) / 2;
-                    if (own != null)
-                    {
-                        // Never leave the star: before it is there show where it will be, after it is gone where it ended.
-                        var star = own.LastOrDefault(t => t.Start <= mid) ?? own[0];
-                        all.Add(new Cut { Start = at, End = end, Camera = angles[turn++ % angles.Length], Subject = star });
-                        at = end; continue;
-                    }
-                    // Players take turns first; without any, whoever is flying.
-                    var here = stars.Where(t => t.AliveAt(at) && t.AliveAt(mid) && t.At(mid).Vel.Length > 15f).ToList();
-                    if (here.Count == 0) here = stars.Where(t => t.AliveAt(at)).ToList();
-                    if (here.Any(t => t.Player != "")) here = here.Where(t => t.Player != "").ToList();
-                    if (here.Count > 0) all.Add(new Cut { Start = at, End = end, Camera = angles[turn % angles.Length], Subject = here[turn / 2 % here.Count] });
-                    turn++;
-                    at = end;
-                }
-            }
-            foreach (var c in planned) { Fill(c.Start); all.Add(c); at = c.End; }
-            Fill(rec.Duration);
-            return all;
-        }
+        /// <summary>What to keep in the picture together with the subject, if anything.</summary>
+        public Track Look;
+        /// <summary>How the picture is composed, so that not every shot is the same view from straight behind.</summary>
+        public Framing Framing;
     }
 }

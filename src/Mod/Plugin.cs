@@ -10,7 +10,7 @@ namespace Debrief
     [BepInPlugin(Id, "Debrief", Version)]
     public sealed class Plugin : BaseUnityPlugin
     {
-        public const string Id = "debrief.replay", Version = "0.7.3";
+        public const string Id = "debrief.replay", Version = "0.7.4";
         internal static ManualLogSource Log;
         internal static ConfigEntry<KeyboardShortcut> OpenKey;
         internal static ConfigEntry<bool> AutoRecord, Imperial;

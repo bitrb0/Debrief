@@ -23,6 +23,9 @@ namespace Debrief
         private Vector2 Mouse => new Vector2(Input.mousePosition.x * W / Screen.width, (Screen.height - Input.mousePosition.y) * W / Screen.width);
         private bool MouseOnPanel { get { var m = Mouse; foreach (var r in covered) if (r.Contains(m)) return true; return false; } }
 
+        /// <summary>Whether the controls and the cursor show. In a clean picture both are only there while they are used.</summary>
+        private bool Stirred => panels && (!Film || setup || lookOpen || map || following || scrubbing) || Time.unscaledTime - mouseMovedAt < 2.5f;
+
         private void OnGUI()
         {
             if (!picker && !Active && !Covered) return;
@@ -44,7 +47,7 @@ namespace Debrief
                     {
                         // A clean picture: the controls only show while the mouse moves.
                         if (map) DrawMap();
-                        if (setup || lookOpen || map || following || scrubbing || Time.unscaledTime - mouseMovedAt < 2.5f) { if (following) DrawUnits(); DrawModes(); if (setup) DrawSetup(); if (lookOpen) DrawLook(); DrawZoom(); DrawBar(); }
+                        if (Stirred) { if (following) DrawUnits(); DrawModes(); if (setup) DrawSetup(); if (lookOpen) DrawLook(); DrawZoom(); DrawBar(); }
                     }
                     else
                     {
@@ -71,13 +74,13 @@ namespace Debrief
         private static bool Painting => Event.current.type == EventType.Repaint;
         private void Panel(Rect r, bool solid = false) { Shape(r, solid ? Skin.Sheet : Skin.Panel); coveredNext.Add(r); }
         private static void Shape(Rect r, GUIStyle s) { if (Painting) s.Draw(r, false, false, false, false); }
-        private static void Shape(Rect r, GUIStyle s, Color c) { if (!Painting) return; var old = GUI.color; GUI.color = c; s.Draw(r, false, false, false, false); GUI.color = old; }
-        private static void Fill(Rect r, Color c) { if (!Painting) return; var old = GUI.color; GUI.color = c; GUI.DrawTexture(r, Skin.White); GUI.color = old; }
+        private static void Shape(Rect r, GUIStyle s, Color c) { if (!Painting) return; var old = GUI.color; GUI.color = Skin.True(c); s.Draw(r, false, false, false, false); GUI.color = old; }
+        private static void Fill(Rect r, Color c) { if (!Painting) return; var old = GUI.color; GUI.color = Skin.True(c); GUI.DrawTexture(r, Skin.White); GUI.color = old; }
         private static void Write(Rect r, string s, GUIStyle style, Color c) { if (!Painting) return; var old = GUI.color; GUI.color = c * old; GUI.Label(r, s, style); GUI.color = old; }
         private static void Sign(Rect r, string name, float size, Color c)
         {
             if (!Painting) return;
-            var old = GUI.color; GUI.color = c; GUI.DrawTexture(new Rect(Mathf.Round(r.center.x - size / 2), Mathf.Round(r.center.y - size / 2), size, size), Skin.Sign(name)); GUI.color = old;
+            var old = GUI.color; GUI.color = Skin.True(c); GUI.DrawTexture(new Rect(Mathf.Round(r.center.x - size / 2), Mathf.Round(r.center.y - size / 2), size, size), Skin.Sign(name)); GUI.color = old;
         }
 
         private static bool Press(Rect r, string s, GUIStyle style)
@@ -265,7 +268,7 @@ namespace Debrief
             y += 16; Head("Director shows");
             changed |= Tick("Launches", Settings.Launches, 0); changed |= Tick("Missile rides", Settings.Missiles, 214); y += 38;
             changed |= Tick("Hits", Settings.Kills, 0); changed |= Tick("Flying", Settings.Flying, 214); y += 38;
-            Tick("Slow motion on hits", Settings.SlowHits, 0); y += 54; Head("Director follows");
+            Tick("Slow motion on hits", Settings.SlowHits, 0); changed |= Tick("Look at targets", Settings.Aims, 214); y += 54; Head("Director follows");
             bool all = Settings.WholeBattle.Value; int scope = Tabs(new Rect(x, y, 420, 34), all ? 1 : 0, "Selected aircraft", "Whole battle"); if ((scope == 1) != all) { Settings.WholeBattle.Value = !all; changed = true; } y += 42;
             if (all) { changed |= Tick("Only players' fights", Settings.PlayersOnly, 0); y += 42; }
             narrow = 52; float before = Settings.ShotLength.Value;
