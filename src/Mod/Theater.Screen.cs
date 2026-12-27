@@ -113,6 +113,14 @@ namespace Debrief
             return pick;
         }
 
+        /// <summary>The same, but every tab is as wide as its word needs, so that a long one is not cut off where there are many.</summary>
+        private static int Fitted(Rect r, int now, params string[] names)
+        {
+            Shape(r, Skin.Inset); var wide = names.Select(n => Skin.Tab.CalcSize(new GUIContent(n)).x).ToArray(); float spare = (r.width - 6 - wide.Sum()) / names.Length, x = r.x + 3; int pick = now;
+            for (int i = 0; i < names.Length; i++) { float w = wide[i] + spare; if (Press(new Rect(x, r.y + 3, w, r.height - 6), names[i], i == now ? Skin.TabLit : Skin.Tab)) pick = i; x += w; }
+            return pick;
+        }
+
         private static bool Check(Rect r, string name, bool on)
         {
             bool hit = Press(r, "", Skin.Button); var box = new Rect(r.x + 9, r.y + (r.height - 16) / 2, 16, 16);
@@ -306,7 +314,7 @@ namespace Debrief
             x = r.x + 510; y = r.y + 20; bool changed = false;
             Head("Director may use these angles");
             int n = 0;
-            foreach (var a in Settings.Angles) { changed |= Tick(a.Key.ToString(), a.Value, n % 2 * 214); if (n++ % 2 == 1) y += 38; }
+            foreach (var a in Settings.Angles) { changed |= Tick(a.Key == CameraKind.Movie ? "Movie moves" : a.Key.ToString(), a.Value, n % 2 * 214); if (n++ % 2 == 1) y += 38; }
             if (n % 2 == 1) y += 38;
             y += 16; Head("Director shows");
             changed |= Tick("Launches", Settings.Launches, 0); changed |= Tick("Missile rides", Settings.Missiles, 214); y += 38;
@@ -494,9 +502,9 @@ namespace Debrief
             }
             // Left: who holds the camera.
             if (Button(At(84, 10), "Director", director)) ToggleDirector();
-            int camera = Tabs(At(530), director ? -1 : Array.IndexOf(cameras, rig.Kind), cameraNames); if (camera >= 0 && (director || cameras[camera] != rig.Kind)) Use(cameras[camera]);
+            int camera = Fitted(At(570), director ? -1 : Array.IndexOf(cameras, rig.Kind), cameraNames); if (camera >= 0 && (director || cameras[camera] != rig.Kind)) Use(cameras[camera]);
             // Middle: playing.
-            x = W / 2 - 298;
+            x = W / 2 - 258;
             if (Button(At(58), "\u2212" + "10 s")) Jump(time - 10);
             Step("back", -1);
             if (SignButton(At(44), "reverse", reverse)) { reverse = !reverse; playing = true; }

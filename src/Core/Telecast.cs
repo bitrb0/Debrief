@@ -147,7 +147,7 @@ namespace Debrief.Core
             // When nothing else happens, the same crew stays and turns back to the aircraft.
             void GoBack(float free)
             {
-                if (plan.Count == 0) return; var p = plan[plan.Count - 1]; if (!p.Hit || p.Shot.Weapon == k || free - p.To < 3.5f) return;
+                if (plan.Count == 0) return; var p = plan[plan.Count - 1]; if (!p.Hit || p.Shot.Weapon == k || free - p.To < 1.2f) return;
                 p.To = free - p.To < Return + 3f ? free : p.To + Return; plan[plan.Count - 1] = p; at = p.To;
             }
         }
@@ -246,11 +246,12 @@ namespace Debrief.Core
         private void Turned(List<Stand> all, Track k)
         {
             var s = all[all.Count - 1]; var home = s.Shot?.Shooter; if (!s.Hit || home == null || home == s.Shot.Weapon) return;
-            float leave = Ends(s.Shot); foreach (var m in s.More) leave = Math.Max(leave, Ends(m)); leave += Stare; float left = s.To - leave;
-            if (left < 3f) return;
+            float leave = Ends(s.Shot); foreach (var m in s.More) leave = Math.Max(leave, Ends(m));
+            // With little time left the wreck gets a shorter look, so that the way back to the aircraft still fits in.
+            leave += Math.Max(1.6f, Math.Min(Stare, s.To - leave - 3.2f)); float left = s.To - leave; if (left < 2.4f) return;
             int seen = 0; foreach (float t in new[] { leave + 1.8f, leave + 1.8f + (left - 1.8f) * 0.5f, s.To - 0.2f })
-                if (home.ExistsAt(t) && !(t >= home.DestroyedAt) && Vec3.Distance(s.Place, home.At(t).Pos) < 9000f && land.Sees(s.Place, Up(home, t), home.Size * 0.6f + 3f)) seen++;
-            if (seen >= 2) { s.Back = leave; return; }
+                if (home.ExistsAt(t) && !(t >= home.DestroyedAt) && Vec3.Distance(s.Place, home.At(t).Pos) < 14000f && land.Sees(s.Place, Up(home, t), home.Size * 0.6f + 3f)) seen++;
+            if (seen >= 1) { s.Back = leave; return; }
             if (left < 4f || k == s.Shot.Weapon) return;
             // A new place next to the old one is no change of view, only a jump.
             float to = s.To; var next = Along(k, leave + 0.6f, to); if (Vec3.Distance(next.Place, s.Place) < Apart) { s.Back = leave; return; }

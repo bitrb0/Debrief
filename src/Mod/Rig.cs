@@ -60,6 +60,8 @@ namespace Debrief
 
         /// <summary>A place for a camera beside the canopy, outside of everything, in the same way.</summary>
         public Vector3? Perch { get; private set; }
+        /// <summary>Where the pilot's eyes are in the model this was read from.</summary>
+        public Vector3? Seat { get; private set; }
 
         /// <summary>Knows when the pilot of an aircraft climbs out on the ground, or NaN.</summary>
         public static Func<Track, float> Leaves;
@@ -235,27 +237,48 @@ namespace Debrief
             foreach (var c in GameBridge.Find(model, "Canopy"))
                 foreach (var h in GameBridge.List(c, "canopyHinges"))
                     if (GameBridge.Place(h, "transform") is Transform t && Mathf.Abs(GameBridge.Value(h, "hingeAngle")) > 0.5f) lids.Add(new Lid { T = t, Angle = GameBridge.Value(h, "hingeAngle"), Speed = Mathf.Max(0.1f, GameBridge.Value(c, "openSpeed")) });
-            if (eye != null) Perch = Beside(model.transform, model.transform.InverseTransformPoint(eye.position));
+            if (eye != null) { Seat = model.transform.InverseTransformPoint(eye.position); Perch = Beside(model.transform, Seat.Value); }
         }
 
         /// <summary>Finds a place behind and to the right of the pilot, close to the glass and outside of the hull. It goes by the boxes around all parts, so it works for every aircraft.</summary>
         private static Vector3 Beside(Transform root, Vector3 eye)
         {
-            var hull = new List<Bounds>(); float wide = 0.5f, top = 0.25f; var back = root.worldToLocalMatrix;
+            var hull = new List<Bounds>(); float wide = 0.5f, top = 0.25f; var back = root.worldToLocalMatrix; Bounds? room = null;
             foreach (var f in root.GetComponentsInChildren<MeshFilter>(true))
             {
                 if (f.sharedMesh == null || !(f.GetComponent<Renderer>() is Renderer)) continue;
                 var own = f.sharedMesh.bounds; var turn = back * f.transform.localToWorldMatrix; var b = new Bounds(turn.MultiplyPoint3x4(own.center), Vector3.zero);
                 for (int i = 0; i < 8; i++) b.Encapsulate(turn.MultiplyPoint3x4(own.center + Vector3.Scale(own.extents, new Vector3((i & 1) * 2 - 1, (i & 2) - 1, (i & 4) / 2 - 1))));
+                string n = f.name.ToLowerInvariant(); if (room == null && n.StartsWith("cockpit_") && !n.StartsWith("cockpit_r") && n.Contains("int") && n.Contains("simple")) room = b;
                 if (b.size.x > 14f || b.size.y > 8f || b.min.z > eye.z + 4f || b.max.z < eye.z - 5f) continue;
-                string n = f.name.ToLowerInvariant(); if (n.Contains("canopy") || n.Contains("glass"))
+                if (n.Contains("canopy") || n.Contains("glass"))
                 {
                     if (n.Contains("lod") || b.min.z > eye.z + 0.3f || b.max.z < eye.z - 0.3f || b.min.y > eye.y || b.max.y < eye.y) continue;
                     wide = Mathf.Max(wide, Mathf.Max(b.max.x, -b.min.x)); top = Mathf.Max(top, b.max.y - eye.y); continue;
                 }
-                if (!n.Contains("blade") && !n.Contains("segment") && !n.Contains("gear") && !n.Contains("rotor")) hull.Add(b);
+                if (!n.Contains("blade") && !n.Contains("segment") && !n.Contains("gear") && !n.Contains("rotor") && !n.Contains("lod")) hull.Add(b);
             }
-            var at = new Vector3(wide + 0.5f, eye.y + Mathf.Clamp(top - 0.08f, 0.2f, 0.6f), eye.z - 1.9f - wide * 0.3f);
+            // From outside, a cabin with a roof only shows its roof.
+            if (room is Bounds r && Array.Exists(cabins, c => root.name.StartsWith(c))) return new Vector3(0f, Mathf.Min(r.max.y - 0.15f, eye.y + 0.22f), Mathf.Max(r.min.z + 0.12f, eye.z - 1.15f));
+            Vector3 best = default; int least = int.MaxValue;
+            // A little further forward each time, until nothing is between the camera and the pilot.
+            for (int step = 0; step < 6 && least > 0; step++)
+            {
+                var at = Outside(hull, new Vector3(wide + 0.5f, eye.y + Mathf.Clamp(top - 0.08f, 0.2f, 0.6f), eye.z - 1.9f - wide * 0.3f + step * 0.25f)); int between = 0;
+                foreach (var b in hull)
+                {
+                    var around = b; around.Expand(0.7f); if (around.Contains(eye)) continue;   // the cockpit itself
+                    for (int i = 0; i <= 45; i++) if (b.Contains(Vector3.Lerp(at, eye, i / 50f))) { between++; break; }
+                }
+                if (between < least) { least = between; best = at; }
+            }
+            return best;
+        }
+
+        private static readonly string[] cabins = { "UtilityHelo1", "QuadVTOL1", "CargoJet1", "FastBomber1", "EW1" };
+
+        private static Vector3 Outside(List<Bounds> hull, Vector3 at)
+        {
             const float Clear = 0.12f;
             for (int i = 0; i < 12; i++)
             {

@@ -190,6 +190,17 @@ namespace Debrief
             return template;
         }
 
+        /// <summary>Every aircraft of the game.</summary>
+        public IEnumerable<string> Aircraft() { foreach (var m in models) if (m.Value != null && GameBridge.Find(m.Value, "Aircraft").GetEnumerator().MoveNext()) yield return m.Key; }
+        /// <summary>One of them to look at, apart from any replay, and where its Canopy camera is. The caller has to destroy it.</summary>
+        public (GameObject Body, Vector3 At, Vector3 Eye)? Sample(string model, string side)
+        {
+            var like = new Track { Kind = UnitKind.Aircraft, ModelKey = model, Side = side, Name = model }; string key = KeyOf(like); bool had = templates.ContainsKey(key); var template = Build(like);
+            if (template == null || !rigs.TryGetValue(key, out var rig) || !(rig.Perch is Vector3 at) || !(rig.Seat is Vector3 eye)) return null;
+            var body = Object.Instantiate(template); if (!had) { Object.Destroy(template); templates.Remove(key); rigs.Remove(key); }
+            return (body, at, eye);
+        }
+
         private GameObject StandIn(Track track)
         {
             var g = new GameObject(); g.transform.SetParent(root.transform);

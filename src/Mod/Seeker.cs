@@ -92,7 +92,8 @@ namespace Debrief
             var way = s.At - place; bool behind = Vector3.Angle(turn * Vector3.forward, way) > Behind; var eye = place + turn * (behind ? rear : front); way = s.At - eye; float far = Mathf.Max(1f, way.magnitude);
             // It starts wide and closes in on a new target within a few seconds. After a jump in time that is long over.
             float want = Mathf.Clamp(s.Size * 75f / far, Narrowest, Widest); if (other && !jumped) lens = Start; lens = jumped ? want : Mathf.Lerp(lens, want, 1f - Mathf.Exp(-dt)); target = of;
-            cam.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(way, turn * Vector3.up)); cam.fieldOfView = lens;
+            // It hangs in a gimbal, so its picture stays level however the aircraft rolls.
+            cam.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(way, Mathf.Abs(way.y) < far * 0.999f ? Vector3.up : turn * Vector3.up)); cam.fieldOfView = lens;
             heat = !float.IsNaN(s.Hour) && (s.Hour < 6f || s.Hour > 18f) || far > 10000f;
             if (volume != null) { volume.enabled = true; float day = Mathf.InverseLerp(0.02f, 0.4f, s.Light); Look.Override(colors, "saturation", -100f, heat); Look.Override(colors, "postExposure", heat ? Mathf.Lerp(3f, -0.5f, day) : Mathf.Lerp(0.5f, -1f, day)); Look.Override(colors, "contrast", heat ? 1f : 5f); }
             // Every second picture is enough for a screen of this size, and costs half as much.

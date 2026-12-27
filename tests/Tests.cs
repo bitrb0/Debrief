@@ -429,6 +429,42 @@ static class Tests
                 var next = cuts[i + 1]; Check(next.Shot != null && next.Shot != c.Shot || next.Subject != c.Subject && next.Subject != c.Shot.Weapon, $"the crew does not leave before the hit: {c.Start:0.0}-{c.End:0.0}, hit at {c.Shot.End:0.0}, then {next.Camera} {next.Subject.Label}");
             }
         }
+        // Louder, without going over the edge and without bending the shape of the sound.
+        {
+            var limiter = new Limiter(0.95f); var data = new float[96000]; for (int i = 0; i < 48000; i++) { float x = (float)Math.Sin(i * 2 * Math.PI * 220 / 48000) * (i > 19200 && i < 28800 ? 0.9f : 0.05f); data[2 * i] = x; data[2 * i + 1] = -x * 0.5f; }
+            var before = (float[])data.Clone(); for (int at = 0; at < data.Length; at += 2048) { var part = data.Skip(at).Take(2048).ToArray(); limiter.Work(part, 2, 7f); part.CopyTo(data, at); }
+            float most = data.Max(Math.Abs), step = 0f; for (int i = 1; i < 48000; i++) step = Math.Max(step, Math.Abs(data[2 * i] - data[2 * i - 2]));
+            Check(most <= 0.9501f && most > 0.85f, $"loud, but never too loud ({most:0.000})"); Check(step < 0.06f, $"nothing in it that crackles ({step:0.000})");
+            float quiet = data.Skip(16000).Take(16000).Max(Math.Abs); Near(quiet, 0.35, 0.01, "what is quiet gets louder in full");
+            int same = 0; for (int i = 240; i < 48000; i++) if (Math.Abs(data[2 * i + 1] + data[2 * i] * 0.5f) < 1e-4f) same++; Check(same == 48000 - 240, "both sides are turned down alike");
+            var calm = new Limiter(0.92f); var plain = before.Take(4800).ToArray(); calm.Work(plain, 2, 1f); bool late = true; for (int i = 480; i < 4800; i++) late &= Math.Abs(plain[i] - before[i - 478]) < 1e-4f; Check(late, "and what fits already stays exactly as it is");
+        }
+
+        // An aircraft that breaks up on the ground, counted as destroyed three seconds later, whose middle slides on far too long.
+        {
+            Recording Wreck(float bounce)
+            {
+                var r = new Recording { Duration = 20 }; var k = new Track { Index = 0, Kind = UnitKind.Aircraft, Size = 14, DestroyedAt = 13 };
+                for (int i = 0; i <= 400; i++) { float t = i * .05f; k.Samples.Add(new Sample { T = t, Pos = new Vec3(0, t < 10 ? 200 - t * 20 : t < 12 ? 0 : (t - 12) * bounce, t * 100), Rot = Quat.Identity }); }
+                for (int n = 0; n < 8; n++) { var p = new Piece { Name = "p" + n }; if (n > 0) { p.States.Add(new Piece.State { T = 10.3f, Health = 50, Loose = true }); for (int i = 0; i < 100; i++) { float u = i * .1f; p.Path.Samples.Add(new Sample { T = 10.3f + u, Pos = new Vec3(n, 0, 1030 + 100 * (u < 5 ? u - u * u / 10 : 2.5f)), Rot = Quat.Identity }); } } k.Pieces.Add(p); }
+                r.Tracks.Add(k); r.Fires.Add(new Burning { T = 11, Unit = 0, Effect = "fire_small" }); return r;
+            }
+            var one = Wreck(0); var me = one.Tracks[0]; Check(Wreckage.Settle(one) == 1 && Math.Abs(me.DestroyedAt - 10) < .2f, $"it ends at the crash ({me.DestroyedAt:0.00})");
+            Check(one.Fires.Count == 2 && one.Fires[0].T == me.DestroyedAt, "with a blast at that moment"); float ends = me.At(19).Pos.Z; Check(ends > 1150 && ends < 1500, $"and comes to rest near its pieces ({ends:0} m)");
+            float was = 101; bool slower = true; for (float t = 11; t < 19; t += .25f) { float v = me.At(t).Vel.Length; slower &= v <= was + .5f; was = v; } Check(slower, "slower and slower");
+            var cliff = Wreck(-40); Wreckage.Settle(cliff); Near(cliff.Tracks[0].At(19).Pos.Z, 1900, 1, "one that falls over a cliff falls as before"); Check(Wreckage.Settle(one) == 0, "once is enough");
+            var burns = new Track { Index = 0, Kind = UnitKind.Aircraft, Size = 14 }; for (int i = 0; i < 200; i++) burns.Samples.Add(new Sample { T = i * .05f, Pos = new Vec3(0, 500, i * 5), Rot = Quat.Identity });
+            var skin = new Piece { Name = "wing" }; foreach (var (t, h, off) in new[] { (2f, 60f, false), (3f, 56f, false), (4f, 52f, false), (5f, 48f, false), (6f, 48f, true) }) skin.States.Add(new Piece.State { T = t, Health = h, Loose = off }); burns.Pieces.Add(skin);
+            var fight = new Recording(); fight.Tracks.Add(burns); var hits = Impacts.On(fight, burns); Check(hits.Count == 2 && !hits[0].Torn && hits[1].Torn, "fire that eats away at a wing makes no sound of a hit, and a wing that tears off makes one of its own");
+        }
+
+        // The director's own camera moves have a beginning and an end, and something to look back at.
+        {
+            var cuts = Director.Plan(rec, an, new DirectorOptions { Dynamic = true, Star = rec.Tracks[0] });
+            Check(cuts.Where(c => c.Camera == CameraKind.Movie).All(c => c.Framing.Move != Move.None && c.End - c.Start > 2.4f && c.End - c.Start < 14f && c.Subject.IsFlyer && (c.Framing.Move != Move.Away || c.Shot != null)), "film moves suit what they show");
+            var plain = new DirectorOptions { Dynamic = true, Star = rec.Tracks[0] }; plain.Angles.Remove(CameraKind.Movie); Check(Director.Plan(rec, an, plain).All(c => c.Camera != CameraKind.Movie), "and can be turned off");
+            for (int i = 1; i < cuts.Count; i++) if (Math.Abs(cuts[i].Start - cuts[i - 1].End) > .02f) Check(false, $"no gap in the film at {cuts[i].Start:0.0}");
+        }
         foreach (var noise in new[] { Noise.Blow(24000, 2.6f, 3), Noise.Static(24000, 7f, 21) }) Check(noise.Max(x => Math.Abs(x)) <= 1f && noise.Any(x => Math.Abs(x) > .8f) && !noise.Any(float.IsNaN), "made sounds use the whole range");
     }
 }

@@ -156,7 +156,14 @@ namespace Debrief.Core
         }
     }
 
-    public enum CameraKind { Chase, Nose, Flyby, Free, Wing, Front, Impact, Cockpit, TV, Canopy }
+    public enum CameraKind { Chase, Nose, Flyby, Free, Wing, Front, Impact, Cockpit, TV, Canopy, Movie }
+
+    /// <summary>
+    /// What a camera that only the director uses does during its shot. Slip: flies ahead and lets the aircraft pass close by. Vista: far away, a
+    /// small aircraft in a wide land. Rise: comes up from below the tail and shows what is ahead. Away: in front of the aircraft, looking back
+    /// past it at what it hit or at what is after it.
+    /// </summary>
+    public enum Move { None, Slip, Vista, Rise, Away }
 
     /// <summary>A place for the camera around its subject. All zero is the normal place.</summary>
     public struct Framing
@@ -167,6 +174,7 @@ namespace Debrief.Core
         public float Further;
         /// <summary>Degrees around the subject for every second. Slow, like a camera on rails.</summary>
         public float Drift;
+        public Move Move;
     }
 
     public struct Cut

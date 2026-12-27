@@ -57,7 +57,7 @@ namespace Debrief
             Array.Clear(thisFrame, 0, thisFrame.Length);
         }
 
-        private int turnOf;
+        private int turnOf; private Proof proof;
         /// <summary>
         /// Gets things ready that will be needed in a few seconds, one at a time and only when there is time for it. Before the first
         /// time it plays there is.
@@ -67,6 +67,7 @@ namespace Debrief
             bool calm = Time.unscaledDeltaTime < 0.045f; if (begun && playing && !calm && turnOf++ % 6 != 0) return;
             float t = time; if (puppets.Ahead(rec, t) && begun) return;
             if (effects.Ahead(t) || Fit()) return;
+            if (proof != null && !playing) { try { if (proof.Work(GameBridge.Origin)) return; } catch (Exception e) { Plugin.Log.LogWarning("No pictures of the Canopy cameras: " + e.Message); } proof.Destroy(); proof = null; }
             Cut? next = null; if (director) foreach (var c in cuts) if (c.End > t && c.Start < t + 10f && c.Camera == CameraKind.TV && (c.Start > t || next == null)) { next = c; if (c.Start > t) break; }
             if (!director || next != null) rig.Scout(t, next);
         }
@@ -382,7 +383,7 @@ namespace Debrief
             if (!CanWatch(out message)) return;
             loadingRow = row; message = "Loading " + row.Title + "...";
             string path = row.Path; var wishes = Settings.ForDirector();
-            loading = Task.Run(() => { var r = ReplayFile.Load(path); var a = Analysis.Of(r); return (r, a, Director.Plan(r, a, wishes)); });
+            loading = Task.Run(() => { var r = ReplayFile.Load(path); Wreckage.Settle(r); var a = Analysis.Of(r); return (r, a, Director.Plan(r, a, wishes)); });
         }
 
         // ---- from the main menu ----
@@ -485,6 +486,7 @@ namespace Debrief
             puppets.Prepare(rec); effects = new Effects(rec, puppets);
             look = new Look(GameBridge.LookLayer);
             try { sounds = new Sounds(rec, puppets, effects); } catch (Exception e) { Plugin.Log.LogError("This replay has no sound: " + e); }
+            proof = new Proof(puppets, home);
             Array.Clear(spent, 0, spent.Length); Array.Clear(frames, 0, 2); Array.Clear(frameTime, 0, 2); Array.Clear(slowest, 0, 2); Array.Clear(trouble, 0, 2); looking = 0; chosen = null; strikes.Clear(); chosenPlaces.Clear(); showing = lastShot = null; anchor = ridesFor = null; lookOpen = false; PrepareMap(); opened.Clear(); rowsAt = -1f; following = false;
             Settings.HoldSaving(true); reflectionsAt = 0; mouseMovedAt = Time.unscaledTime; setup = false;
             picker = false; time = 0; playing = begun = false; reverse = false; speed = 3; map = false; panels = true;
@@ -535,6 +537,7 @@ namespace Debrief
             for (int m = 0; stage != null && m < 2; m++)
                 if (frames[m] > 0) Plugin.Log.LogInfo("Average frame in " + (m == 1 ? "Cinematic" : "Tactical") + ": " + (frameTime[m] / frames[m]).ToString("0.0") + " ms over " + frames[m] + " frames, slowest " + slowest[m].ToString("0") + " ms. Debrief's share: " + string.Join(", ", jobs.Select((j, i) => j + " " + (spent[m, i] / frames[m]).ToString("0.00"))) + ".");
             if (stage != null) try { Settings.HoldSaving(false); } catch (Exception e) { Plugin.Log.LogError(e); }
+            try { proof?.Destroy(); proof = null; } catch (Exception e) { Plugin.Log.LogError(e); }
             try { NoInstruments(); } catch (Exception e) { Plugin.Log.LogError(e); }
             try { look?.Destroy(); } catch (Exception e) { Plugin.Log.LogError(e); }
             try { sounds?.Destroy(); } catch (Exception e) { Plugin.Log.LogError(e); }

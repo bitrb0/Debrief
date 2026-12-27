@@ -63,6 +63,8 @@ namespace Debrief
             mixer = GameBridge.Mixer(false); filterBefore = GameBridge.Hearing; GameBridge.SetHearing(22000f, 1f); crashes = Crash.All(rec).ToArray(); foreach (var c in crashes) if (c.First) down[c.Track] = c.T;
             foreach (var c in Resources.FindObjectsOfTypeAll<AudioClip>()) if (c != null && c.name != "") library[c.name] = c;
             try { around = new Ambience(rec, puppets, Speaker); } catch (Exception e) { Plugin.Log.LogWarning("No sound of wind and water: " + e.Message); }
+            // On the listener, behind everything else: nothing reaches the loudspeaker louder than it can play.
+            var ears = Object.FindObjectOfType<AudioListener>(); if (ears != null) guard = ears.gameObject.AddComponent<Guard>();
             blow = Made("blow", Noise.Blow(Rate, 2.6f, 3));
             far = Speaker("Far"); far.minDistance = 600f; far.maxDistance = 12000f; far.rolloffMode = AudioRolloffMode.Logarithmic; far.outputAudioMixerGroup = mixer;
             close = Speaker("Close"); close.minDistance = 130f; close.maxDistance = 2500f; close.rolloffMode = AudioRolloffMode.Logarithmic; close.outputAudioMixerGroup = mixer;
@@ -77,7 +79,8 @@ namespace Debrief
             }
         }
 
-        public void Destroy() { power.Clear(); around?.Destroy(); Object.Destroy(root); Object.Destroy(blow); if (hissing != null) Object.Destroy(hissing); if (filterBefore != null) GameBridge.SetHearing(filterBefore[0], filterBefore[1]); }
+        private Guard guard;
+        public void Destroy() { power.Clear(); if (guard != null) { Plugin.Log.LogInfo("The loudest sound was " + guard.Loudest.ToString("0.00") + " before it was fitted in."); Object.Destroy(guard); } around?.Destroy(); Object.Destroy(root); Object.Destroy(blow); if (hissing != null) Object.Destroy(hissing); if (filterBefore != null) GameBridge.SetHearing(filterBefore[0], filterBefore[1]); }
 
         /// <param name="pace">Seconds of replay per real second, 0 when paused, negative backwards.</param>
         /// <param name="seat">The aircraft in whose cockpit the listener sits, if any.</param>
@@ -137,6 +140,8 @@ namespace Debrief
         {
             float peak = 0f;
             for (int side = 0; side < 2; side++) { AudioListener.GetOutputData(heardNow, side); foreach (float x in heardNow) peak = Mathf.Max(peak, Mathf.Abs(x)); }
+            // The guard behind it fits in single bangs. Only what is far too much for a longer time is turned down here as well.
+            if (guard != null) { gain = Mathf.MoveTowards(gain, guard.Lately() > 3f ? 0.6f : 1f, Time.unscaledDeltaTime * 0.8f); return; }
             if (peak > 0.85f) gain = Mathf.Max(0.4f, gain * Mathf.Lerp(1f, 0.8f / peak, 0.6f)); else gain = Mathf.MoveTowards(gain, 1f, Time.unscaledDeltaTime * (peak < 0.75f ? 0.3f : 0f));
         }
 
@@ -173,6 +178,7 @@ namespace Debrief
                 Vector3 at = U.V(h.At) + origin; float after = attached ? 0f : Vector3.Distance(at, ear) / Speed;
                 if (h.T + after <= t - dt || h.T + after > t || n++ >= 3) continue;
                 if (attached) at = ear + (at - ear).normalized * 3f;
+                if (h.Torn) { Start(close, Pick(Pool("metal_tear"), h.T), 0.5f + h.Force * 0.4f, 0.85f, at, h.T, 0f, after, pace, volume, attached ? 3f : 2f); continue; }
                 float big = h.Force; string kind = big > 0.5f ? "cannonImpactLarge_armour" : big > 0.25f ? "cannonImpactMed_armour cannonImpactSmall_armour" : "bulletImpact_armour cannonImpactSmall_armour";
                 Start(close, Pick(Pool(kind), h.T), 0.75f + big * 0.25f, big > 0.5f ? 0.8f : 0.95f, at, h.T, 0f, after, pace, volume, attached ? 2.2f + big * 2f : 2.5f);
                 if (attached || big > 0.4f) Start(close, blow, Mathf.Clamp01(0.35f + big), 1.7f - big * 0.6f, at, h.T, 0f, after, pace, volume, 1.5f + big * 2.5f);
@@ -312,6 +318,8 @@ namespace Debrief
             {
                 float distance = Vector3.Distance(place + origin, ear), yield = GameBridge.LoudestYield(effect), after = Mathf.Max(0f, distance - Mathf.Pow(yield, 0.3333f) * 0.5f) / Speed, late = t - when - after;
                 if (late < 0 || late > 12f || !heard.Add((when, place))) continue;
+                // The blast of a crash is part of the sound of that crash, further down.
+                if (Array.Exists(crashes, c => c.First && Mathf.Abs(c.T - when) < 0.03f && (U.V(c.At) - place).sqrMagnitude < 1f)) continue;
                 // The game makes them as loud as an engine. Real ones are the loudest thing for kilometres, so they grow with the size of the charge.
                 float power = Mathf.Clamp(1.8f + Mathf.Pow(yield, 0.3333f) * 0.5f, 1.8f, 6f), size = Mathf.Pow(Mathf.Max(yield, 0.1f), 0.3333f);
                 void Heard(AudioSource like, AudioClip clip, float loud, float pitch) => Start(like, clip, loud, pitch, place + origin, when, late, after, pace, volume, power);
@@ -548,7 +556,7 @@ namespace Debrief
         {
             foreach (var g in GameBridge.GunsOf(model, loadout))
             {
-                const float Carries = 3f, Punch = 3.2f;   // the game mixes guns below the engines; next to a real one nothing else is heard
+                const float Carries = 5f, Punch = 7f;   // the game mixes guns below the engines; next to a real one nothing else is heard
                 var speakers = g.GetComponents<AudioSource>();
                 if (speakers.Length == 0) continue;
                 float loud = GameBridge.Value(g, "volume"), pitch = GameBridge.Value(g, "pitch"), gap = 60f / Mathf.Clamp(GameBridge.Value(g, "fireRate"), 30f, 6000f);

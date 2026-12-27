@@ -118,8 +118,9 @@ namespace Debrief
             inside = follows && Roofed(middle, origin);
             if (follows) Follow(Mathf.Clamp(t, Subject.Start, Mathf.Min(Subject.End, Mathf.Max(Subject.LastSample, Subject.Start))), origin);
             if (Subject != null && Subject.Samples.Count > 0) Reach = Vector3.Distance(Position, U.V(Subject.At(t).Pos));
+            if (follows && Kind == CameraKind.Canopy && Perch != null) return;   // rigid: it does not tremble, and nothing pushes it away
             if (follows && Seated(t)) { if (film && Settings.Shake.Value > 0.01f) Rotation *= Tremble(t); return; }
-            if (follows && !inside && Obstacles != null && (Kind == CameraKind.Chase || Kind == CameraKind.Wing || Kind == CameraKind.Front || Kind == CameraKind.Cockpit || Kind == CameraKind.TV)) Dodge(t, middle, origin);
+            if (follows && !inside && Obstacles != null && (Kind == CameraKind.Chase || Kind == CameraKind.Wing || Kind == CameraKind.Front || Kind == CameraKind.Cockpit || Kind == CameraKind.TV || Kind == CameraKind.Movie)) Dodge(t, middle, origin);
             Settle(follows, middle, origin);
             if (film && Kind != CameraKind.Free && Settings.Shake.Value > 0.01f && Subject != null) Rotation *= Tremble(t);
         }
@@ -288,7 +289,7 @@ namespace Debrief
             float zoom = this.zoom * Settings.Distance.Value, high = Settings.Height.Value, side = Settings.Side.Value;
             var kind = Kind;
             if (kind == CameraKind.Flyby && (inside || vel.magnitude < 15f && Subject.IsFlyer)) kind = CameraKind.Chase;   // nothing to fly by
-            if (kind == CameraKind.Cockpit && !Seated(t) || kind == CameraKind.TV || kind == CameraKind.Canopy && Perch == null) kind = CameraKind.Chase;
+            if (kind == CameraKind.Cockpit && !Seated(t) || kind == CameraKind.TV || kind == CameraKind.Canopy && Perch == null || kind == CameraKind.Movie && (Framing.Move == Move.None || float.IsNaN(ShotFrom) || vel.magnitude < 15f)) kind = CameraKind.Chase;
             float turned = Framing.Turn + (float.IsNaN(ShotFrom) ? 0f : Framing.Drift * (t - ShotFrom));
             switch (kind)
             {
@@ -347,16 +348,12 @@ namespace Debrief
                 }
                 case CameraKind.Canopy:
                 {
-                    // Behind the shoulder of the pilot, just outside the glass: the cockpit fills the lower left, and the way ahead is free.
-                    var (spot, eyes) = Perch.Value; var held = Quaternion.Slerp(rot, Loose(t, rot), 0.4f);
-                    Position = at + rot * spot - held * Vector3.up * Mathf.Clamp(Heave(t) * 0.8f, -0.05f, 0.12f);
-                    var to = eyes - spot; float left = Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg, down = Mathf.Atan2(-to.y, new Vector2(to.x, to.z).magnitude) * Mathf.Rad2Deg;
-                    // Held by somebody who is pressed into their seat as well, so it is never quite still.
-                    float calm = Mathf.Clamp01(vel.magnitude / 120f) * Settings.Shake.Value; var sway = Quaternion.Euler((Mathf.PerlinNoise(t * 0.9f, 3.1f) - 0.5f) * 1.1f * calm, (Mathf.PerlinNoise(t * 0.7f, 8.4f) - 0.5f) * 1.1f * calm, 0f);
-                    Rotation = held * Quaternion.Euler(Mathf.Clamp(down * 0.5f, 0f, 12f) + pitch, Mathf.Clamp(left * 0.55f, -24f, 24f) + yaw, 0f) * sway;
+                    // Bolted to the aircraft: behind the shoulder of the pilot, just outside the glass. In a closed cabin it is between the seats.
+                    var (spot, eyes) = Perch.Value; Position = at + rot * spot; Rotation = rot * Ahead(spot, eyes, pitch, yaw);
                     Lens = Mathf.Clamp(Settings.Lens.Value * 1.65f * this.zoom, 10f, 100f);
                     break;
                 }
+                case CameraKind.Movie: Film(t, at, size, zoom); break;
                 case CameraKind.Flyby:
                 {
                     // Stand beside the path a few seconds ahead and let it come past. The recording knows the future.
@@ -438,6 +435,68 @@ namespace Debrief
                     break;
                 }
             }
+        }
+
+        /// <summary>Which way the Canopy camera looks: ahead, turned so far towards the pilot that both are in the picture.</summary>
+        internal static Quaternion Ahead(Vector3 spot, Vector3 eyes, float pitch = 0f, float yaw = 0f)
+        {
+            var to = eyes - spot; bool cabin = spot.x == 0f; float left = Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg, down = Mathf.Atan2(-to.y, new Vector2(to.x, to.z).magnitude) * Mathf.Rad2Deg;
+            return Quaternion.Euler((cabin ? 5f : Mathf.Clamp(down * 0.5f, 0f, 12f)) + pitch, (cabin ? 0f : Mathf.Clamp(left * 0.55f, -24f, 24f)) + yaw, 0f);
+        }
+        internal static float CanopyLens => Mathf.Clamp(Settings.Lens.Value * 1.65f, 10f, 100f);
+
+        /// <summary>The way it flies, without the small movements of the stick and without its roll.</summary>
+        private Quaternion Course(float t)
+        {
+            var way = Vector3.zero; for (int i = -4; i <= 4; i++) way += U.V(Subject.At(Mathf.Clamp(t + i * 0.25f, Subject.Start, Subject.LastSample)).Vel) * (5 - Mathf.Abs(i));
+            return way.sqrMagnitude > 1f ? Quaternion.LookRotation(way) : Quaternion.LookRotation(Level(t, U.Q(Subject.At(t).Rot)));
+        }
+
+        /// <summary>The moves of a film camera, which need a beginning and an end. Only the director knows those.</summary>
+        private void Film(float t, Vector3 at, float size, float zoom)
+        {
+            float whole = Mathf.Max(1f, ShotTo - ShotFrom), u = Mathf.Clamp01((t - ShotFrom) / whole), soft = Mathf.SmoothStep(0f, 1f, u), side = Mathf.FloorToInt(ShotFrom) % 2 == 0 ? 1f : -1f; var course = Course(t);
+            switch (Framing.Move)
+            {
+                case Move.Slip:
+                {
+                    // In formation, a little slower than the aircraft: it comes from behind, goes past close by, and pulls away.
+                    var place = new Vector3(side * 1.25f, Mathf.Lerp(-0.12f, 0.42f, soft), Mathf.Lerp(2.3f, -2.1f, Mathf.Lerp(u, soft, 0.5f))) * size * zoom; place.x += side * 3f;
+                    Position = at + course * place; Rotation = Quaternion.LookRotation(at + course * new Vector3(0f, 0f, size * 0.25f * (1f - 2f * soft)) - Position, Vector3.up);
+                    break;
+                }
+                case Move.Vista:
+                {
+                    // Far off to the side, moving along nearly as fast, so that the land slides past behind a small aircraft.
+                    float middle = (ShotFrom + ShotTo) * 0.5f; Vector3 from = U.V(Subject.At(Mathf.Max(ShotFrom, Subject.Start)).Pos), to = U.V(Subject.At(Mathf.Min(ShotTo, Subject.LastSample)).Pos), centre = (from + to) * 0.5f, pace = (to - from) / whole;
+                    var flat = Vector3.ProjectOnPlane(to - from, Vector3.up); var line = flat.sqrMagnitude > 1f ? Quaternion.LookRotation(flat) : course;
+                    Position = centre + line * new Vector3(side * (size * 6f + 45f), size * 1.6f + 22f, size * 4f + 30f) + pace * ((t - middle) * 0.92f);
+                    Lens = Mathf.Clamp(Settings.Lens.Value * 0.85f * this.zoom, 8f, 80f);
+                    // Not in the middle: there is more room ahead of it than behind it, and more land than sky.
+                    Rotation = Quaternion.LookRotation(at - Position, Vector3.up) * Quaternion.Euler(Lens * 0.1f, -side * Lens * 0.2f, 0f);
+                    break;
+                }
+                case Move.Rise:
+                {
+                    // From below the tail, up over the back, until the land ahead lies open.
+                    var place = new Vector3(side * 0.35f * (1f - soft), Mathf.Lerp(-0.32f, 0.5f, soft), Mathf.Lerp(-1.25f, -1.75f, soft)) * size * zoom;
+                    Position = at + course * place; Rotation = Quaternion.LookRotation(at + course * new Vector3(0f, size * 0.05f, size * Mathf.Lerp(0.4f, 3f, soft)) - Position, Vector3.up);
+                    break;
+                }
+                default:
+                {
+                    // In front of it, looking back past it at the smoke, or at what is after it.
+                    var other = Shown != null ? U.V(Shown.Weapon.At(Mathf.Clamp(t, Shown.Weapon.Start, Mathf.Min(Shown.End, Shown.Weapon.LastSample))).Pos) : at - course * Vector3.forward * 1000f;
+                    var back = (at - other).normalized; float up = Mathf.Clamp(back.y, -0.35f, 0.55f); back = Vector3.ProjectOnPlane(back, Vector3.up); back = (back.sqrMagnitude > 0.01f ? back.normalized : course * Vector3.forward) * Mathf.Sqrt(1f - up * up) + Vector3.up * up;
+                    var aside = Vector3.Cross(Vector3.up, back).normalized; float far = size * Mathf.Lerp(1.7f, 2.3f, soft) + 3f;
+                    Position = at + (back * far + aside * (side * far * 0.38f) + Vector3.up * (far * 0.16f)) * zoom;
+                    Vector3 near = (at - Position).normalized, there = (other - Position).normalized; float gap = Vector3.Angle(near, there);
+                    // Both in the picture if they fit, and the aircraft in any case.
+                    Rotation = Quaternion.LookRotation(Vector3.RotateTowards(near, there, Mathf.Min(gap * 0.5f, Lens * 0.27f) * Mathf.Deg2Rad, 0f), Vector3.up);
+                    break;
+                }
+            }
+            Rotation *= Quaternion.Euler(pitch, yaw, 0f);
         }
 
         /// <summary>How the wing camera is turned: as the aircraft was a moment ago, and for its roll a longer moment.</summary>

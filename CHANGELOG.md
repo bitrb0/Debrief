@@ -6,7 +6,8 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 
 | Version | Date (US Eastern) | Recording format | Main change | Result in the game |
 | --- | --- | --- | --- | --- |
-| 0.8.0 | 27 Dec 2026 | 8 | Target camera, Canopy camera, loud explosions and hits, moving canopies | Not tested yet |
+| 0.8.1 | 27 Dec 2026 | 8 | Film moves for the director, crashes that end where they happen, no crackling | Not tested yet |
+| 0.8.0 | 27 Dec 2026 | 8 | Target camera, Canopy camera, loud explosions and hits, moving canopies | Mostly passed; target camera rolled with the aircraft, one crash looked odd, hit sounds without a hit, some crackling, camera buttons squeezed |
 | 0.7.9 | 26 Dec 2026 | 8 | The game's own HUD in the cockpit, turrets and tracks, human TV camera, new sounds | Mostly passed; doubled pitch ladder and flicker in the HUD, the TV camera rarely followed missiles, explosions, gunfire and ambience too quiet, crashes sounded like scraping, debris moved as one clump, some freezes |
 | 0.7.8 | 26 Dec 2026 | 7 | Fuller sound, working suspension, looser cameras, colored HUD markers | Mostly passed; explosions all sounded alike, sea and wind sounded like a fan, the TV camera moved too fast and stared at wrecks, and the director showed little else |
 | 0.7.7 | 26 Dec 2026 | 7 | TV camera on the ground that follows launches to the target | Passed; TV camera "perfect", but it could film through trees, swung too fast between missiles of a salvo, and sound was too quiet |
@@ -29,6 +30,15 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 **Sharing recordings:** a version opens its own recording format and all older ones, but not newer ones. Everyone watching a recording should have the version that made it, or a later one.
 
 ## Versions
+
+### 0.8.1
+- **Added:** "Movie moves" for the director: the aircraft slides past the camera, is small in a wide land, is seen from a camera that rises over its back, or is seen from in front with the hit or an incoming missile behind it. Cuts fall on the start of a turn where possible.
+- **Added:** one picture per aircraft from its Canopy camera, saved once while a replay is paused, to check all of them.
+- **Changed:** the Canopy camera is fixed to the aircraft. In aircraft with a closed cabin it sits between the seats.
+- **Changed:** gunfire is about twice as loud and carries further. Loud sounds are turned down smoothly just before they would crackle, one by one and all together.
+- **Changed:** the TV camera goes back to the aircraft after a hit more often, with a shorter look at the wreck when time is short.
+- **Fixed:** an aircraft that breaks up on the ground is destroyed at the impact, and its middle part no longer slides on far beyond the other pieces.
+- **Fixed:** fire on a damaged aircraft no longer sounds like hits, the target camera stays level, and the camera buttons have room for their names.
 
 ### 0.8.0
 - **Added:** the target camera works on the cockpit screen, and in a corner of the Nose view. It can be turned off.
