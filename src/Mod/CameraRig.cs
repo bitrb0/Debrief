@@ -45,6 +45,8 @@ namespace Debrief
         public Telecast Crew; public Shot Shown;
         /// <summary>Where the eyes of the pilot are in the aircraft that is followed.</summary>
         public Vector3? Eye;
+        /// <summary>For the Canopy view: where the camera sits and where the pilot's eyes are, as the aircraft sees it.</summary>
+        public (Vector3 At, Vector3 Eye)? Perch;
         /// <summary>The field of view of the game's own cockpit camera.</summary>
         public float EyeLens = 65f;
         /// <summary>Whether the view from the pilot's seat is possible: not in a missile, nor in a wreck.</summary>
@@ -286,7 +288,7 @@ namespace Debrief
             float zoom = this.zoom * Settings.Distance.Value, high = Settings.Height.Value, side = Settings.Side.Value;
             var kind = Kind;
             if (kind == CameraKind.Flyby && (inside || vel.magnitude < 15f && Subject.IsFlyer)) kind = CameraKind.Chase;   // nothing to fly by
-            if (kind == CameraKind.Cockpit && !Seated(t) || kind == CameraKind.TV) kind = CameraKind.Chase;
+            if (kind == CameraKind.Cockpit && !Seated(t) || kind == CameraKind.TV || kind == CameraKind.Canopy && Perch == null) kind = CameraKind.Chase;
             float turned = Framing.Turn + (float.IsNaN(ShotFrom) ? 0f : Framing.Drift * (t - ShotFrom));
             switch (kind)
             {
@@ -341,6 +343,18 @@ namespace Debrief
                     Position = at + rot * ((Eye ?? new Vector3(0f, size * 0.09f, size * 0.2f)) + new Vector3(lean, -pull, 0f));
                     Rotation = rot * Quaternion.Euler(pitch, yaw, 0f);
                     Lens = Mathf.Clamp(EyeLens * this.zoom, 10f, 100f);
+                    break;
+                }
+                case CameraKind.Canopy:
+                {
+                    // Behind the shoulder of the pilot, just outside the glass: the cockpit fills the lower left, and the way ahead is free.
+                    var (spot, eyes) = Perch.Value; var held = Quaternion.Slerp(rot, Loose(t, rot), 0.4f);
+                    Position = at + rot * spot - held * Vector3.up * Mathf.Clamp(Heave(t) * 0.8f, -0.05f, 0.12f);
+                    var to = eyes - spot; float left = Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg, down = Mathf.Atan2(-to.y, new Vector2(to.x, to.z).magnitude) * Mathf.Rad2Deg;
+                    // Held by somebody who is pressed into their seat as well, so it is never quite still.
+                    float calm = Mathf.Clamp01(vel.magnitude / 120f) * Settings.Shake.Value; var sway = Quaternion.Euler((Mathf.PerlinNoise(t * 0.9f, 3.1f) - 0.5f) * 1.1f * calm, (Mathf.PerlinNoise(t * 0.7f, 8.4f) - 0.5f) * 1.1f * calm, 0f);
+                    Rotation = held * Quaternion.Euler(Mathf.Clamp(down * 0.5f, 0f, 12f) + pitch, Mathf.Clamp(left * 0.55f, -24f, 24f) + yaw, 0f) * sway;
+                    Lens = Mathf.Clamp(Settings.Lens.Value * 1.65f * this.zoom, 10f, 100f);
                     break;
                 }
                 case CameraKind.Flyby:
@@ -409,11 +423,18 @@ namespace Debrief
                 {
                     // Flying ahead of the aircraft and looking back at it.
                     Quaternion late = Facing(Mathf.Max(Subject.Start, t - Settings.Delay.Value * 0.5f));
-                    Vector3 up = Subject.IsFlyer ? Vector3.Slerp(Vector3.up, late * Vector3.up, 0.6f) : Vector3.up;
-                    Quaternion arm = Quaternion.LookRotation(late * Vector3.forward, up) * Quaternion.Euler(pitch, yaw, 0);
+                    // Held by hand from the aircraft in front, like the wing camera: it leans into a turn late, and the picture sinks when the pilot pulls.
+                    var held = Subject.IsFlyer ? Quaternion.Slerp(late, Loose(t, rot), 0.7f) : late;
+                    Vector3 up = Subject.IsFlyer ? Vector3.Slerp(Vector3.up, held * Vector3.up, 0.6f) : Vector3.up;
+                    Quaternion arm = Quaternion.LookRotation(held * Vector3.forward, up) * Quaternion.Euler(pitch, yaw, 0);
                     float d = Arm((size * 1.4f + 4f) * zoom, size * 0.6f + 1f);
                     Position = at + arm * new Vector3(0.45f * d, (0.12f + high * 0.5f) * d, d);
                     Rotation = Quaternion.LookRotation(at - Position, up);
+                    if (Subject.IsFlyer)
+                    {
+                        float loose = Mathf.Min(1f, zoom) * (0.4f + 0.6f * Mathf.Clamp01(vel.magnitude / 100f)); Position -= up * (size * Heave(t) * loose);
+                        Rotation *= Quaternion.Euler((Mathf.PerlinNoise(t * 0.55f, 1.7f) - 0.5f) * 2.2f * loose, (Mathf.PerlinNoise(t * 0.45f, 6.3f) - 0.5f) * 2.6f * loose, (Mathf.PerlinNoise(t * 0.35f, 9.9f) - 0.5f) * 1.6f * loose);
+                    }
                     break;
                 }
             }

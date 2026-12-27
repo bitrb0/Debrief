@@ -51,6 +51,30 @@ namespace Debrief.Core
             });
         }
 
+        /// <summary>
+        /// The blow of an explosion that is felt more than heard: a front of pressure, and air that swings back lower and lower. The game's recordings
+        /// have the crack and the fire, but little of this.
+        /// </summary>
+        public static float[] Blow(int rate, float seconds, int seed)
+        {
+            var random = new Random(seed); var deep = new Low(110f, rate); var deeper = new Low(160f, rate); var body = new Low(420f, rate); var made = new float[(int)(rate * seconds)]; double turn = 0; float most = 0f;
+            for (int i = 0; i < made.Length; i++)
+            {
+                float t = i / (float)rate, white = (float)(random.NextDouble() * 2 - 1); turn += 2 * Math.PI * (30 + 62 * Math.Exp(-t * 9)) / rate;
+                float rumble = deeper.Next(deep.Next(white)) * 7f * (float)Math.Exp(-t * 2.2f / seconds * 1.6f), fade = Math.Min(1f, (seconds - t) / 0.25f);
+                made[i] = Math.Min(1f, t * 400f) * fade * ((float)(Math.Sin(turn) * Math.Exp(-t * 3.4)) * 1.1f + rumble * 0.55f + body.Next(white) * 1.8f * (float)Math.Exp(-t * 16f)); most = Math.Max(most, Math.Abs(made[i]));
+            }
+            for (int i = 0; i < made.Length; i++) made[i] *= 0.97f / most;
+            return made;
+        }
+
+        /// <summary>What a television plays when there is no picture.</summary>
+        public static float[] Static(int rate, float seconds, int seed)
+        {
+            var bright = new Low(9000f, rate); var floor = new Low(350f, rate);
+            return Made(rate, seconds, seed, (white, t) => { float x = bright.Next(white); return (x - floor.Next(x)) * (0.85f + 0.1f * Wave(t, seconds, 7, 1f) + 0.05f * Wave(t, seconds, 31, 0f)); });
+        }
+
         private static float Wave(float t, float loop, int times, float shift) => (float)Math.Sin(t / loop * times * 6.28318530718 + shift);
         private static float Hill(float age, float rise, float fall) => age < rise ? age / rise * (age / rise) : (float)Math.Exp(-(age - rise) / fall);
 

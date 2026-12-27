@@ -52,7 +52,7 @@ namespace Debrief
         /// <summary>Writes down what a frame that took long was busy with.</summary>
         private void Tell(float seconds)
         {
-            if (begun && seconds > 0.12f && slowTold++ < 25)
+            if (begun && seconds > 0.07f && slowTold++ < 40)
                 Plugin.Log.LogInfo("A frame took " + (seconds * 1000f).ToString("0") + " ms at " + time.ToString("0.0") + " s. Debrief: " + string.Join(", ", jobs.Select((j, i) => (j, thisFrame[i])).Where(x => x.Item2 > 3).Select(x => x.j + " " + x.Item2.ToString("0"))) + ".");
             Array.Clear(thisFrame, 0, thisFrame.Length);
         }
@@ -115,7 +115,7 @@ namespace Debrief
                 rig.Launcher = rig.Subject != null && rig.Subject.Kind == UnitKind.Missile && rig.Subject.Owner >= 0 && rig.Subject.Owner < rec.Tracks.Count && time < rig.Subject.Start + 8f ? rec.Tracks[rig.Subject.Owner] : null;
                 var origin = GameBridge.Origin;
                 rig.Input(Mathf.Min(Time.unscaledDeltaTime, 0.1f), !MouseOnPanel, dragging);
-                rig.Eye = rig.Kind == CameraKind.Cockpit ? puppets.EyeOf(rig.Subject) : null;
+                rig.Eye = rig.Kind == CameraKind.Cockpit ? puppets.EyeOf(rig.Subject) : null; rig.Perch = rig.Kind == CameraKind.Canopy ? puppets.PerchOf(rig.Subject) : null;
                 rig.Place(time, origin, Film);
                 stage.Aim(rig.Position + origin, rig.Rotation, rig.Lens);
                 GameBridge.AfterCameraMoved();
@@ -131,7 +131,7 @@ namespace Debrief
                 if (trouble[1] < Enough) try { effects.Show(rec, time, origin, stage.Camera, Film); } catch (Exception e) { Trouble(1, "effects", e); }
                 Spent(2);
                 if (sounds != null)
-                    try { sounds.Show(time, pace, origin, stage.Camera.transform.position, InCockpit ? rig.Subject : null); }
+                    try { sounds.Show(time, pace, origin, stage.Camera.transform.position, InCockpit ? rig.Subject : null, rig.Subject, Attached, Lost(out float dead) ? dead : -1f); }
                     catch (Exception e) { Plugin.Log.LogError("Sound is off for this replay: " + e); sounds.Destroy(); sounds = null; }
                 Spent(3);
                 if (chart != null)
@@ -481,7 +481,7 @@ namespace Debrief
             // Pipelines, cranes and tunnels stand on the map already, so they need no look-alike. Older recordings do not say so.
             foreach (var k in rec.Tracks) if (k.Kind == UnitKind.Other && puppets.Models.TryGetValue(k.ModelKey, out var m) && GameBridge.KindOf(m) == UnitKind.Building) k.Kind = UnitKind.Building;
             int absent = puppets.FindAbsent(rec); if (absent > 0) Plugin.Log.LogInfo(absent + " recorded buildings are not on the map now, so they get look-alikes.");
-            var whole = rec; var about = analysis; Rig.Aims = k => new Aiming(whole, about, k); slowTold = 0;
+            var whole = rec; var about = analysis; Rig.Aims = k => new Aiming(whole, about, k); Rig.Leaves = k => Descent.LeavesOnGround(whole, k); slowTold = 0;
             puppets.Prepare(rec); effects = new Effects(rec, puppets);
             look = new Look(GameBridge.LookLayer);
             try { sounds = new Sounds(rec, puppets, effects); } catch (Exception e) { Plugin.Log.LogError("This replay has no sound: " + e); }
@@ -577,6 +577,7 @@ namespace Debrief
             if (Input.GetKeyDown(KeyCode.Alpha6)) Use(CameraKind.Front);
             if (Input.GetKeyDown(KeyCode.Alpha7)) Use(CameraKind.Cockpit);
             if (Input.GetKeyDown(KeyCode.Alpha8)) Use(CameraKind.TV);
+            if (Input.GetKeyDown(KeyCode.Alpha9)) Use(CameraKind.Canopy);
             if (Input.GetKeyDown(KeyCode.Alpha0)) ToggleDirector();
             if (Input.GetKeyDown(KeyCode.F)) following = !following;
             if (Input.GetKeyDown(KeyCode.C)) Settings.Cinematic.Value = !Film;

@@ -14,7 +14,7 @@ namespace Debrief
         private static GUIStyle text => Skin.Text; private static GUIStyle small => Skin.Small; private static GUIStyle right => Skin.Right; private static GUIStyle title => Skin.Title;
         private Vector2 fileScroll, unitScroll, shotScroll;
         private int unitFilter, listTab;
-        private bool scrubbing, setup; private static readonly Rect setupArea = new Rect(W / 2 - 480, 76, 960, 664);
+        private bool scrubbing, setup; private static readonly Rect setupArea = new Rect(W / 2 - 480, 76, 960, 716);
         private bool lookOpen; private Rect lookArea; private Vector2 lookScroll; private int lookFilter; private readonly List<Track> lookRows = new List<Track>(); private float lookAtRows = -1f;
         private readonly List<Rect> covered = new List<Rect>(), coveredNext = new List<Rect>();
         private static readonly string[] unitFilters = { "All", "Enemies", "Friendly", "Air", "Ground" };
@@ -322,6 +322,7 @@ namespace Debrief
             if (Check(new Rect(x, y, 420, 32), "Show the hit and the wreck from the side", Settings.ImpactView.Value)) ToggleImpact();
             y += 36; Write(new Rect(x, y, 420, 20), "Works for missiles you follow or ride, and for the director. Key: I", Skin.WrapSmall, Skin.Muted);
             y += 26; if (Check(new Rect(x, y, 420, 32), "Instruments in Cockpit, gun camera in Nose", Settings.Hud.Value)) Settings.Hud.Value = !Settings.Hud.Value;
+            y += 38; if (Check(new Rect(x, y, 420, 32), "Target camera in Cockpit and Nose", Settings.TargetCamera.Value)) Settings.TargetCamera.Value = !Settings.TargetCamera.Value;
             if (changed) Replan();
         }
 
@@ -493,7 +494,7 @@ namespace Debrief
             }
             // Left: who holds the camera.
             if (Button(At(84, 10), "Director", director)) ToggleDirector();
-            int camera = Tabs(At(526), director ? -1 : Array.IndexOf(cameras, rig.Kind), cameraNames); if (camera >= 0 && (director || cameras[camera] != rig.Kind)) Use(cameras[camera]);
+            int camera = Tabs(At(530), director ? -1 : Array.IndexOf(cameras, rig.Kind), cameraNames); if (camera >= 0 && (director || cameras[camera] != rig.Kind)) Use(cameras[camera]);
             // Middle: playing.
             x = W / 2 - 298;
             if (Button(At(58), "\u2212" + "10 s")) Jump(time - 10);
@@ -517,7 +518,7 @@ namespace Debrief
             if (Button(At(76), "Exit")) { Leave(); GUIUtility.ExitGUI(); }
         }
 
-        private static readonly CameraKind[] cameras = { CameraKind.Chase, CameraKind.Nose, CameraKind.Flyby, CameraKind.Free, CameraKind.Wing, CameraKind.Front, CameraKind.Cockpit, CameraKind.TV };
+        private static readonly CameraKind[] cameras = { CameraKind.Chase, CameraKind.Nose, CameraKind.Flyby, CameraKind.Free, CameraKind.Wing, CameraKind.Front, CameraKind.Cockpit, CameraKind.TV, CameraKind.Canopy };
         private static readonly string[] cameraNames = cameras.Select(k => k.ToString()).ToArray();
 
         // ---- left: units ----

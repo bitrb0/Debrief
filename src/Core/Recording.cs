@@ -210,8 +210,32 @@ namespace Debrief.Core
             float u2 = u * u, u3 = u2 * u;
             p.Pos = a.Pos * (2 * u3 - 3 * u2 + 1) + va * ((u3 - 2 * u2 + u) * h) + b.Pos * (-2 * u3 + 3 * u2) + vb * ((u3 - u2) * h);
             p.Vel = va + (vb - va) * u;
+            p.Rot = Turning(i, u, h, p.Rot);
             return p;
         }
+
+        /// <summary>
+        /// The same kind of curve for the rotation. Straight from one sample to the next, a turn changes its speed twenty times a second,
+        /// and that is felt in the pilot's seat as a stutter.
+        /// </summary>
+        private Quat Turning(int i, float u, float h, Quat straight)
+        {
+            Quat a = Samples[i].Rot, b = Near(Samples[i + 1].Rot, a);
+            // Something that tumbles this fast has no smooth way to follow.
+            if (a.X * b.X + a.Y * b.Y + a.Z * b.Z + a.W * b.W < 0.94f) return straight;
+            Quat Slope(int k, Quat at)
+            {
+                int from = k > 0 && Samples[k].T - Samples[k - 1].T < 0.5f ? k - 1 : k, to = k + 1 < Samples.Count && Samples[k + 1].T - Samples[k].T < 0.5f ? k + 1 : k;
+                float dt = Samples[to].T - Samples[from].T; if (dt < 1e-4f) return new Quat(0, 0, 0, 0);
+                Quat x = Near(Samples[from].Rot, at), y = Near(Samples[to].Rot, at); float s = h / dt; return new Quat((y.X - x.X) * s, (y.Y - x.Y) * s, (y.Z - x.Z) * s, (y.W - x.W) * s);
+            }
+            Quat m = Slope(i, a), n = Slope(i + 1, b); float u2 = u * u, u3 = u2 * u, c0 = 2 * u3 - 3 * u2 + 1, c1 = u3 - 2 * u2 + u, c2 = 3 * u2 - 2 * u3, c3 = u3 - u2;
+            float Mix(float p, float q, float r, float s) => p * c0 + q * c1 + r * c2 + s * c3;
+            var f = new Quat(Mix(a.X, m.X, b.X, n.X), Mix(a.Y, m.Y, b.Y, n.Y), Mix(a.Z, m.Z, b.Z, n.Z), Mix(a.W, m.W, b.W, n.W));
+            float length = (float)Math.Sqrt(f.X * f.X + f.Y * f.Y + f.Z * f.Z + f.W * f.W); if (length < 0.5f) return straight;
+            return new Quat(f.X / length, f.Y / length, f.Z / length, f.W / length);
+        }
+        private static Quat Near(Quat q, Quat to) => q.X * to.X + q.Y * to.Y + q.Z * to.Z + q.W * to.W < 0f ? new Quat(-q.X, -q.Y, -q.Z, -q.W) : q;
 
         /// <summary>Stick and throttle at a moment. False when they were not recorded.</summary>
         public bool ControlsAt(float t, out Controls c)

@@ -14,7 +14,9 @@ namespace Debrief
     internal sealed class Fires
     {
         // Bursts and fires each have a limit of their own, so that a burning convoy cannot use up the room for the next hit.
-        private const int MostBursts = 40, MostBlazes = 40, Builds = 6;
+        private const int MostBursts = 40, MostBlazes = 40;
+        /// <summary>How long the fires may take in one frame, in milliseconds. After a jump there is much to work out, and that is spread over many frames.</summary>
+        private const double Budget = 3.5, Paused = 14;
         /// <summary>How long a dead vehicle goes on burning. The game puts the fire out when it takes the vehicle away, after ten seconds or so.</summary>
         private const float Smoulders = 75f;
         private const float Reach = 9000f;
@@ -32,7 +34,8 @@ namespace Debrief
         private readonly Puppets puppets;
         private readonly Transform world;
         private readonly Vector3 wind = GameBridge.Wind;
-        private int turn;
+        private readonly System.Diagnostics.Stopwatch watch = new System.Diagnostics.Stopwatch(); private double budget; private float before = float.NaN;
+        private bool Late() => watch.Elapsed.TotalMilliseconds > budget;
 
         public Fires(Recording rec, Puppets puppets, Transform world)
         {
@@ -74,19 +77,20 @@ namespace Debrief
             }
             foreach (var f in shown) if (!near.Contains(f)) Hide(f);
             shown.Clear();
-            // After a jump every fire has to be worked out again. A few per frame keep that from being felt.
-            int spare = 2, builds = 0; turn++;
-            for (int i = 0; i < near.Count; i++)
+            // What is in the picture comes first. Those that go on from the frame before take next to no time and are never left out.
+            near.Sort((x, y) => x.Rank.CompareTo(y.Rank)); budget = t == before ? Paused : Budget; before = t; watch.Restart(); int rushed = 0;
+            foreach (var f in near)
             {
-                var f = near[(i + turn) % near.Count];
-                shown.Add(f);
+                shown.Add(f); float age = t - f.Source.T;
                 // One bad effect is no reason to end the whole replay.
                 try
                 {
-                    if (!f.Tried) { if (builds++ >= Builds) continue; f.Tried = true; Build(f); }
-                    f.Burst?.Show(t - f.Source.T);
-                    // One that has only just started is quickly worked out.
-                    if (f.Blaze != null && (f.Blaze.Follows(t) || t - f.Source.T < 1f || spare > 0)) { if (!f.Blaze.Follows(t) && t - f.Source.T >= 1f) spare--; f.Blaze.Show(t); }
+                    if (!f.Tried) { if (Late() && age > 0.3f) continue; f.Tried = true; Build(f); }
+                    if (f.Burst != null && (f.Burst.Follows(age) || age < 0.3f || !Late())) f.Burst.Show(age);
+                    // Played backwards, every moment has to be worked out from the start. So the picture of a fire is a little behind then, and one a frame catches up.
+                    float behind = f.Blaze != null ? f.Blaze.Behind(t) : 0f;
+                    if (behind > 0f) { if (behind > 0.3f && rushed++ == 0) f.Blaze.Show(t, () => false); }
+                    else if (f.Blaze != null && (f.Blaze.Follows(t) || age < 0.3f || !Late())) f.Blaze.Show(t, Late);
                 }
                 catch (Exception e)
                 {
@@ -94,6 +98,19 @@ namespace Debrief
                     f.Burst?.Destroy(); f.Blaze?.Destroy(); f.Burst = null; f.Blaze = null; f.Lasts = 0;
                 }
             }
+        }
+
+        /// <summary>Makes one fire or burst that starts within the next seconds, so that it does not hold up the picture when it does.</summary>
+        public bool Ahead(float t, Vector3 eye)
+        {
+            foreach (var f in all)
+            {
+                if (f.Tried || f.Source.T <= t || f.Source.T > t + 8f || (U.V(f.Source.Place) - eye).sqrMagnitude * U.Closer * U.Closer > Reach * Reach) continue;
+                f.Tried = true;
+                try { Build(f); Hide(f); } catch (Exception e) { f.Burst?.Destroy(); f.Blaze?.Destroy(); f.Burst = null; f.Blaze = null; f.Lasts = 0; Plugin.Log.LogWarning("Effect '" + f.Source.Effect + "' failed: " + e.Message); }
+                return true;
+            }
+            return false;
         }
 
         private static void Hide(Fire f) { f.Burst?.Show(-1f); f.Blaze?.Hide(); }

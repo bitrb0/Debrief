@@ -10,7 +10,7 @@ namespace Debrief
     /// <summary>Everything the player can change in the replay itself. Kept in the mod's settings file between games.</summary>
     internal static class Settings
     {
-        public static ConfigEntry<bool> Cinematic, SlowHits, ImpactView, RideMissiles, FollowTarget, Launches, Missiles, Kills, Flying, PlayersOnly, WholeBattle, Aims, DynamicShots, Hud, MenuButton, FoldTools, FoldUnits, FoldNumbers, FoldLists, FoldZoom, FoldBar;
+        public static ConfigEntry<bool> Cinematic, SlowHits, ImpactView, RideMissiles, FollowTarget, Launches, Missiles, Kills, Flying, PlayersOnly, WholeBattle, Aims, DynamicShots, TargetCamera, Hud, MenuButton, FoldTools, FoldUnits, FoldNumbers, FoldLists, FoldZoom, FoldBar;
         public static ConfigEntry<float> Distance, Height, Side, Lens, Delay, Shake, MotionBlur, Focus, Detail, Volume, ShotLength, TrailWidth, Haze;
         public static ConfigEntry<ChaseStyle> Chase; public static ConfigEntry<Corner> MenuPlace;
         public static ConfigEntry<int> KeepDays;
@@ -41,6 +41,7 @@ namespace Debrief
             TrailWidth = Range("Look", "TrailWidth", 1f, 0.3f, 4f, "How thick flight and missile trails are in Tactical mode.");
             Haze = Range("Look", "DistantHaze", 0.3f, 0f, 1f, "How much of the game's haze hides what is far away. 1 is as in the game, 0 is none.");
             Hud = f.Bind("Look", "Instruments", true, "Shows the instruments in the Cockpit view, and turns the Nose view into a gun camera.");
+            TargetCamera = f.Bind("Look", "TargetCamera", true, "Shows the selected target on the cockpit screen and in a corner of the Nose view. Costs some frame rate there.");
             MenuButton = f.Bind("Display", "MenuButton", true, "Shows a button for the replay window in the game's main menu.");
             MenuPlace = f.Bind("Display", "MenuButtonPlace", Corner.BottomRight, "The corner of the main menu in which that button is.");
             Launches = f.Bind("Director", "Launches", true, "Show the shooter just before a launch."); Missiles = f.Bind("Director", "Missiles", true, "Ride along with missiles.");
@@ -52,7 +53,7 @@ namespace Debrief
             FoldTools = f.Bind("Tactical", "FoldTools", false, "The buttons at the top are folded away."); FoldUnits = f.Bind("Tactical", "FoldUnits", false, "The list of units is folded away."); FoldNumbers = f.Bind("Tactical", "FoldNumbers", false, "The numbers of the followed unit are folded away.");
             FoldLists = f.Bind("Tactical", "FoldLists", false, "The list of shots and kills is folded away."); FoldZoom = f.Bind("Tactical", "FoldZoom", false, "The zoom slider is folded away."); FoldBar = f.Bind("Tactical", "FoldBar", false, "Only the timeline is left of the bar at the bottom.");
             ShotLength = Range("Director", "ShotLength", 9f, 3f, 25f, "Seconds between camera changes while flying.");
-            foreach (var k in new[] { CameraKind.Chase, CameraKind.Nose, CameraKind.Flyby, CameraKind.Wing, CameraKind.Front, CameraKind.TV }) Angles[k] = f.Bind("Director", "Use" + k, k != CameraKind.Nose, "Let the director use the " + k + " camera.");
+            foreach (var k in new[] { CameraKind.Chase, CameraKind.Nose, CameraKind.Flyby, CameraKind.Wing, CameraKind.Front, CameraKind.TV, CameraKind.Canopy }) Angles[k] = f.Bind("Director", "Use" + k, k != CameraKind.Nose, "Let the director use the " + k + " camera.");
         }
 
         /// <param name="star">The selected unit.</param>

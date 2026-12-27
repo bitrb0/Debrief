@@ -12,9 +12,11 @@ namespace Debrief
     /// <summary>What the instruments of an aircraft show at one moment. NaN and negative numbers: not known.</summary>
     internal struct Reading
     {
-        public float Speed, Height, OverGround, Climb, Heading, Pitch, Roll, Angle, Load, MostLoad, Mach, Throttle, Brake, Axis, Fuel, Hour, Clock, SinceGear;
+        public float Speed, Height, OverGround, Climb, Heading, Pitch, Roll, Angle, Heat, Mass, Push, Load, MostLoad, Mach, Throttle, Brake, Axis, Fuel, Hour, Clock, SinceGear;
         public Vector3 Drift;   // sideways and forward, for a hover
         public bool GearDown;
+        /// <summary>Whether <see cref="Push"/> is power for each kilogram, as for propellers, and not thrust against weight.</summary>
+        public bool Shaft;
         public string Weapon; public int Rounds, Flares;
         /// <summary>For each weapon set: 0 nothing there, 1 used up, 2 ready.</summary>
         public Dictionary<int, int> Sets;
@@ -32,6 +34,7 @@ namespace Debrief
         private GameObject glass, panel; private Canvas canvas; private Transform center, pitchCenter; private Component compass, pitch, flightPath;
         private readonly List<Action<Reading, float>> hud = new List<Action<Reading, float>>(), screen = new List<Action<Reading, float>>();
         private readonly List<Transform> upright = new List<Transform>();
+        private bool renew = true; private int lastTenth = int.MinValue;
         private Camera lens; private Material surface; private Color surfaceBefore;
         private readonly Dictionary<Component, string> written = new Dictionary<Component, string>();
         private readonly Dictionary<string, Sprite> icons = new Dictionary<string, Sprite>();
@@ -60,6 +63,14 @@ namespace Debrief
             Drop(ref glass); Drop(ref panel); Object.Destroy(off); hud.Clear(); screen.Clear();
         }
 
+        private GameObject window; private Component view; private Texture seen;
+        /// <summary>Puts the picture of the target camera on the cockpit screen, or takes it off again.</summary>
+        public void Watch(Texture picture)
+        {
+            if (window == null || view == null) return;
+            if (picture != null && !ReferenceEquals(seen, picture)) Set(view, "texture", picture); seen = picture; if (window.activeSelf != (picture != null)) window.SetActive(picture != null);
+        }
+
         /// <summary>Nobody is in the seat now.</summary>
         public void Rest() { if (glass != null && glass.activeSelf) glass.SetActive(false); if (panel != null && panel.activeSelf) panel.SetActive(false); }
 
@@ -67,9 +78,12 @@ namespace Debrief
 
         /// <param name="middle">Where the nose points, in dots from the lower left corner of the picture. Null when that is behind the camera.</param>
         /// <param name="path">Where the aircraft really goes, in the same way.</param>
-        /// <param name="tilt">The roll of the camera, in degrees.</param>
-        public void Show(Reading r, float t, bool withHud, Vector2? middle, Vector2? path, float tilt, float lensAngle)
+        /// <param name="lean">How far the aircraft leans in the picture, in degrees. This is 0 when nobody turns their head.</param>
+        /// <param name="level">How far the horizon leans in the picture, in degrees.</param>
+        public void Show(Reading r, float t, bool withHud, Vector2? middle, Vector2? path, float lean, float level, float lensAngle)
         {
+            // Numbers that change sixty times a second cannot be read and seem to flicker. Ten times is what a real display does.
+            int tenth = Mathf.FloorToInt(t * 10f); renew = tenth != lastTenth; lastTenth = tenth;
             if (panel != null)
             {
                 if (!panel.activeSelf) panel.SetActive(true);
@@ -80,12 +94,12 @@ namespace Debrief
             bool on = withHud && middle != null; if (glass.activeSelf != on) glass.SetActive(on);
             if (!on) return;
             canvas.scaleFactor = Screen.width / 1920f;
-            center.position = middle.Value; center.eulerAngles = new Vector3(0, 0, r.Roll - tilt);
+            center.position = middle.Value; center.eulerAngles = new Vector3(0, 0, lean);
             foreach (var u in upright) u.eulerAngles = center.eulerAngles;
             if (compass != null) Set(compass, "uvRect", new Rect((r.Heading + 135f) / 360f, 0f, 0.25f, 1f));
             if (pitch != null)
             {
-                pitchCenter.eulerAngles = new Vector3(0, 0, -tilt); pitch.transform.localScale = Vector3.one * (50f / lensAngle);
+                pitchCenter.eulerAngles = new Vector3(0, 0, level); pitch.transform.localScale = Vector3.one * (50f / lensAngle);
                 Set(pitch, "uvRect", new Rect(1f, r.Pitch / 180f + 0.437f, 1f, 0.126f));
             }
             if (flightPath != null) { bool moving = path != null && r.Speed > 10f; flightPath.gameObject.SetActive(moving); if (moving) flightPath.transform.position = path.Value; }
@@ -95,7 +109,7 @@ namespace Debrief
         // ---- making the copies ----
 
         /// <summary>Takes out everything that thinks. The parts that only show something belong to Unity and stay.</summary>
-        private static void Strip(GameObject g)
+        internal static void Strip(GameObject g)
         {
             for (int pass = 0; pass < 6; pass++)
             {
@@ -128,7 +142,9 @@ namespace Debrief
             GameObject Part(string name) { var o = GameBridge.Read(flight, name); return o is GameObject g ? g : o is Component c && c != null ? c.gameObject : null; }
             Component Graphic(GameObject g, string type) => g.GetComponentsInChildren<Component>(true).FirstOrDefault(c => c != null && c.GetType().Name == type);
             if (Part("compass") is GameObject a) compass = Graphic(Copy(a, center), "RawImage");
-            if (Part("pitchCompassCenter") is GameObject b) { var g = Copy(b, center); pitchCenter = g.transform; pitch = Graphic(g, "RawImage"); foreach (Transform kid in g.transform) kid.gameObject.SetActive(true); }
+            if (Part("pitchCompassCenter") is GameObject b) { var g = Copy(b, center); pitchCenter = g.transform; pitch = Graphic(g, "RawImage"); 
+                // The game keeps an old ladder without an end switched off below this one. Only the one it really shows is wanted.
+                if (pitch != null) pitch.gameObject.SetActive(true); }
             if (Part("waterline") is GameObject w) Copy(w, center);
             if (Part("velocityVector") is GameObject v) flightPath = Graphic(Copy(v, glass.transform), "Image");
             // The scripts tell which part is which, so they are read before they go.
@@ -144,6 +160,7 @@ namespace Debrief
             if (surface != null) surfaceBefore = surface.GetColor(Emission);
             var time = Of(script, "timeDisplay"); if (time != null) screen.Add((r, t) => Say(time, float.IsNaN(r.Hour) ? "--:--:--" : GameBridge.HourText(r.Hour, true)));
             foreach (var n in new[] { "targetCamDisplay", "landingCamDisplay" }) if (GameBridge.Read(script, n) is GameObject g && g != null) g.SetActive(false);
+            if (GameBridge.Read(script, "targetCamDisplay") is GameObject shows && shows != null) { window = shows; view = shows.GetComponentsInChildren<Component>(true).FirstOrDefault(c => c != null && c.GetType().Name == "RawImage"); }
             if (GameBridge.Read(script, "timeObject") is GameObject clock && clock != null) clock.SetActive(true);
             Radar(script); Flight(); Engines(); Gauges(); Stores(); Pylons();
             foreach (var g in panel.GetComponentsInChildren<Transform>(true)) if (g.name == "BootScreen") g.gameObject.SetActive(false);
@@ -206,9 +223,9 @@ namespace Debrief
             Each("CountermeasureIndicator", s => { var name = Must(s, "counterName"); var ammo = Must(s, "counterAmmo"); var image = Must(s, "counterImage"); hud.Add((r, t) => { bool known = r.Flares >= 0; On(image, false); On(name, known); On(ammo, known); if (!known) return; Say(name, "FLARE"); Say(ammo, r.Flares.ToString()); var color = r.Flares > 0 ? clear : Color.grey; Paint(name, color); Paint(ammo, color); }); });
             Each("AoAIndexer", s =>
             {
-                var all4 = new[] { Must(s, "outline"), Must(s, "slowArrow"), Must(s, "fastArrow"), Must(s, "onSpeedCircle") }; float want = GameBridge.Value(s, "targetAoA"), range = Mathf.Max(0.1f, GameBridge.Value(s, "AoARange")); var others = GameBridge.List(s, "hideWhenActive").OfType<GameObject>().Where(g => g != null).ToList();
+                var all4 = new[] { Must(s, "outline"), Must(s, "slowArrow"), Must(s, "fastArrow"), Must(s, "onSpeedCircle") }; bool indexed = false; float want = GameBridge.Value(s, "targetAoA"), range = Mathf.Max(0.1f, GameBridge.Value(s, "AoARange")); var others = GameBridge.List(s, "hideWhenActive").OfType<GameObject>().Where(g => g != null).ToList();
                 Paint(all4[1], clear); Paint(all4[2], alert); Paint(all4[3], warning);
-                hud.Add((r, t) => { bool on = r.GearDown && r.OverGround > 3f && r.Throttle <= 0.7f; float v = (r.Angle - want) / range; On(all4[0], on); On(all4[1], on && v > 0.3333f); On(all4[2], on && v < -0.3333f); On(all4[3], on && Mathf.Abs(v) < 0.6667f); foreach (var g in others) if (g.activeSelf == on) g.SetActive(!on); });
+                hud.Add((r, t) => { bool on = r.GearDown && r.OverGround > (indexed ? 2f : 3f) && r.Throttle <= (indexed ? 0.78f : 0.7f); indexed = on; float v = (r.Angle - want) / range; On(all4[0], on); On(all4[1], on && v > 0.3333f); On(all4[2], on && v < -0.3333f); On(all4[3], on && Mathf.Abs(v) < 0.6667f); foreach (var g in others) if (g.activeSelf == on) g.SetActive(!on); });
             });
             Each("HoverIndicator", s =>
             {
@@ -293,8 +310,15 @@ namespace Debrief
         {
             foreach (var s in GameBridge.Find(panel, "StatusGauges").ToList())
             {
-                var fuel = Must(s, "fuelLevelDisplay"); var gas = Must(s, "throttleLevelDisplay"); foreach (var n in new[] { "massValue", "twrValue" }) if (Of(s, n) is Component c) Say(c, "---");
-                var heat = GameBridge.Read(s, "irLevelGauge"); if (Of(heat, "reading") is Component h) Say(h, "--"); if (Of(heat, "circle") is Component ring) Set(ring, "fillAmount", 0f); if (Of(heat, "needle") is Component hand) hand.gameObject.SetActive(false);
+                var fuel = Must(s, "fuelLevelDisplay"); var gas = Must(s, "throttleLevelDisplay"); var weight = Of(s, "massValue"); var push = Of(s, "twrValue");
+                var heat = GameBridge.Read(s, "irLevelGauge"); var hot = Of(heat, "reading"); var ring = Of(heat, "circle"); var hand = Of(heat, "needle"); float most = Mathf.Max(1f, GameBridge.Value(heat, "maxValue"));
+                screen.Add((r, t) =>
+                {
+                    if (weight != null) Say(weight, r.Mass > 0f ? GameBridge.UnitText("WeightReading", r.Mass) : "---");
+                    if (push != null) Say(push, r.Push <= 0f ? "---" : r.Shaft ? GameBridge.UnitText("PowerToWeightReading", r.Push) : N(r.Push, "F2"));
+                    float part = Mathf.Clamp(r.Heat, 0f, 12f) / most; if (hot != null) Say(hot, N(Mathf.Clamp(r.Heat, 0f, 12f), "F1")); if (hand != null) hand.transform.localEulerAngles = new Vector3(0, 0, part * -300f);
+                    if (ring != null) { Set(ring, "fillAmount", 0.84f * part); Paint(ring, Between(1f - part, 0f, 1f)); }
+                });
                 screen.Add((r, t) => { ((RectTransform)gas.transform).sizeDelta = new Vector2(25f, 200f * Mathf.Clamp01(r.Throttle)); ((RectTransform)fuel.transform).sizeDelta = new Vector2(25f, 200f * Mathf.Max(0f, r.Fuel)); Paint(fuel, Between(r.Fuel, 0f, 1f)); });
             }
         }
@@ -333,10 +357,10 @@ namespace Debrief
             for (var t = c.GetType(); t != null && p == null; t = t.BaseType) p = t.GetProperty(name, BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly);
             return properties[key] = p;
         }
-        private static object Get(Component c, string name) => Property(c, name)?.GetValue(c, null);
-        private static void Set(Component c, string name, object to) => Property(c, name)?.SetValue(c, to, null);
+        internal static object Get(Component c, string name) => Property(c, name)?.GetValue(c, null);
+        internal static void Set(Component c, string name, object to) => Property(c, name)?.SetValue(c, to, null);
         private static void On(Component c, bool on) { if (c is Behaviour b && b.enabled != on) b.enabled = on; }
-        private static void Paint(Component c, Color to) { if (Get(c, "color") is Color was) { to.a = was.a; if (was != to) Set(c, "color", to); } }
-        private void Say(Component c, string text) { if (written.TryGetValue(c, out var was) && was == text) return; written[c] = text; Set(c, "text", text); }
+        internal static void Paint(Component c, Color to) { if (Get(c, "color") is Color was) { to.a = was.a; if (was != to) Set(c, "color", to); } }
+        private void Say(Component c, string text) { if (written.TryGetValue(c, out var was) && (was == text || !renew)) return; written[c] = text; Set(c, "text", text); }
     }
 }

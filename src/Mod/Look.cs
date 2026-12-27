@@ -88,14 +88,22 @@ namespace Debrief
         }
 
         // A camera effect's setting has a value and a "use this" tick.
-        private static void Override(object effect, string setting, object value)
+        internal static void Override(object effect, string setting, object value, bool use = true)
         {
             var s = effect?.GetType().GetField(setting, Any)?.GetValue(effect);
             if (s == null) return;
             var p = Prop(s.GetType(), "value");
             if (p == null) return;
             p.SetValue(s, p.PropertyType.IsEnum ? Enum.ToObject(p.PropertyType, value) : value, null);
-            Set(s, "overrideState", true);
+            Set(s, "overrideState", use);
+        }
+
+        /// <summary>One effect of a volume that the game made. What is changed there changes only that volume.</summary>
+        internal static object EffectIn(object volume, string name)
+        {
+            var profile = Prop(volume.GetType(), "profile")?.GetValue(volume, null); if (profile == null) return null;
+            if (profile.GetType().GetField("components", Any)?.GetValue(profile) is System.Collections.IEnumerable all) foreach (var e in all) if (e != null && e.GetType().Name == name) return e;
+            return null;
         }
     }
 }

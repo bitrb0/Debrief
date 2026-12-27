@@ -25,6 +25,7 @@ namespace Debrief
         private struct Nozzle { public Transform T; public Vector3 Angle, Gain; public float TopSpeed; }
         /// <summary>Something that turns or slides with one number: an engine duct that swivels, its doors and panels.</summary>
         private struct Mover { public Transform T; public Func<Track, float, (Vector3? Turn, Vector3? Place)> At; }
+        private struct Lid { public Transform T; public float Angle, Speed; }
         private struct Grip { public Transform T; public float Range; public bool Stick, Slides; }
         private sealed class Gear
         {
@@ -47,6 +48,7 @@ namespace Debrief
         private readonly List<Plume> plumes = new List<Plume>();
         private readonly List<GameObject> weapons = new List<GameObject>();
         private readonly List<Wheel> wheels = new List<Wheel>(); private readonly List<Steering> steerings = new List<Steering>(); private readonly List<Nozzle> nozzles = new List<Nozzle>();
+        private readonly List<Lid> lids = new List<Lid>(); private float lidShown = 0f, leaves = float.NaN;
         private readonly List<Mover> movers = new List<Mover>(); private readonly List<Tower> towers = new List<Tower>(); private Aiming aiming; private Renderer belt; private Material links; private Vector2 beltRest; private readonly List<Grip> grips = new List<Grip>();
         private readonly List<Renderer> inside = new List<Renderer>(), outside = new List<Renderer>(); private Transform eye; private Rolling rolling; private bool seated; private bool[] before;
         private static MaterialPropertyBlock paint;
@@ -55,6 +57,12 @@ namespace Debrief
         public bool HasTurrets => towers.Count > 0;
         /// <summary>Where the pilot's eyes are, seen from the middle of the aircraft. Nothing for things without a cockpit.</summary>
         public Vector3? Eye { get; private set; }
+
+        /// <summary>A place for a camera beside the canopy, outside of everything, in the same way.</summary>
+        public Vector3? Perch { get; private set; }
+
+        /// <summary>Knows when the pilot of an aircraft climbs out on the ground, or NaN.</summary>
+        public static Func<Track, float> Leaves;
 
         /// <summary>Reads the moving parts of a fresh copy of the game's model, before its scripts are taken out.</summary>
         public static Rig Of(GameObject model, List<GameObject> weapons, bool moves, bool drives)
@@ -66,7 +74,7 @@ namespace Debrief
             if (!moves) return rig;
             rig.weapons.AddRange(weapons);
             // Each group on its own: a mod aircraft built in an unusual way may lose one of them, not all.
-            Try(rig.ReadGears, model); Try(rig.ReadBlades, model); Try(rig.ReadSurfaces, model); Try(rig.ReadEngines, model); Try(rig.ReadVapor, model); Try(rig.ReadMotors, model); Try(rig.ReadVectoring, model); Try(rig.ReadCabin, model);
+            Try(rig.ReadGears, model); Try(rig.ReadBlades, model); Try(rig.ReadSurfaces, model); Try(rig.ReadEngines, model); Try(rig.ReadVapor, model); Try(rig.ReadMotors, model); Try(rig.ReadVectoring, model); Try(rig.ReadCabin, model); Try(rig.ReadCanopy, model);
             return rig;
         }
 
@@ -219,6 +227,53 @@ namespace Debrief
                 foreach (var j in GameBridge.List(c, "joysticks")) if (GameBridge.Place(j, "transform") is Transform t) grips.Add(new Grip { T = t, Range = GameBridge.Value(j, "range"), Stick = true });
                 foreach (var j in GameBridge.List(c, "throttles")) if (GameBridge.Place(j, "transform") is Transform t) grips.Add(new Grip { T = t, Range = GameBridge.Value(j, "range"), Slides = GameBridge.Read(j, "motion") is bool m && m });
             }
+        }
+
+        /// <summary>The canopy, and the doors of aircraft that have those instead.</summary>
+        private void ReadCanopy(GameObject model)
+        {
+            foreach (var c in GameBridge.Find(model, "Canopy"))
+                foreach (var h in GameBridge.List(c, "canopyHinges"))
+                    if (GameBridge.Place(h, "transform") is Transform t && Mathf.Abs(GameBridge.Value(h, "hingeAngle")) > 0.5f) lids.Add(new Lid { T = t, Angle = GameBridge.Value(h, "hingeAngle"), Speed = Mathf.Max(0.1f, GameBridge.Value(c, "openSpeed")) });
+            if (eye != null) Perch = Beside(model.transform, model.transform.InverseTransformPoint(eye.position));
+        }
+
+        /// <summary>Finds a place behind and to the right of the pilot, close to the glass and outside of the hull. It goes by the boxes around all parts, so it works for every aircraft.</summary>
+        private static Vector3 Beside(Transform root, Vector3 eye)
+        {
+            var hull = new List<Bounds>(); float wide = 0.5f, top = 0.25f; var back = root.worldToLocalMatrix;
+            foreach (var f in root.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (f.sharedMesh == null || !(f.GetComponent<Renderer>() is Renderer)) continue;
+                var own = f.sharedMesh.bounds; var turn = back * f.transform.localToWorldMatrix; var b = new Bounds(turn.MultiplyPoint3x4(own.center), Vector3.zero);
+                for (int i = 0; i < 8; i++) b.Encapsulate(turn.MultiplyPoint3x4(own.center + Vector3.Scale(own.extents, new Vector3((i & 1) * 2 - 1, (i & 2) - 1, (i & 4) / 2 - 1))));
+                if (b.size.x > 14f || b.size.y > 8f || b.min.z > eye.z + 4f || b.max.z < eye.z - 5f) continue;
+                string n = f.name.ToLowerInvariant(); if (n.Contains("canopy") || n.Contains("glass"))
+                {
+                    if (n.Contains("lod") || b.min.z > eye.z + 0.3f || b.max.z < eye.z - 0.3f || b.min.y > eye.y || b.max.y < eye.y) continue;
+                    wide = Mathf.Max(wide, Mathf.Max(b.max.x, -b.min.x)); top = Mathf.Max(top, b.max.y - eye.y); continue;
+                }
+                if (!n.Contains("blade") && !n.Contains("segment") && !n.Contains("gear") && !n.Contains("rotor")) hull.Add(b);
+            }
+            var at = new Vector3(wide + 0.5f, eye.y + Mathf.Clamp(top - 0.08f, 0.2f, 0.6f), eye.z - 1.9f - wide * 0.3f);
+            const float Clear = 0.12f;
+            for (int i = 0; i < 12; i++)
+            {
+                float up = 0f, aside = 0f; bool hit = false;
+                foreach (var b in hull) if (at.x < b.max.x + Clear && at.x > b.min.x && at.y < b.max.y + Clear && at.y > b.min.y && at.z < b.max.z + Clear && at.z > b.min.z) { hit = true; up = Mathf.Max(up, b.max.y + Clear + 0.01f - at.y); aside = Mathf.Max(aside, b.max.x + Clear + 0.01f - at.x); }
+                if (!hit) break;
+                if (up < aside) at.y += up; else at.x += aside;
+            }
+            return at;
+        }
+
+        /// <summary>How far the canopy is open: 1 for an aircraft that stands ready, until the pilot closes it, and again when they climb out.</summary>
+        private float Opened(Track k, float t, float speed)
+        {
+            float open = 0f; var p = k.At(k.Start + 0.05f);
+            if (k.Samples.Count > 0 && p.Vel.Length < 2.5f) open = 1f - Mathf.Clamp01((t - k.Start - 1.5f) * speed / 3f);
+            if (t > leaves) open = Mathf.Max(open, Mathf.Clamp01((t - leaves) * speed));
+            return open;
         }
 
         /// <summary>Swaps the outside of the cockpit for its inside, as the game does for whoever sits in it.</summary>
@@ -426,6 +481,8 @@ namespace Debrief
             foreach (var g in grips) { var c = g; c.T = M(g.T); if (c.T != null) rig.grips.Add(c); }
             foreach (var r in inside) if (C(r) is Renderer own && own != null) rig.inside.Add(own);
             foreach (var r in outside) if (C(r) is Renderer own && own != null) rig.outside.Add(own);
+            foreach (var l in lids) { var c = l; c.T = M(l.T); if (c.T != null) rig.lids.Add(c); }
+            rig.Perch = Perch; if (rig.lids.Count > 0 && Leaves != null) rig.leaves = Leaves(track);
             if (M(eye) is Transform seat) { rig.eye = seat; rig.Eye = copy.InverseTransformPoint(seat.position); }
             if (C(belt) is Renderer band && band != null) { rig.belt = band; rig.links = band.material; rig.beltRest = rig.links.mainTextureOffset; }
             foreach (var w in towers) { var c = w; c.T = M(w.T); c.Barrel = M(w.Barrel); var m = w.Mount; c.Mount = new Aiming.Mount { Number = m.Number, Rest = m.Rest, Rolls = m.Rolls, Turn = m.Turn, Range = m.Range, Lift = m.Lift, Lowest = m.Lowest, Highest = m.Highest }; if (c.T != null) rig.towers.Add(c); }
@@ -457,6 +514,12 @@ namespace Debrief
                 if (weapons[i] != null) { bool there = !track.IsSpent(i, t); if (weapons[i].activeSelf != there) weapons[i].SetActive(there); }
             foreach (var s in spins) s.T.localRotation = s.Rest * Quaternion.AngleAxis(Mathf.Repeat(t * s.Speed, 360f), s.Axis);
             foreach (var g in glows) { float age = t - track.Start; g.Light.enabled = age >= g.From && age <= g.To; }
+            foreach (var l in lids)
+            {
+                float open = Opened(track, t, l.Speed); if (open <= 0f && lidShown <= 0f) continue;   // as it was built
+                l.T.localEulerAngles = new Vector3(l.Angle * open, 0f, 0f);
+            }
+            if (lids.Count > 0) lidShown = Opened(track, t, lids[0].Speed);
             Burn(track, t);
             bool down = track.GearDown(t, out float since);
             if (surfaces.Count > 0 && track.ControlsAt(t - 0.05f, out var c)) Steer(c, down, since);

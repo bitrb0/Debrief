@@ -41,10 +41,13 @@ namespace Debrief.Core
             public float Back = float.PositiveInfinity;
             /// <summary>What the operator does from beginning to end, once it has been worked out.</summary>
             internal Frame[] Film; internal Vec3[] Goal; internal float[] Wish; internal int Ready;
+            /// <summary>The stand before this one, when the crew has not moved since. Then it goes on filming without a cut.</summary>
+            internal Stand Same;
         }
 
         /// <summary>A stretch of time, planned before anybody looks for a place to stand.</summary>
-        public struct Piece { public float From, To; public Shot Shot; public bool Launch, Hit; }
+        public struct Piece { public float From, To; public Shot Shot; public bool Launch, Hit; /// <summary>Which piece of the plan its scene starts with. All pieces of a scene are filmed from one place, if that is possible.</summary>
+            internal int Scene; }
 
         /// <summary>The camera at one step of its film: which way, and its lens.</summary>
         internal struct Frame { public Vec3 Way; public float Lens; }
@@ -54,7 +57,7 @@ namespace Debrief.Core
 
         /// <summary>A flight up to this long is followed all the way. Of a longer one the start and the end are shown.</summary>
         public const float Whole = 20f;
-        private const float Before = 2.5f, Start = 5.5f, Last = 8f, Stare = 3.4f, Return = 8f, Tallest = 1.8f, Narrowest = 0.4f, Widest = 60f;
+        private const float Before = 2.5f, Start = 5.5f, Last = 8f, Stare = 3.4f, Return = 9f, Scenery = 40f, Apart = 450f, Tallest = 1.8f, Narrowest = 0.4f, Widest = 60f;
         private readonly Recording rec; private readonly Analysis analysis; private readonly Func<Shot, Strike> strikeOf; private readonly Land land;
         private readonly Dictionary<(Track, bool), List<Piece>> plans = new Dictionary<(Track, bool), List<Piece>>();
         private readonly Dictionary<(Track, float, float, Shot), List<Stand>> stands = new Dictionary<(Track, float, float, Shot), List<Stand>>();
@@ -133,6 +136,12 @@ namespace Debrief.Core
                 GoBack(p.From); Quiet(plan, ref at, p.From); p.From = at; plan.Add(p); at = p.To;
             }
             GoBack(end); Quiet(plan, ref at, end);
+            // Whoever fires again and again is still one scene. The crew does not pack up between two missiles.
+            for (int i = 0, first = 0; i < plan.Count; i++)
+            {
+                if (plan[i].To - plan[first].From > Scenery || i - first > 5) first = i;
+                var p = plan[i]; p.Scene = first; plan[i] = p;
+            }
             return plans[(k, shots)] = plan;
 
             // When nothing else happens, the same crew stays and turns back to the aircraft.
@@ -163,7 +172,7 @@ namespace Debrief.Core
             float gap = until - at; if (gap <= 0.01f) return;
             // Too short to find anything: the piece before lasts a little longer.
             if (gap < 2.5f && plan.Count > 0) { var p = plan[plan.Count - 1]; p.To = until; plan[plan.Count - 1] = p; at = until; return; }
-            int n = Math.Max(1, (int)Math.Round(gap / 12f)); float each = gap / n;
+            int n = Math.Max(1, (int)Math.Round(gap / 17f)); float each = gap / n;
             for (int i = 0; i < n; i++) plan.Add(new Piece { From = at + i * each, To = i == n - 1 ? until : at + (i + 1) * each });
             at = until;
         }
@@ -175,7 +184,8 @@ namespace Debrief.Core
         {
             var plan = Plan(k, shots); int lo = 0, hi = plan.Count - 1;
             while (lo < hi) { int mid = (lo + hi + 1) / 2; if (plan[mid].From <= t) lo = mid; else hi = mid - 1; }
-            return Of(Cover(k, plan[lo]), t);
+            List<Stand> all = null; for (int i = plan[lo].Scene; i <= lo; i++) all = Cover(k, plan[i], all?[all.Count - 1]);
+            return Of(all, t);
         }
 
         /// <summary>The same for one shot of the director.</summary>
@@ -184,10 +194,11 @@ namespace Debrief.Core
 
         private static Stand Of(List<Stand> all, float t) { for (int i = all.Count - 1; i > 0; i--) if (t >= all[i].From) return all[i]; return all[0]; }
 
-        private List<Stand> Cover(Track k, Piece p)
+        /// <param name="stays">Where the crew stands already. It only moves when it has to.</param>
+        private List<Stand> Cover(Track k, Piece p, Stand stays = null)
         {
             var key = (k, p.From, p.To, p.Shot); if (stands.TryGetValue(key, out var done)) return done;
-            var all = new List<Stand>();
+            var all = new List<Stand>(); stay = stays;
             if (p.Shot == null) all.Add(Along(k, p.From, p.To));
             else
             {
@@ -200,14 +211,22 @@ namespace Debrief.Core
                     else
                     {
                         float split = Math.Max(launch + 2f, hit - 7f); var second = hit - split > 1.5f ? Watch(k, p.Shot, split, p.To, false, true) : null;
-                        if (second != null) { all.Add(Watch(k, p.Shot, p.From, split, true, false)); Rest(all, second, k, p.To); }
+                        if (second != null)
+                        {
+                            var begin = Watch(k, p.Shot, p.From, split, true, false);
+                            // Two places next to each other show the same thing twice. The one that sees the hit has to do then.
+                            if (Vec3.Distance(begin.Place, second.Place) < Apart && land.Sees(second.Place, Up(p.Shot.Shooter ?? p.Shot.Weapon, launch), (p.Shot.Shooter ?? p.Shot.Weapon).Size * 0.6f + 3f)) { second.From = p.From; second.Launch = true; }
+                            else { all.Add(begin); stay = null; }
+                            Rest(all, second, k, p.To);
+                        }
                         else Leave(all, k, p);
                     }
                 }
                 else if (p.Hit) { var one = Watch(k, p.Shot, p.From, p.To, false, true); if (one != null) Rest(all, one, k, p.To); else all.Add(Along(k, p.From, p.To)); }
                 else all.Add(Watch(k, p.Shot, p.From, p.To, true, false));
             }
-            Turned(all, k); heights.Clear(); sights.Clear();
+            stay = null; Turned(all, k); heights.Clear(); sights.Clear();
+            for (int i = 0; i < all.Count; i++) { var last = i > 0 ? all[i - 1] : stays; if (last != null && last.Works && all[i].Works && Vec3.Distance(last.Place, all[i].Place) < 0.5f) all[i].Same = last; }
             return stands[key] = all;
         }
 
@@ -233,7 +252,9 @@ namespace Debrief.Core
                 if (home.ExistsAt(t) && !(t >= home.DestroyedAt) && Vec3.Distance(s.Place, home.At(t).Pos) < 9000f && land.Sees(s.Place, Up(home, t), home.Size * 0.6f + 3f)) seen++;
             if (seen >= 2) { s.Back = leave; return; }
             if (left < 4f || k == s.Shot.Weapon) return;
-            float to = s.To; s.To = leave + 0.6f; all.Add(Along(k, s.To, to));
+            // A new place next to the old one is no change of view, only a jump.
+            float to = s.To; var next = Along(k, leave + 0.6f, to); if (Vec3.Distance(next.Place, s.Place) < Apart) { s.Back = leave; return; }
+            s.To = leave + 0.6f; all.Add(next);
         }
 
         /// <summary>The hit cannot be seen from anywhere: the launch, and then back to whoever fired.</summary>
@@ -245,6 +266,7 @@ namespace Debrief.Core
             for (int i = 0; i < n; i++) all.Add(Along(k, until + i * each, until + (i + 1) * each));
         }
 
+        private Stand stay;   // while a place is looked for: where the crew is already
         private struct Spot { public Vec3 At; public float Near, Weight; public bool Must; }
 
         /// <summary>Beside the way of a unit.</summary>
@@ -324,6 +346,12 @@ namespace Debrief.Core
                 if (ok && nearest >= least) tries.Add((0.6f - 0.5f * Math.Abs((float)Math.Log(Math.Max(1f, away) / room)), at));
             }
             s.Seen = 0f; float best = float.MinValue, all = spots.Sum(p => p.Weight); int looked = 0;
+            if (stay != null && stay.Works)
+            {
+                float here = 0f, far = 0f; bool must = true; foreach (var p in spots) { far = Math.Max(far, Vec3.Distance(stay.Place, p.At)); if (land.Sees(stay.Place, p.At, p.Near)) here += p.Weight; else must &= !p.Must; }
+                // It has to see most of it from there, and not from the other end of the map.
+                if (must && here / all >= 0.6f && far < Math.Max(4500f, room * 9f) && (clear <= 0f || Vec3.Distance(stay.Place, blast) >= clear)) { s.Place = stay.Place; s.Seen = here / all; return; }
+            }
             foreach (var (score, at) in tries.OrderByDescending(x => x.Score))
             {
                 if (score + 6f <= best || ++looked > 60) break;
@@ -414,7 +442,7 @@ namespace Debrief.Core
         // ---- the operator ----
 
         // What a person with a heavy camera on a tripod can do. Everything is in seconds and degrees.
-        private const float Step = 1f / 60f, Fastest = 62f, Reaction = 0.13f, Hold = 1.1f;
+        private const float Step = 1f / 60f, Fastest = 80f, Reaction = 0.1f, Hold = 0.9f;
 
         /// <summary>
         /// Films a stand from beginning to end, as a person would: the camera has weight, a long lens is turned slowly, and zooming
@@ -434,11 +462,19 @@ namespace Debrief.Core
             for (int i = 0; i < n; i++) { float quick = 0f; for (int j = Math.Max(0, i - 6); j < Math.Min(n, i + 36); j += 3) quick = Math.Max(quick, Math.Min(pace[j], 150f)); wish[i] = Math.Max(Narrowest, Math.Min(Widest, Math.Max(wish[i], quick * 0.85f))); }
             var way = goal[0]; var turning = (goal[1] - goal[0]) * (1f / Step); if (turning.Length > Rate(wish[0])) turning = turning.Normalized * Rate(wish[0]);
             // It finds its subject with a wide lens, waits until it has it, and only then zooms in.
-            float open = Math.Max(wish[0], Math.Min(48f, Math.Max(20f, wish[0] * 6f))), lens = (float)Math.Log(open), zooming = 0f;
+            float open = Math.Max(wish[0], Math.Min(48f, Math.Max(20f, wish[0] * 6f))), lens = (float)Math.Log(open), zooming = 0f; bool goes = s.Same != null;
+            // The same operator goes on: from the picture that was on the screen, with the movement that was in the hands.
+            if (goes)
+            {
+                var before = s.Same.Film ?? (s.Same.Film = Filmed(s.Same)); int e = Math.Max(1, Math.Min(before.Length - 1, (int)Math.Round((s.From - s.Same.From) / Step)));
+                // What comes next may be behind the back of the operator. Then a second camera at the same place already has it, and that is a cut.
+                goes = Vec3.Dot(before[e].Way, goal[0]) > 0.57f;
+                if (goes) { way = before[e].Way; turning = (before[e].Way - before[e - 1].Way) * (1f / Step); lens = (float)Math.Log(before[e].Lens); zooming = (lens - (float)Math.Log(before[e - 1].Lens)) / Step; }
+            }
             for (int i = 0; i < n; i++)
             {
                 film[i] = new Frame { Way = way, Lens = (float)Math.Exp(lens) };
-                float now = film[i].Lens, off = Angle(way, goal[i]), want = i * Step < Hold ? open : wish[i];
+                float now = film[i].Lens, off = Angle(way, goal[i]), want = !goes && i * Step < Hold ? open : wish[i];
                 // Out of the picture: open up until it is there again. On the way back from a wreck this shows the land in between.
                 if (off > now * 0.38f) want = Math.Max(want, Math.Min(50f, off * 1.7f));
                 // The zoom: out is quicker than in, because something is about to be missed.
@@ -453,8 +489,8 @@ namespace Debrief.Core
             s.Goal = null; s.Wish = null; return film;
         }
 
-        /// <summary>How fast the camera turns at most with a lens, in radians per second: about one and a half pictures.</summary>
-        private static float Rate(float lens) => Math.Min(Fastest, 1.2f + lens * 1.5f) * (float)Math.PI / 180f;
+        /// <summary>How fast the camera turns at most with a lens, in radians per second: about two pictures.</summary>
+        private static float Rate(float lens) => Math.Min(Fastest, 1.8f + lens * 2f) * (float)Math.PI / 180f;
 
         /// <summary>The picture of a moment. The hands of the operator are not in it yet.</summary>
         public View Show(Stand s, float t)

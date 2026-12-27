@@ -9,7 +9,7 @@ namespace Debrief
     /// <summary>The pilot's seat with the game's own instruments, and the screen of a camera that is gone.</summary>
     internal sealed partial class Theater
     {
-        private Mirror mirror; private string noMirror; private float hudMost; private Track hudMostOf; private float hudMostAt;
+        private Mirror mirror; private string noMirror; private float hudMost; private Track hudMostOf; private float hudMostAt, levelNow;
 
         /// <summary>Whether the game's own head-up display is on the screen now, so that the drawn one is not needed.</summary>
         private bool Mirrored => mirror != null && mirror.HasHud && mirror.Belongs(rig.Subject);
@@ -26,27 +26,45 @@ namespace Debrief
 
         private void Instruments(Vector3 origin)
         {
-            if (!InCockpit) { mirror?.Rest(); return; }
-            Fit(); if (mirror == null) return;
+            if (!InCockpit) { mirror?.Rest(); Seek(origin); return; }
+            Fit(); Seek(origin); if (mirror == null) return;
             var k = rig.Subject; var p = k.At(time); var rot = U.Q(p.Rot); float s = Screen.width / W;
             Vector2? Dot(Vector3 way) => Seen(way, out var at) ? new Vector2(at.x * s, Screen.height - at.y * s) : (Vector2?)null;
-            try { mirror.Show(Read(k, p, rot), time, Settings.Hud.Value, Dot(rot * Vector3.forward), Dot(U.V(p.Vel)), rig.Rotation.eulerAngles.z, rig.Lens); }
+            // How much something leans follows from where its top is in the picture. Angles read from a rotation jump by half a turn when the nose
+            // goes through straight up or down, and with them the whole display.
+            var nose = rot * Vector3.forward; var middle = Dot(nose);
+            float Leans(Vector3 up, float otherwise) => middle is Vector2 a && Dot(nose + up * 0.02f) is Vector2 b && (b - a).sqrMagnitude > 1e-4f ? Mathf.Atan2(a.x - b.x, b.y - a.y) * Mathf.Rad2Deg : otherwise;
+            float lean = Leans(rot * Vector3.up, 0f); if (Mathf.Abs(nose.y) < 0.998f) levelNow = Leans(Vector3.up, levelNow);
+            try { mirror.Show(Read(k, p, rot), time, Settings.Hud.Value, middle, Dot(U.V(p.Vel)), lean, levelNow, rig.Lens); }
             catch (Exception e) { noMirror = k.ModelKey; mirror.Destroy(); mirror = null; Plugin.Log.LogWarning("The game's instruments stopped working, so the drawn ones are used: " + e); }
         }
-        private void NoInstruments() { mirror?.Destroy(); mirror = null; noMirror = null; carried.Clear(); hudMostOf = null; }
+        private void NoInstruments() { mirror?.Destroy(); mirror = null; noMirror = null; carried.Clear(); machines.Clear(); NoSeeker(); hudMostOf = null; }
 
         private Reading Read(Track k, Core.Pose p, Quaternion rot)
         {
-            var turn = rot.eulerAngles; var into = Quaternion.Inverse(rot) * U.V(p.Vel); float speed = p.Vel.Length, load = k.LoadFactor(time);
+            var turn = rot.eulerAngles; var into = Quaternion.Inverse(rot) * U.V(p.Vel); float speed = p.Vel.Length, load = 0f; for (int i = -2; i <= 2; i++) load += k.LoadFactor(time + i * 0.05f) * 0.2f;
             if (hudMostOf != k || time < hudMostAt) { hudMostOf = k; hudMost = 1f; for (float t = k.Start + 1f; t < time; t += 0.5f) hudMost = Mathf.Max(hudMost, k.LoadFactor(t)); }
             hudMost = Mathf.Max(hudMost, load); hudMostAt = time;
             k.ControlsAt(time, out var c); bool gear = k.GearDown(time, out float since); var now = k.StatusAt(time); var (weapon, rounds) = now is Status w && w.Weapon != "" ? (w.Weapon, w.Rounds) : Guessed(k);
+            // The engine answers late to the throttle, and its heat with it.
+            var m = MachineOf(k); float open = 0f; for (int i = 0; i < 12; i++) open += (k.ControlsAt(time - i * 0.12f, out var had) ? had.Throttle : c.Throttle) / 12f;
+            float mass = m.Empty > 0f ? m.Empty + m.Fuel * (now != null && now.Value.Fuel >= 0f ? now.Value.Fuel : 1f) : 0f; if (mass > 0f) for (int i = 0; i < m.Weapons.Count; i++) if (!k.IsSpent(i, time)) mass += m.Weapons[i];
+            float heat = Mathf.Lerp(m.Cool, m.Hot, open) + (m.BurnerTo > m.BurnerFrom ? m.Burner * Mathf.InverseLerp(m.BurnerFrom, m.BurnerTo, open) : 0f);
             return new Reading
             {
+                Heat = heat, Mass = mass, Shaft = m.Power > 0f, Push = mass <= 0f ? 0f : m.Power > 0f ? m.Power * 0.001f / mass : m.Thrust / (mass * 9.81f),
                 Speed = speed, Height = p.Pos.Y, OverGround = AboveGround(p), Climb = p.Vel.Y, Heading = turn.y, Pitch = -Mathf.DeltaAngle(0f, turn.x), Roll = turn.z, Angle = speed > 1f ? Mathf.Atan2(-into.y, into.z) * Mathf.Rad2Deg : 0f,
                 Load = load, MostLoad = hudMost, Mach = Mach(speed, p.Pos.Y), Throttle = c.Throttle, Brake = c.Brake, Axis = c.Axis, Fuel = now?.Fuel ?? -1f, Flares = now?.Flares ?? -1, Hour = rec.Skies.Count > 0 ? rec.SkyAt(time).Hour : float.NaN, Clock = time,
                 GearDown = gear, SinceGear = since, Drift = into, Weapon = weapon, Rounds = rounds, Sets = Sets(k), Contacts = Contacts(k, p, turn.y)
             };
+        }
+
+        private readonly Dictionary<Track, GameBridge.Machine> machines = new Dictionary<Track, GameBridge.Machine>();
+        private GameBridge.Machine MachineOf(Track k)
+        {
+            if (machines.TryGetValue(k, out var m)) return m;
+            try { m = GameBridge.MachineOf(puppets.Models.TryGetValue(k.ModelKey, out var g) ? g : null, k.Loadout); } catch (Exception e) { m = new GameBridge.Machine { Weapons = new List<float>() }; Plugin.Log.LogWarning("The weight of " + k.TypeLabel + " is not known: " + e.Message); }
+            return machines[k] = m;
         }
 
         // ---- weapons ----
@@ -113,6 +131,9 @@ namespace Debrief
             float end = Mathf.Min(k.End, k.LastSample); if (!float.IsNaN(k.DestroyedAt)) end = Mathf.Min(end, k.DestroyedAt); else if (end >= rec.Duration - 0.5f) return false;
             since = time - end; return since > 0f;
         }
+
+        /// <summary>The camera is bolted to the aircraft, or its pilot looks out of it.</summary>
+        private bool Attached => rig.Strike == null && (rig.Kind == CameraKind.Cockpit || rig.Kind == CameraKind.Nose);
 
         private Texture2D snow; private GUIStyle large, middling;
         private void NoSignal(float since)

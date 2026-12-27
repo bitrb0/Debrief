@@ -143,6 +143,9 @@ namespace Debrief
         /// <summary>Where the pilot's eyes are in an aircraft, or nothing when that is not known (yet).</summary>
         public Vector3? EyeOf(Track track) => track != null && moving.TryGetValue(track, out var rig) ? rig.Eye : null;
 
+        /// <summary>Where a camera beside the canopy sits, and where the pilot's eyes are from there. Nothing for what has no cockpit.</summary>
+        public (Vector3 At, Vector3 Eye)? PerchOf(Track track) => track != null && moving.TryGetValue(track, out var rig) && rig.Eye is Vector3 eye && rig.Perch is Vector3 at ? (at, eye) : ((Vector3, Vector3)?)null;
+
         private Rig seat;
         /// <summary>Shows one aircraft from the inside, and whichever was before from the outside again.</summary>
         public void Sit(Track track)

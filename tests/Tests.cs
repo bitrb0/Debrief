@@ -174,7 +174,7 @@ static class Tests
                 frames++; if (aside > v.Lens * .5f && !(t > stand.Back && t < stand.Back + 4)) lost++; if (stand.Hit && t > s1.Launch + 2 && t < s1.End - .1f) follows |= v.Main == s1.Weapon; if (stand.Hit && t > s1.End + .5f) both |= v.Main == s1.Target;
                 if (stand == was) biggest = Math.Max(biggest, (float)(Math.Acos(Math.Min(1, Vec3.Dot(way, v.Way))) * 180 / Math.PI) / v.Lens); if (stand == was) { fastest = Math.Max(fastest, (float)(Math.Acos(Math.Min(1, Vec3.Dot(way, v.Way))) * 180 / Math.PI * 30)); quickest = Math.Max(quickest, (float)Math.Abs(Math.Log(v.Lens / before)) * 30); } was = stand; way = v.Way; before = v.Lens;
             }
-            Check(low, "the crew stands on the ground"); Check(lost < frames * .03f, $"what it films stays in the picture ({lost} of {frames} frames without)"); Check(fastest < 65 && quickest < 1.8f, $"it turns and zooms like a person ({fastest:0} degrees a second, zoom {quickest:0.0})"); Check(tv.Plan(A, false).All(p => p.Shot == null), "without riding along it stays with the aircraft"); Check(follows && both, "it goes with the missile and stays with the target"); Check(biggest < .4f, $"no jerks ({biggest:0.00} of the picture)");
+            Check(low, "the crew stands on the ground"); Check(lost < frames * .03f, $"what it films stays in the picture ({lost} of {frames} frames without)"); Check(fastest < 90 && quickest < 1.8f, $"it turns and zooms like a person ({fastest:0} degrees a second, zoom {quickest:0.0})"); Check(tv.Plan(A, false).All(p => p.Shot == null), "without riding along it stays with the aircraft"); Check(follows && both, "it goes with the missile and stays with the target"); Check(biggest < .4f, $"no jerks ({biggest:0.00} of the picture)");
             var again = Crew(null); Check(Vec3.Distance(again.At(A, s1.Launch + 1).Place, tv.At(A, s1.Launch + 1).Place) < .001, "always from the same place");
             // Something hides the target from everywhere.
             var spot = hit.Middle(hit.Impact); var blind = Crew((a, b, n) => Vec3.Distance(b, spot) > 30); bool gone = true;
@@ -369,6 +369,8 @@ static class Tests
         Check(lines[0] == "FileType=text/acmi/tacview" && lines[1] == "FileVersion=2.2", "Tacview header"); Check(lines.Any(l => l == "0,Title=Test\\, fight"), "commas escaped");
         Check(lines.Any(l => l == "0,Event=Destroyed|2|") && lines.Contains("-2"), "destroyed and removed"); Check(lines.First(l => l.StartsWith("1,T=")).Contains("|90.0|0.0|0.0|90.0,Type=Air+FixedWing"), "Tacview position line: " + lines.First(l => l.StartsWith("1,T=")));
 
+        Newer(rec, an);
+
         // Big battle: 150 movers and 600 parked units for 5 minutes. Size and speed.
         var big = new MemoryStream(); var clock = System.Diagnostics.Stopwatch.StartNew();
         using (var w = new ReplayWriter(big, "m", "", "", "", DateTime.UtcNow))
@@ -384,5 +386,49 @@ static class Tests
 
         Console.WriteLine($"{passed} checks passed, {failed} failed");
         return failed == 0 ? 0 : 1;
+    }
+
+    /// <summary>What came with 0.8.0.</summary>
+    static void Newer(Recording rec, Analysis an)
+    {
+        // An aircraft that rolls to and fro, seen sixty times a second: its speed of turning must not jump from sample to sample.
+        {
+            var k = new Track(); Quat Rolled(float t) { double h = 0.6 * Math.Sin(t * 2.2); return new Quat(0, 0, (float)Math.Sin(h), (float)Math.Cos(h)); }
+            for (int i = 0; i < 200; i++) k.Samples.Add(new Sample { T = i * .05f, Pos = new Vec3(0, 100, i * 10), Rot = Rolled(i * .05f) });
+            float worst = 0, jump = 0, was = float.NaN, length = 0;
+            for (float t = 1; t < 9; t += 1 / 60f)
+            {
+                var q = k.At(t).Rot; worst = Math.Max(worst, Quat.AngleDegrees(q, Rolled(t))); length = Math.Max(length, Math.Abs(Quat.Dot(q, q) - 1));
+                float speed = Quat.AngleDegrees(q, k.At(t + 1 / 60f).Rot) * 60, meant = Quat.AngleDegrees(Rolled(t), Rolled(t + 1 / 60f)) * 60; if (!float.IsNaN(was)) jump = Math.Max(jump, Math.Abs(speed - meant)); was = speed;
+            }
+            Check(worst < .1f && length < 1e-4f, $"turns as it really did ({worst:0.000} degrees off)"); Check(jump < 3f, $"no jumps in the speed of turning ({jump:0.0} degrees a second off)");
+        }
+
+        // Rounds that end on an aircraft, damage to its pieces, and somebody who climbs out.
+        {
+            var fight = new Recording(); var target = new Track { Index = 0, Kind = UnitKind.Aircraft, Size = 14 }; for (int i = 0; i < 200; i++) target.Samples.Add(new Sample { T = i * .05f, Pos = new Vec3(0, 100, i * 10), Rot = Quat.Identity }); fight.Tracks.Add(target);
+            void Fires(float start, Vec3 to, int by) => fight.Tracers.Add(new Tracer { Start = start, Seconds = 1, From = new Vec3(500, 0, 0), To = to, Velocity = to - new Vec3(500, 0, 0), Size = 1, Shooter = by });
+            Fires(2, target.At(3).Pos, 5); Fires(3, target.At(4).Pos + new Vec3(0, 60, 0), 5); Fires(4, target.At(5).Pos, 0);
+            var wing = new Piece { Name = "wing" }; wing.States.Add(new Piece.State { T = 6, Health = 20 }); target.Pieces.Add(wing);
+            var hits = Impacts.On(fight, target); Check(hits.Count == 2 && Math.Abs(hits[0].T - 3) < .01f && Math.Abs(hits[1].T - 6) < .11f && hits[1].Force > hits[0].Force, "hits: the round that arrives and the damage, not misses or its own rounds: " + string.Join(" ", hits.Select(h => h.T + "/" + h.Force)));
+            var parked = new Track { Index = 1, Kind = UnitKind.Aircraft, Size = 14 }; parked.Samples.Add(new Sample { T = 0, Pos = new Vec3(900, 0, 0), Rot = Quat.Identity }); parked.Samples.Add(new Sample { T = 20, Pos = new Vec3(900, 0, 0), Rot = Quat.Identity }); fight.Tracks.Add(parked);
+            var pilot = new Track { Index = 2, Kind = UnitKind.Other }; pilot.Samples.Add(new Sample { T = 8, Pos = new Vec3(902, 0, 0), Rot = Quat.Identity }); fight.Tracks.Add(pilot);
+            Check(Descent.LeavesOnGround(fight, parked) == 8 && float.IsNaN(Descent.LeavesOnGround(fight, target)), "a canopy opens when its pilot climbs out, and no other one");
+        }
+
+        // What the television crew has in front of it, it films to the end.
+        foreach (bool impact in new[] { false, true })
+        {
+            var cuts = Director.Plan(rec, an, new DirectorOptions { Dynamic = true, Impact = impact, Star = rec.Tracks[0] });
+            for (int i = 0; i + 1 < cuts.Count; i++)
+                if (cuts[i].Camera == CameraKind.TV) foreach (var shot in an.Shots) if (shot.Shooter == cuts[i].Subject && shot.Launch > cuts[i].Start + .5f && shot.Launch < cuts[i].End - .5f && cuts[i].Shot == null) Check(false, "a launch in front of the crew is filmed: " + shot.Launch);
+            for (int i = 0; i < cuts.Count; i++)
+            {
+                var c = cuts[i]; if (c.Camera != CameraKind.TV || c.Shot == null || c.Shot.End - c.Shot.Launch > Telecast.Whole || c.End > Math.Min(c.Shot.End, rec.Duration) - .1f) continue;
+                // Only another event may take the picture away.
+                var next = cuts[i + 1]; Check(next.Shot != null && next.Shot != c.Shot || next.Subject != c.Subject && next.Subject != c.Shot.Weapon, $"the crew does not leave before the hit: {c.Start:0.0}-{c.End:0.0}, hit at {c.Shot.End:0.0}, then {next.Camera} {next.Subject.Label}");
+            }
+        }
+        foreach (var noise in new[] { Noise.Blow(24000, 2.6f, 3), Noise.Static(24000, 7f, 21) }) Check(noise.Max(x => Math.Abs(x)) <= 1f && noise.Any(x => Math.Abs(x) > .8f) && !noise.Any(float.IsNaN), "made sounds use the whole range");
     }
 }

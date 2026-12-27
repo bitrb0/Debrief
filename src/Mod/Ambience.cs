@@ -31,7 +31,7 @@ namespace Debrief
             AudioSource Own(string name, float[] sound)
             {
                 var clip = AudioClip.Create("Debrief " + name, sound.Length, 1, Rate, false); clip.SetData(sound, 0); made.Add(clip);
-                var s = speaker(name); s.clip = clip; s.loop = true; s.spatialBlend = 0f; s.volume = 0f; s.outputAudioMixerGroup = GameBridge.Mixer(false); return s;
+                var s = speaker(name); s.clip = clip; s.loop = true; s.spatialBlend = 0f; s.volume = 0f; s.outputAudioMixerGroup = GameBridge.Mixer(false); s.gameObject.AddComponent<Boost>().Gain = 1.8f; return s;
             }
             calm = Own("Calm air", Noise.Wind(Rate, 23f, 11)); surf = Own("Shore", Noise.Surf(Rate, 31f, 5)); sea = Own("Open water", Noise.Lap(Rate, 19f, 8));
             // Engines and wheels of aircraft that are parked somewhere belong to those aircraft, even where the game keeps them apart from any unit.
@@ -62,8 +62,8 @@ namespace Debrief
             float outside = inside ? 0f : volume, dt = Mathf.Min(Time.unscaledDeltaTime, 0.1f);
             var air = GameBridge.Wind; float high = ear.y - origin.y, thin = Mathf.Exp(-Mathf.Max(0f, high) / 9000f), rush = Mathf.Clamp01((speed - air).magnitude / 340f);
             // A camera that moves is in a stream of air, as the game does it for its own outside cameras. One that stands still only hears a breeze.
-            if (wind != null) { gust = Mathf.MoveTowards(gust, Mathf.Clamp01((rush - 0.03f) * 1.03f) * thin, dt * 0.8f); Set(wind, gust * outside, gust * 0.5f + 0.5f); }
-            still = Mathf.MoveTowards(still, (0.16f + Mathf.Clamp(air.magnitude * 0.012f, 0f, 0.16f)) * thin * Mathf.Clamp01(1f - rush * 3f), dt * 0.3f);
+            if (wind != null) { gust = Mathf.MoveTowards(gust, Mathf.Clamp01((rush - 0.03f) * 1.03f) * thin, dt * 0.8f); Set(wind, Mathf.Sqrt(gust) * outside, gust * 0.5f + 0.5f); }
+            still = Mathf.MoveTowards(still, (0.6f + Mathf.Clamp(air.magnitude * 0.03f, 0f, 0.4f)) * thin * Mathf.Clamp01(1f - rush * 3f), dt * 0.3f);
             Set(calm, still * (0.6f + 0.8f * Mathf.PerlinNoise(t * 0.12f, 4.2f)) * outside, 0.95f + 0.15f * Mathf.PerlinNoise(t * 0.08f, 2.6f));
             float real = Time.unscaledTime; if (real - lookedAt > 0.5f || (ear - origin - lastLook).sqrMagnitude > 400f && real - lookedAt > 0.1f) { lookedAt = real; lastLook = ear - origin; wished = Shore(ear - origin, origin, out wishedOpen); }
             lap = Mathf.MoveTowards(lap, wished, dt * 0.6f); open = Mathf.MoveTowards(open, wishedOpen, dt * 0.4f); Set(surf, lap * outside, 1f); Set(sea, open * outside, 1f);
@@ -91,8 +91,8 @@ namespace Debrief
                 var way = Quaternion.Euler(0f, i * 45f, 0f) * Vector3.forward;
                 for (int r = 1; r < rings.Length && rings[r] < near; r++) if (Wet(at + way * rings[r]) != here) { near = (rings[r - 1] + rings[r]) * 0.5f; break; }
             }
-            float high = Mathf.Clamp01(1f - at.y / 400f), shore = float.IsPositiveInfinity(near) ? 0f : 0.7f * Mathf.Pow(1f - near / rings[rings.Length - 1], 2f);
-            if (here) open = 0.3f * high * high * (1f - 0.6f * Mathf.Clamp01(shore * 2f));
+            float high = Mathf.Clamp01(1f - at.y / 400f), shore = float.IsPositiveInfinity(near) ? 0f : Mathf.Pow(1f - near / rings[rings.Length - 1], 1.5f);
+            if (here) open = 0.8f * high * high * (1f - 0.6f * Mathf.Clamp01(shore * 2f));
             return shore * high * high;
         }
     }

@@ -29,6 +29,7 @@ namespace Debrief
         {
             if (!Painting) return;
             if (Lost(out float since)) { NoSignal(since); return; }
+            Inset();
             if (!Settings.Hud.Value) return;
             bool cockpit = InCockpit; if (!cockpit && !GunCamera) return;
             var k = rig.Subject; var p = k.At(time);

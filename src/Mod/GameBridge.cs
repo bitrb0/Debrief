@@ -82,6 +82,11 @@ namespace Debrief
             Need("Turbojet", "interiorSpoolSound"); Need("Turbofan", "interiorSpoolSound"); foreach (var n in new[] { "DuctedFan", "PropFan", "RotorShaft", "ConstantSpeedProp" }) Need(n, "interiorSound");
             Need("LandingGear", "wheels", "wheelRadius", "steering", "steeringLock", "steeringSpeed"); Need("GroundVehicle", "wheels", "wheelRadius"); Need("Cockpit", "joysticks", "throttles"); Need("Pilot", "skinnedMeshRenderer");
             Need("PlayerSettings", "defaultFoV", "hudColorR", "hudColorG", "hudColorB"); Need("TreeRenderer", "PositionData", "mesh"); if (unit != null) Note("Unit.cockpitViewPoint", Member(unit, "cockpitViewPoint") != null); Need("WeaponInfo", "shortName", "weaponName"); if (mount != null) Note("WeaponMount.info", Member(mount, "info") != null);
+            // The target camera, canopies that open, and what the cockpit screen says about heat and weight (0.8.0).
+            Need("GameAssets", "targetCam", "targetScreenCanvas"); Need("TargetCam", "camMountForward", "camMountRear"); Need("TargetScreenUI", "typeText", "pilotText", "distance", "heading", "altitude", "rel_altitude", "speed", "rel_speed", "noLock", "magText", "modeText", "bearingText", "gridText", "bearingImg", "targetLockBox", "bottomLeft", "targetBoxSprite", "friendlyBoxSprite", "gunCCIPDisplay", "aimingBoxBgd", "aimingBoxImg", "aimingDotImg");
+            Need("Canopy", "canopyHinges", "openSpeed"); Need("DynamicMap", "i", "gridLabels"); Need("GridLabels"); Note("GridLabels.GetGridPosition", MethodOf("GridLabels", "GetGridPosition") != null); Need("ColorTheme", "HudUnitFriendly", "HudUnitHostile");
+            foreach (var n in new[] { "DistanceReading", "WeightReading", "PowerToWeightReading" }) Note("UnitConverter." + n, MethodOf("UnitConverter", n) != null); if (level != null) Note("LevelInfo.GetAmbientLight", Member(level, "GetAmbientLight") != null);
+            Need("UnitPart", "mass"); Need("FuelTank", "fuelCapacity"); Need("Turbojet", "maxThrust"); Need("Turbofan", "staticThrust"); Need("JetNozzle", "IRMin", "IRMax", "afterburners"); Need("TurbineEngine", "maxPower", "IRMin", "IRMax"); Need("WeaponMount", "mass"); Need("StatusGauges", "irLevelGauge", "massValue", "twrValue");
             // Turrets, tracks, water that moves, and the game's own instruments (0.7.9).
             Need("Turret", "traverseAngle", "elevationAngle", "elevationTransform", "alignmentType", "traverseRate", "traverseRange", "elevationRate", "minElevation", "maxElevation"); Need("GroundVehicle", "tracks");
             Need("WeaponManager", "currentWeaponStation"); Need("WeaponStation", "WeaponInfo", "Ammo"); Need("WeaponInfo", "weaponIcon"); Need("FlareEjector", "ammo"); if (unit != null) Need("Aircraft", "GetFuelLevel");
@@ -274,6 +279,47 @@ namespace Debrief
         {
             if (theme == null) types.TryGetValue("ThemeManager", out theme);
             return Read(Read(theme == null ? null : Read(theme, null, "Active"), "ColorTheme"), name) is Color c && c.r + c.g + c.b > 0.1f ? c : otherwise;
+        }
+
+        /// <summary>The game's target camera and the lettering over its picture.</summary>
+        public static (GameObject Camera, GameObject Canvas) TargetCamera { get { var i = Read(assets, null, "i"); return (Read(i, "targetCam") as GameObject, Read(i, "targetScreenCanvas") as GameObject); } }
+
+        /// <summary>How bright the day is, as the target camera measures it.</summary>
+        public static float Daylight => Read(Read(level, null, "i"), "GetAmbientLight") is float f ? f : 0.4f;
+
+        private static MethodInfo grid; private static ConstructorInfo spot;
+        /// <summary>The square on the game's map in which a place is, or nothing.</summary>
+        public static string GridOf(Vector3 at)
+        {
+            var labels = types.TryGetValue("DynamicMap", out var map) ? Read(Read(map, null, "i"), "gridLabels") : null; if (IsGone(labels)) return "";
+            if (grid == null) { grid = labels.GetType().GetMethod("GetGridPosition", Any); spot = grid?.GetParameters()[0].ParameterType.GetConstructor(new[] { typeof(Vector3) }); }
+            try { return grid == null || spot == null ? "" : grid.Invoke(labels, new[] { spot.Invoke(new object[] { at }) }) as string ?? ""; } catch (TargetInvocationException) { return ""; }
+        }
+
+        /// <summary>What an aircraft weighs, how hard it pushes and how hot it gets. Zero: not known.</summary>
+        internal struct Machine { public float Empty, Fuel, Thrust, Power, Cool, Hot, Burner, BurnerFrom, BurnerTo; /// <summary>For each weapon, in the order in which the recording counts them.</summary>
+            public List<float> Weapons; }
+
+        public static Machine MachineOf(GameObject model, string loadout)
+        {
+            var m = new Machine { Weapons = new List<float>() }; if (model == null) return m;
+            foreach (var p in Find(model, "UnitPart")) m.Empty += Mathf.Max(0f, Value(p, "mass"));
+            foreach (var t in Find(model, "FuelTank")) m.Fuel += Mathf.Max(0f, Value(t, "fuelCapacity"));
+            foreach (var e in Find(model, "Turbojet")) m.Thrust += Value(e, "maxThrust"); foreach (var e in Find(model, "Turbofan")) m.Thrust += Value(e, "staticThrust");
+            foreach (var n in Find(model, "JetNozzle"))
+            {
+                if (m.Hot <= 0f) { m.Cool = Value(n, "IRMin"); m.Hot = Value(n, "IRMax"); foreach (var a in List(n, "afterburners")) { m.Burner += Value(a, "IRIntensity"); m.BurnerFrom = Value(a, "throttleStart"); m.BurnerTo = Value(a, "throttleEnd"); } }
+                foreach (var a in List(n, "afterburners")) m.Thrust += Value(a, "thrust");
+            }
+            foreach (var e in Find(model, "TurbineEngine")) { m.Power += Value(e, "maxPower"); if (m.Hot <= 0f) { m.Cool = Value(e, "IRMin"); m.Hot = Value(e, "IRMax"); } }
+            var known = Read(encyclopedia, null, "WeaponLookup") as IDictionary;
+            foreach (var line in loadout.Split('\n'))
+            {
+                var f = line.Split('\t'); if (f.Length != 3 || known == null || !known.Contains(f[2])) continue;
+                float all = Mathf.Max(0f, Value(known[f[2]], "mass")); var own = new List<GameObject>(); if (Read(known[f[2]], "prefab") is GameObject prefab && prefab != null) own.AddRange(WeaponsIn(prefab));
+                if (own.Count == 0) m.Empty += all; else foreach (var w in own) m.Weapons.Add(all / own.Count);
+            }
+            return m;
         }
 
         private static readonly Dictionary<string, Func<float, string>> units = new Dictionary<string, Func<float, string>>();

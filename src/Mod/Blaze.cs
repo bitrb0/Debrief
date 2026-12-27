@@ -12,7 +12,7 @@ namespace Debrief
     /// </summary>
     internal sealed class Blaze
     {
-        private const float Memory = 25f;   // how far back smoke that is still in the air can have started
+        private const float Memory = 25f;   // how far back smoke that is still in the air can have started, at most
 
         private sealed class Part
         {
@@ -24,8 +24,9 @@ namespace Debrief
         private readonly List<Part> parts = new List<Part>();
         private readonly List<ParticleSystem> tops = new List<ParticleSystem>(), emitters = new List<ParticleSystem>();
         private readonly Func<float, Core.Pose> path;
-        private readonly Vector3 wind; private readonly Light light; private readonly float bright, lightFor, from, until;
-        private float shown = float.NaN; private bool stopped;
+        private readonly Vector3 wind; private readonly Light light; private readonly float bright, lightFor, from, until, hangs;
+        private readonly Renderer[] pictures; private readonly bool chunks;
+        private float shown = float.NaN; private bool stopped, seen = true;
 
         /// <summary>Seconds after its start when there is nothing left to see.</summary>
         public float Lasts { get; }
@@ -59,13 +60,18 @@ namespace Debrief
             {
                 p.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
                 var main = p.main; main.playOnAwake = false; main.stopAction = ParticleSystemStopAction.None;
-                if (onMap.Contains(p) || main.simulationSpace == ParticleSystemSimulationSpace.World) { main.simulationSpace = ParticleSystemSimulationSpace.Custom; main.customSimulationSpace = world; }
+                // The debris that lies around afterwards belongs to the ground. Left as part of the wreck, the whole pile would go wherever that
+                // goes, stiff as a board. The same goes for anything else that falls or stays for long.
+                bool chunk = p.GetComponent<ParticleSystemRenderer>() is ParticleSystemRenderer look && look != null && look.renderMode == ParticleSystemRenderMode.Mesh;
+                float lives = main.startLifetime.Evaluate(0, 1); hangs = Mathf.Max(hangs, lives); chunks |= chunk;
+                if (chunk || lives > 2.5f || main.gravityModifier.Evaluate(0, 1) > 0.01f || onMap.Contains(p) || main.simulationSpace == ParticleSystemSimulationSpace.World) { main.simulationSpace = ParticleSystemSimulationSpace.Custom; main.customSimulationSpace = world; }
                 p.useAutoRandomSeed = false; p.randomSeed = seed++ | 1u;
                 if (p.emission.enabled) emitters.Add(p);
                 if (p.transform.parent == null || p.transform.parent.GetComponentInParent<ParticleSystem>(true) == null) tops.Add(p);
                 longest = Mathf.Max(longest, (main.loop ? 900f : main.duration + main.startDelay.Evaluate(0, 1)) + main.startLifetime.Evaluate(0, 1));
             }
             Lasts = Mathf.Min(longest, until - from + 40f);
+            hangs = Mathf.Clamp(hangs + 1f, 3f, Memory); pictures = shell.GetComponentsInChildren<Renderer>(true).Where(r => r.enabled).ToArray();
             shell.transform.SetParent(world, false);
             shell.SetActive(false);
         }
@@ -73,21 +79,41 @@ namespace Debrief
         /// <summary>Whether this moment comes right after the one on screen. Anything else has to be worked out from the start.</summary>
         public bool Follows(float t) => t >= shown && t - shown < 1f;
 
-        public void Hide() { if (shell != null && shell.activeSelf) shell.SetActive(false); shown = float.NaN; }
+        /// <summary>How far back in time this moment is from the one on screen, when it plays backwards. 0 when it does not.</summary>
+        public float Behind(float t) => !working && shown - t is float s && s > 0f && s < 4f ? s : 0f;
+
+        public void Hide() { if (shell != null && shell.activeSelf) shell.SetActive(false); shown = float.NaN; working = false; }
         public void Destroy() { if (shell != null) Object.Destroy(shell); }
 
-        public void Show(float t)
+        private bool working;
+        private void See(bool on) { if (seen == on) return; seen = on; foreach (var r in pictures) if (r != null) r.enabled = on; }
+
+        /// <summary>
+        /// Shows the fire at a moment. When that is not the next moment, everything since the oldest smoke still in the air has to be
+        /// worked out first. That stops when the time is up and goes on in the next frame; until it is done, the fire is not shown.
+        /// </summary>
+        /// <param name="late">Whether the time for this frame is used up.</param>
+        public void Show(float t, Func<bool> late)
         {
             if (!shell.activeSelf) shell.SetActive(true);
-            if (!Follows(t))
+            if (!Follows(t) && !(working && t >= shown && t - shown < Memory * 2f))
             {
-                stopped = false;
+                stopped = false; working = true;
                 foreach (var p in emitters) { var e = p.emission; e.enabled = true; }
-                // One big step up to where the oldest smoke still in sight began, then small ones.
-                shown = Mathf.Max(from, t - Memory);
+                // One big step up to where the oldest smoke still in sight began, then small ones. Debris has to hit the ground on its way, so
+                // that is followed from the beginning if it is recent.
+                shown = chunks && t - from < Memory ? from : Mathf.Max(from, t - hangs);
                 Step(shown, shown - from, true);
-                float speed = path(t).Vel.Length, step = speed > 15f ? 0.1f : 0.5f;
-                while (t - shown > step) Step(shown + step, step, false);
+            }
+            if (working)
+            {
+                while (t - shown > 0.05f)
+                {
+                    float speed = path(shown).Vel.Length, step = chunks && shown - from < 6f ? 0.08f : speed > 15f ? t - shown > 8f ? 0.25f : 0.12f : 0.5f;
+                    Step(Mathf.Min(t, shown + step), Mathf.Min(t - shown, step), false);
+                    if (t - shown > 0.05f && late()) { See(false); if (light != null) light.enabled = false; return; }
+                }
+                working = false; See(true);
             }
             if (t > shown) Step(t, t - shown, false);
             if (light == null) return;

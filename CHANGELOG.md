@@ -6,7 +6,8 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 
 | Version | Date (US Eastern) | Recording format | Main change | Result in the game |
 | --- | --- | --- | --- | --- |
-| 0.7.9 | 26 Dec 2026 | 8 | The game's own HUD in the cockpit, turrets and tracks, human TV camera, new sounds | Not tested yet |
+| 0.8.0 | 27 Dec 2026 | 8 | Target camera, Canopy camera, loud explosions and hits, moving canopies | Not tested yet |
+| 0.7.9 | 26 Dec 2026 | 8 | The game's own HUD in the cockpit, turrets and tracks, human TV camera, new sounds | Mostly passed; doubled pitch ladder and flicker in the HUD, the TV camera rarely followed missiles, explosions, gunfire and ambience too quiet, crashes sounded like scraping, debris moved as one clump, some freezes |
 | 0.7.8 | 26 Dec 2026 | 7 | Fuller sound, working suspension, looser cameras, colored HUD markers | Mostly passed; explosions all sounded alike, sea and wind sounded like a fan, the TV camera moved too fast and stared at wrecks, and the director showed little else |
 | 0.7.7 | 26 Dec 2026 | 7 | TV camera on the ground that follows launches to the target | Passed; TV camera "perfect", but it could film through trees, swung too fast between missiles of a salvo, and sound was too quiet |
 | 0.7.6 | 26 Dec 2026 | 7 | Cockpit and gun camera prototypes, moving wheels and nozzles, pins | Passed (tested as part of 0.7.7); haze flickered, and the director's chase view looked the wrong way |
@@ -28,6 +29,15 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 **Sharing recordings:** a version opens its own recording format and all older ones, but not newer ones. Everyone watching a recording should have the version that made it, or a later one.
 
 ## Versions
+
+### 0.8.0
+- **Added:** the target camera works on the cockpit screen, and in a corner of the Nose view. It can be turned off.
+- **Added:** Canopy camera (9), a wide view from behind the pilot's shoulder. The director uses it too.
+- **Added:** heat, mass and thrust on the cockpit screen, canopies that open and close, and sounds of rounds and fragments that hit the followed aircraft.
+- **Changed:** explosions, gunfire, crashes and ambience are much louder. Blasts and crashes have a deep blow, and scraping only starts afterwards.
+- **Changed:** the TV camera turns a little faster, films a launch in front of it through to the hit, stays at one place for longer, and does not cut between places close together.
+- **Changed:** the Front camera is as loose as the wing camera. The nose camera's sound turns to static at the moment it is lost.
+- **Fixed:** doubled pitch ladder, flicker and stutter of the cockpit display, debris that moved as one rigid clump, engine sounds that changed in steps, and freezes from smoke and fire after camera cuts.
 
 ### 0.7.9
 - **Added:** the Cockpit view shows a copy of the game's own head-up display with the selected weapon, and the cockpit screens work.

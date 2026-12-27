@@ -33,6 +33,9 @@ namespace Debrief
             shell.SetActive(true);
         }
 
+        /// <summary>Whether this moment comes right after the one on screen, which takes next to no time to show.</summary>
+        public bool Follows(float age) => age >= 0f && shown >= 0f && age >= shown && age - shown <= 1f;
+
         public void Show(float age)
         {
             bool on = age >= 0;

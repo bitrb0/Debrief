@@ -14,6 +14,18 @@ namespace Debrief.Core
         public readonly float Opens = float.PositiveInfinity, SeatGone = float.PositiveInfinity, Lands = float.PositiveInfinity;
         private readonly Track pilot;
 
+        /// <summary>When somebody climbed out of an aircraft that stood on the ground, or NaN.</summary>
+        public static float LeavesOnGround(Recording rec, Track k)
+        {
+            float first = float.NaN;
+            foreach (var p in rec.Tracks)
+            {
+                if (p.Kind != UnitKind.Other || p.Samples.Count == 0 || p.Start <= k.Start || p.Start > k.End || !(float.IsNaN(first) || p.Start < first)) continue;
+                var at = k.At(p.Start); if (at.Vel.Length < 2.5f && Vec3.Distance(at.Pos, p.At(p.Start).Pos) < k.Size + 4f) first = p.Start;
+            }
+            return first;
+        }
+
         /// <param name="height">How high a place is above the ground or the water.</param>
         public Descent(Track pilot, Func<Vec3, float> height)
         {

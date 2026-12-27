@@ -6,7 +6,7 @@ namespace Debrief.Core
 {
     public sealed class DirectorOptions
     {
-        public readonly HashSet<CameraKind> Angles = new HashSet<CameraKind> { CameraKind.Flyby, CameraKind.Chase, CameraKind.Wing, CameraKind.Front, CameraKind.TV };
+        public readonly HashSet<CameraKind> Angles = new HashSet<CameraKind> { CameraKind.Flyby, CameraKind.Chase, CameraKind.Wing, CameraKind.Front, CameraKind.TV, CameraKind.Canopy };
         public bool Launches = true, Missiles = true, Kills = true, Flying = true, PlayersOnly = false, Impact = false;
         /// <summary>Choose what to look at: targets and enemies close by.</summary>
         public bool Aims = true;
@@ -44,7 +44,7 @@ namespace Debrief.Core
             Told Roll(Track k, float t, bool matters)
             {
                 float dice = Chance((int)(t * 10f) + k.Index * 131 + fired++ * 17); bool crew = o.Angles.Contains(CameraKind.TV) && o.Kills;
-                var told = dice < 0.38f ? Told.Crew : dice < 0.62f ? Told.Ride : dice < 0.88f || matters ? Told.Hit : Told.Skip;
+                var told = dice < 0.56f ? Told.Crew : dice < 0.72f ? Told.Ride : dice < 0.93f || matters ? Told.Hit : Told.Skip;
                 for (int i = 0; i < 4 && (told == Told.Crew && !crew || told == Told.Ride && !o.Missiles || told == Told.Hit && !o.Kills || told == Told.Skip && matters || told == last && (told == before2 || told != Told.Hit)); i++) told = (Told)(((int)told + 1) % 4);
                 before2 = last; return last = told;
             }
@@ -83,14 +83,14 @@ namespace Debrief.Core
                 if (told == Told.Skip) continue;
                 bool crew = told == Told.Crew, rides = told == Told.Ride;
                 // From the launch to the hit when the flight is short, and otherwise from shortly before the hit.
-                if (crew && own && s.Shooter != null && o.Launches && s.Launch - 1f >= busyUntil && impact - s.Launch <= 14f)
+                if (crew && own && s.Shooter != null && o.Launches && s.Launch - 1f >= busyUntil && impact - s.Launch <= Telecast.Whole)
                 {
                     busyUntil = Math.Min(rec.Duration, Math.Max(impact, e.T) + (o.Impact ? 8f : 5f));
                     cuts.Add(new Cut { Start = Math.Max(Math.Max(0f, s.Launch - 3f), cuts.Count > 0 ? cuts[cuts.Count - 1].End : 0f), End = busyUntil, Camera = CameraKind.TV, Subject = s.Shooter, Shot = s });
                     continue;
                 }
                 // Without a ride along with the missile there is no hurry to leave whoever fired it.
-                if (own && !rides && s.Shooter != null) { ride = Math.Max(ride, impact - (crew ? 5f : 2.5f)); if (ride - open > 9f) open = ride; }
+                if (own && !rides && s.Shooter != null) { ride = Math.Max(ride, impact - (crew ? Math.Min(9f, (impact - s.Launch) * 0.6f) : 2.5f)); if (ride - open > 9f) open = ride; }
                 if (open < ride && o.Launches)
                 {
                     var from = Beside(o, s, fired);
@@ -192,10 +192,10 @@ namespace Debrief.Core
             // Without a star everyone who can do something takes part. What only stands around is not worth a look.
             var cast = own != null ? null : rec.Tracks.Where(k => k.Samples.Count > 1 && (k.IsFlyer || k.Kind == UnitKind.Vehicle || k.Kind == UnitKind.Ship) && (!o.PlayersOnly || k.Player != "")).ToList();
             var seen = new Dictionary<Track, float>();
-            var angles = new[] { CameraKind.Flyby, CameraKind.Chase, CameraKind.Wing, CameraKind.Front, CameraKind.TV, CameraKind.Nose }.Where(o.Angles.Contains).ToArray();
+            var angles = new[] { CameraKind.Flyby, CameraKind.Chase, CameraKind.Wing, CameraKind.Front, CameraKind.TV, CameraKind.Canopy, CameraKind.Nose }.Where(o.Angles.Contains).ToArray();
             if (angles.Length == 0) angles = new[] { CameraKind.Chase };
             // With nothing to look at, an aircraft going past shows more than a camera that hangs behind it.
-            var quiet = o.Aims ? new[] { CameraKind.Flyby, CameraKind.Wing, CameraKind.TV, CameraKind.Front, CameraKind.Flyby, CameraKind.Chase, CameraKind.Nose }.Where(o.Angles.Contains).ToArray() : angles;
+            var quiet = o.Aims ? new[] { CameraKind.Flyby, CameraKind.Wing, CameraKind.TV, CameraKind.Front, CameraKind.Canopy, CameraKind.Flyby, CameraKind.Chase, CameraKind.Nose }.Where(o.Angles.Contains).ToArray() : angles;
             if (quiet.Length == 0) quiet = angles;
             float length = Math.Max(2f, o.ShotLength);
             int turn = 0, view = 0, calm = 0;
@@ -234,6 +234,8 @@ namespace Debrief.Core
                         wish = Math.Max(4.5f, Math.Min(14f, 15f - 1.7f * busy)) * (1f + 0.1f * (all.Count % 3 - 1));
                         // An aircraft that passes by is gone after a while.
                         if (quiet[calm % quiet.Length] == CameraKind.Flyby) wish = Math.Min(wish, 8f);
+                        // The crew needs a moment to find somebody, and after that it is worth staying.
+                        else if (quiet[calm % quiet.Length] == CameraKind.TV) wish = Math.Max(9f, Math.Min(19f, wish * 1.45f));
                     }
                     end = until - at < wish * 1.55f ? until : at + wish; mid = (at + end) / 2; who = Who();
                     if (who != null)
@@ -256,6 +258,49 @@ namespace Debrief.Core
             }
             foreach (var c in planned) { Fill(c.Start); all.Add(c); seen[c.Subject] = c.End; if (c.Shot?.Shooter != null) seen[c.Shot.Shooter] = c.Start; at = c.End; }
             Fill(rec.Duration);
+            return Filmed(rec, analysis, all, o);
+        }
+
+        /// <summary>
+        /// Lets the crew on the ground film what happens in front of it. When whoever it follows fires something, it goes along with that
+        /// until it hits, instead of leaving it to the next camera. And it does not change its place for no reason.
+        /// </summary>
+        private static List<Cut> Filmed(Recording rec, Analysis analysis, List<Cut> all, DirectorOptions o)
+        {
+            if (!o.Kills) return all;
+            const float tail = 8f;   // long enough to see the hit, and the crew turn back to whoever fired
+            for (int i = 0; i < all.Count; i++)
+            {
+                var c = all[i]; if (c.Camera != CameraKind.TV) continue;
+                if (c.Shot == null)
+                {
+                    var s = analysis.Shots.Where(x => x.Shooter == c.Subject && x.Launch > c.Start + 0.4f && x.Launch < c.End + 0.6f && x.Weapon.Samples.Count > 1).OrderBy(x => x.Launch).FirstOrDefault();
+                    if (s != null)
+                    {
+                        c.Shot = s; float hit = Math.Min(s.End, s.Weapon.LastSample), until = Math.Min(rec.Duration, hit - s.Launch <= Telecast.Whole ? hit + tail : s.Launch + 9f);
+                        // What the plan had for the same missile is not needed any more. Another event keeps its place.
+                        while (i + 1 < all.Count && all[i + 1].Start < until)
+                        {
+                            var n = all[i + 1]; bool same = n.Subject == s.Weapon || n.Shot == s, filler = n.Shot == null && n.Subject.Kind != UnitKind.Missile;
+                            if (same) { until = Math.Max(until, Math.Min(n.End, hit + tail)); if (n.End > until + 3f) { n.Start = until; if (n.Shot != s) { all[i + 1] = n; break; } } all.RemoveAt(i + 1); }
+                            else if (filler) { if (n.End - until >= 3.5f) { n.Start = until; all[i + 1] = n; break; } until = Math.Max(until, n.End); all.RemoveAt(i + 1); }
+                            else { until = n.Start; break; }
+                        }
+                        if (i + 1 < all.Count) until = all[i + 1].Start; else until = rec.Duration;
+                        c.End = until; all[i] = c;
+                    }
+                }
+                // The crew twice in a row, with the same aircraft: that is one scene.
+                if (i == 0 || all[i - 1].Camera != CameraKind.TV) continue;
+                var b = all[i - 1]; bool one = b.Subject == c.Subject || c.Shot != null && c.Shot.Shooter == b.Subject; if (!one || b.Shot != null || c.End - b.Start > 34f) continue;
+                c.Start = b.Start; c.Subject = b.Subject; all[i] = c; all.RemoveAt(--i);
+            }
+            // What is left over between two events may be too short to understand. Then the shot before it stays on.
+            for (int i = 1; i < all.Count; i++)
+            {
+                var c = all[i]; if (c.End - c.Start >= 2.5f || c.Shot != null || c.Subject.Kind == UnitKind.Missile) continue;
+                var b = all[i - 1]; b.End = c.End; all[i - 1] = b; all.RemoveAt(i--);
+            }
             return all;
         }
 

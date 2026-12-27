@@ -134,6 +134,7 @@ namespace Debrief
                 float far = cam != null ? Vector3.Distance(cam.transform.position, buffer[0]) * 0.0012f * U.Closer : 0f;
                 line.startWidth = Mathf.Max(missile ? 0.8f : wreck ? 3f : 0.25f, Mathf.Min(far, 12f)); line.endWidth = missile ? line.startWidth * 4f : line.startWidth;
             }
+            watch.Restart();
             foreach (var b in blasts)
             {
                 bool real = Real(b, t, eye);
@@ -147,7 +148,7 @@ namespace Debrief
         public bool Ahead(float t)
         {
             foreach (var b in blasts) if (b.Real == null && !(b.Tried && b.Effect == null) && b.T > t && b.T < t + 8f && (b.At - lastEye).sqrMagnitude * U.Closer * U.Closer < 2.25e8f) { if (Build(b)) b.Real.Show(-1f); return true; }
-            return false;
+            return fires.Ahead(t, lastEye);
         }
 
         private bool Build(Blast b)
@@ -158,6 +159,9 @@ namespace Debrief
             b.Spray?.Show(-1f); return true;
         }
 
+        private readonly System.Diagnostics.Stopwatch watch = new System.Diagnostics.Stopwatch();
+        private bool Busy => watch.Elapsed.TotalMilliseconds > 4;
+
         /// <summary>Shows the game's own explosion. False when there is none for this one, or it is over.</summary>
         private bool Real(Blast b, float t, Vector3 eye)
         {
@@ -167,8 +171,12 @@ namespace Debrief
             if (age < 0 || age > 40f) { b.Real?.Show(-1f); b.Spray?.Show(-1f); return b.Real != null; }
             if (b.Real == null)
             {
-                if ((b.At - eye).sqrMagnitude * U.Closer * U.Closer > 2.25e8f || !Build(b)) return false;
+                if ((b.At - eye).sqrMagnitude * U.Closer * U.Closer > 2.25e8f) return false;
+                // Right after a jump there can be dozens to make at once. The ones that are nearly over can wait a few frames.
+                if (age > 0.3f && Busy && !b.Tried) return true;
+                if (!Build(b)) return false;
             }
+            if (age > 0.3f && Busy && !b.Real.Follows(age)) return true;
             b.Real?.Show(age); b.Spray?.Show(age);
             return b.Real != null;
         }

@@ -1,8 +1,8 @@
-# Debrief 0.7.9
+# Debrief 0.8.0
 
 An in-game replay mode for Nuclear Option with two modes: **Cinematic** (a clean picture with film cameras) and **Tactical** (labels, numbers and lists).
 
-New in 0.7.9: the Cockpit view shows a copy of the game's own head-up display and lights up the cockpit screens; turrets and tank tracks move; the TV camera moves like a person; the director varies its cameras more; new explosion, crash, wind and sea sounds; moving water; and a "disconnected" screen for the nose camera. All of this was checked outside the game and has not been seen in the game yet.
+New in 0.8.0: a working target camera on the cockpit screen and in the corner of the Nose view, a Canopy camera, much louder explosions, gunfire, crashes, hits and ambience, canopies that open and close, and a TV camera that films a launch from beginning to end. All of this was checked outside the game and has not been seen in the game yet.
 
 ## Install
 1. You need BepInEx 5, the mod loader that Nuclear Option mods use. If other mods already work, you have it.
@@ -12,16 +12,13 @@ New in 0.7.9: the Cockpit view shows a copy of the game's own head-up display an
 To remove it, delete `BepInEx/plugins/Debrief`. Recordings are in `Debrief Replays` in the game folder and are yours to delete.
 
 ## What to look at in this version
-1. Cockpit: the game's own head-up display with the selected weapon, and working screens in front of the pilot.
-2. Nose: static and a flashing "DISCONNECTED" once the aircraft, vehicle or missile is destroyed.
-3. TV camera: zooms in later and slower, turns only as fast as a person can, zooms out a little before distant hits, and sweeps back to the aircraft afterwards.
-4. TV camera on any unit: it follows missiles only while "Ride missiles" is on.
-5. Director: level chase shots, and a mix of cameras instead of mostly TV.
-6. Tank tracks and turrets move. In older recordings turrets are an estimate.
-7. Sound: explosions differ, crashes are heard at the impact, wind and sea have no hum, and vehicles idle.
-8. The sea moves, also in slow motion and backwards, and stands still when paused.
-9. Fewer short freezes.
-10. The recordings list says "Keep unlocked recordings: 7 days".
+1. Cockpit: one pitch ladder that no longer stutters, the target camera on the screen, and heat, mass and thrust readings.
+2. Nose: the target camera in the lower left corner, and static noise at the moment the signal is lost.
+3. Canopy camera (9): behind the pilot's shoulder, looking forward. The Front camera is looser too.
+4. TV camera and director: a launch in front of the TV camera is followed to the hit, and shots last longer.
+5. Sound: explosions, gunfire, crashes, hits on your aircraft, wind and sea are much louder. Engines change smoothly.
+6. The canopy closes after an aircraft spawns on the ground, and opens when the pilot climbs out.
+7. Debris stays where it falls, and there are fewer freezes.
 
 ## Watching a recording
 Use the "Debrief replays" button in the main menu, or press F9 there or in any single player mission on the same map, and pick a file. It opens paused. Replays freeze time, so they do not open in multiplayer.
@@ -42,7 +39,7 @@ Current targets are only recorded from 0.5.0 on. For older files the replay goes
 | Tab | Next aircraft |
 | C | Switch between Cinematic and Tactical |
 | V | Camera and director settings |
-| 1 2 3 4 5 6 7 8 | Chase, nose, flyby, free, wing, front, cockpit, TV camera |
+| 1 2 3 4 5 6 7 8 9 | Chase, nose, flyby, free, wing, front, cockpit, TV, canopy camera |
 | 0 | Director on or off |
 | B | Ride along with what the followed aircraft fires, then return to it |
 | J | Follow its current target from the same angle, then return to it |
@@ -58,12 +55,15 @@ Current targets are only recorded from 0.5.0 on. For older files the replay goes
 
 "Lock" moves a recording to **Saved Recordings** and protects it. Recordings that are not locked are deleted when they are older than 30 days. This happens when the game starts, and the log names each file. The list says "Auto-deletes in ... days" for the last week. The button at the bottom of the list changes the number of days or turns it off. Tacview files are never deleted.
 
-The list shows which version made each recording, in red if it is not the one you have. Older recordings still open. Recordings made with 0.7.9 do not open in earlier versions. A file that cannot be opened says so and has no "Watch" button.
+The list shows which version made each recording, in red if it is not the one you have. Older recordings still open. Recordings made with 0.7.9 or 0.8.0 do not open in versions before 0.7.9. A file that cannot be opened says so and has no "Watch" button.
 
-## Known gaps in 0.7.9
+## Known gaps in 0.8.0
 - Enemy markers in Cockpit and Nose, and the dots on the cockpit radar, are an estimate. What a radar really saw is not recorded, so Debrief goes by distance and a clear line of sight.
 - Recordings from before 0.7.9 do not hold turret angles, the selected weapon, fuel or flares. Turrets point at what they fire at or the nearest enemy, the weapon is the one fired next or last, and fuel and flares are left out.
-- Cockpit: it copies the flat version of the game's display (the game switches between two with F8). The target camera, heat, weight, nozzle and rotor readings are missing, and thrust and RPM follow the throttle. If the copy cannot be made, the display drawn by Debrief takes its place and the log says why.
+- Cockpit: it copies the flat version of the game's display (the game switches between two with F8). Nozzle and rotor readings are missing. Heat, thrust and RPM follow the throttle, and mass is worked out from the airframe, fuel and remaining weapons.
+- The target camera shows one target at a time and has no landing view. Recordings from before 0.5.0 show the target of the last shot. It costs some frame rate and can be turned off under "Camera & director".
+- Canopies: the recording does not say when they move, so it is worked out from the spawn and from the pilot climbing out. When a pilot leaves at an air base, the canopy may stay closed.
+- If the copy of the cockpit display cannot be made, the display drawn by Debrief takes its place and the log says why.
 - The sounds of wind and sea are made by Debrief, because the game has none that fit.
 - TV camera: clouds are not taken into account, so one may drift in front of an aircraft that flies high. Flights longer than 20 seconds are shown at the launch and again for the last 8 seconds, with the aircraft in between. Inside a hangar it becomes the chase camera.
 - Swing wings, tilting engines and weapon bay doors do not move.
