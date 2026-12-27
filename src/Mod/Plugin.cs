@@ -10,7 +10,7 @@ namespace Debrief
     [BepInPlugin(Id, "Debrief", Version)]
     public sealed class Plugin : BaseUnityPlugin
     {
-        public const string Id = "debrief.replay", Version = "0.8.1";
+        public const string Id = "debrief.replay", Version = "0.8.2";
         internal static ManualLogSource Log;
         internal static ConfigEntry<KeyboardShortcut> OpenKey;
         internal static ConfigEntry<bool> AutoRecord, Imperial;
@@ -38,6 +38,7 @@ namespace Debrief
             host.AddComponent<Theater>().Recorder = recorder;
             Patches.Recorder = recorder;
             try { Patches.Apply(); } catch (Exception e) { Log.LogError("Could not hook into the game: " + e); }
+            Theater.SelfTest.Begin(host, Config);   // does nothing unless somebody asked for a test
         }
     }
 }

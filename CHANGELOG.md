@@ -6,7 +6,8 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 
 | Version | Date (US Eastern) | Recording format | Main change | Result in the game |
 | --- | --- | --- | --- | --- |
-| 0.8.1 | 27 Dec 2026 | 8 | Film moves for the director, crashes that end where they happen, no crackling | Not tested yet |
+| 0.8.2 | 27 Dec 2026 | 8 | Smoother flight and film moves, pilot's breath in the nose camera, haze as in the game | Not tested yet |
+| 0.8.1 | 27 Dec 2026 | 8 | Film moves for the director, crashes that end where they happen, no crackling | Passed; film moves were choppy, sat too far away and came too often, clouds looked poor without haze, odd vapor cones and heat haze, the Canopy camera still jittered a little |
 | 0.8.0 | 27 Dec 2026 | 8 | Target camera, Canopy camera, loud explosions and hits, moving canopies | Mostly passed; target camera rolled with the aircraft, one crash looked odd, hit sounds without a hit, some crackling, camera buttons squeezed |
 | 0.7.9 | 26 Dec 2026 | 8 | The game's own HUD in the cockpit, turrets and tracks, human TV camera, new sounds | Mostly passed; doubled pitch ladder and flicker in the HUD, the TV camera rarely followed missiles, explosions, gunfire and ambience too quiet, crashes sounded like scraping, debris moved as one clump, some freezes |
 | 0.7.8 | 26 Dec 2026 | 7 | Fuller sound, working suspension, looser cameras, colored HUD markers | Mostly passed; explosions all sounded alike, sea and wind sounded like a fan, the TV camera moved too fast and stared at wrecks, and the director showed little else |
@@ -30,6 +31,17 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 **Sharing recordings:** a version opens its own recording format and all older ones, but not newer ones. Everyone watching a recording should have the version that made it, or a later one.
 
 ## Versions
+
+### 0.8.2
+- **Added:** the nose camera plays the pilot's breath, strained under G, darkens the picture under load, and sounds slightly muffled.
+- **Added:** near a ship the TV camera stands on its deck instead of in the water.
+- **Added:** a self-test that plays recordings and saves pictures and a report. It only runs when a request file asks for it.
+- **Changed:** film moves are closer and smoother, take at most about a seventh of the time, and are skipped when their path is blocked.
+- **Changed:** the TV camera goes back to the aircraft after about half of the hits. Missile rides shorter than 4 seconds are left out, and the impact view is shown instead.
+- **Changed:** distant haze is as thick as in the game by default. It was 30%, which made clouds and distance look bare.
+- **Changed:** the Canopy camera points almost straight ahead, and sits better in the Darkreach and the EW1. Gunfire and engine crackle are louder.
+- **Fixed:** aircraft jerked forward and back when the game had skipped a step while recording. Replays smooth this out, and the file stays as it is.
+- **Fixed:** vapor cones pointed the wrong way, engine heat drew over clouds, and cameras rolled along with a tumbling wreck.
 
 ### 0.8.1
 - **Added:** "Movie moves" for the director: the aircraft slides past the camera, is small in a wide land, is seen from a camera that rises over its back, or is seen from in front with the hit or an incoming missile behind it. Cuts fall on the start of a turn where possible.

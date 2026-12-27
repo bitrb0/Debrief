@@ -98,16 +98,21 @@ namespace Debrief.Core
         private const float Linger = 4f;
 
         /// <summary>For riding along with everything one unit fires: which weapon to watch when. Of several at once, the first counts.</summary>
+        /// <summary>A ride shorter than this is over before one knows what it is. Then the picture waits for the hit.</summary>
+        public const float ShortestRide = 4f;
+
         public List<Cut> RidesOf(Track shooter, Func<Shot, Strike> strikes = null)
         {
             var rides = new List<Cut>(); float free = 0;
             foreach (var s in Shots.Where(s => s.Shooter == shooter).OrderBy(s => s.Launch))
             {
                 float hit = Math.Min(s.End, s.Weapon.LastSample);
-                if (s.Clear < free || hit - s.Clear < 0.7f) continue;
+                var strike = strikes?.Invoke(s); float from = s.Clear;
+                if (strike != null && strike.From - from < ShortestRide) from = strike.From;
+                if (from < free || hit - from < 0.7f) continue;
                 // The next weapon does not have to wait until the wreck of the last one has settled.
-                if (rides.Count > 0 && rides[rides.Count - 1].End > s.Clear) { var last = rides[rides.Count - 1]; last.End = s.Clear; rides[rides.Count - 1] = last; }
-                rides.Add(new Cut { Start = s.Clear, End = Math.Max(hit + 2f, strikes?.Invoke(s)?.To ?? 0f), Subject = s.Weapon }); free = hit + 2f;
+                if (rides.Count > 0 && rides[rides.Count - 1].End > from) { var last = rides[rides.Count - 1]; last.End = from; rides[rides.Count - 1] = last; }
+                rides.Add(new Cut { Start = from, End = Math.Max(hit + 2f, strike?.To ?? 0f), Subject = s.Weapon }); free = hit + 2f;
             }
             return rides;
         }

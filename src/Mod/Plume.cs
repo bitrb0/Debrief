@@ -31,29 +31,39 @@ namespace Debrief
         private readonly float from, until; private readonly int salt;
         private readonly Func<float, float, Puff> emit;   // time, chance 0..1
         private readonly Vector3 offset, direction;
-        private readonly bool attached, carried;
+        private readonly bool attached, carried, swept;
+        private readonly Quaternion facing, shape; private readonly float cone;
         private readonly float rate, longest;
         private readonly Left[] puffs;
         private readonly ParticleSystem.Particle[] shown;
         private readonly Span life, size, speed, turn;
         private readonly Color[] colors = new Color[17];
-        private bool visible = true;
+        private bool visible = true; private readonly int layer;
+        /// <summary>
+        /// Hot air bends a picture of what is behind it, and the game takes that picture before it draws the clouds: in front of a cloud it
+        /// would show clear sky. So this is drawn before the clouds as well, and they cover it as they should.
+        /// </summary>
+        public bool Shimmers { private get; set; }
 
         /// <param name="source">The effect on the look-alike. It is moved out of it, so that smoke outlives the aircraft.</param>
         /// <param name="attached">True for flames that stay with the aircraft, false for smoke that stays behind in the air.</param>
         /// <param name="carried">Smoke that leaves with the speed of the missile and is then slowed by the air.</param>
-        public Plume(ParticleSystem source, Transform nozzle, Transform body, Transform air, Track track, float rate, bool attached, bool carried, Func<float, float, Puff> emit)
-            : this(source, nozzle, body, air, track.At, track.Start, Mathf.Min(track.LastSample, track.End), track.Index, rate, attached, carried, emit) { }
+        public Plume(ParticleSystem source, Transform nozzle, Transform body, Transform air, Track track, float rate, bool attached, bool carried, Func<float, float, Puff> emit, bool swept = false)
+            : this(source, nozzle, body, air, track.At, track.Start, Mathf.Min(track.LastSample, track.End), track.Index, rate, attached, carried, emit, 0f, swept) { }
 
         /// <param name="path">Where the thing that smokes is at any moment.</param>
         /// <param name="lasts">The longest a puff lives, when that is longer than the effect itself says.</param>
+        /// <param name="swept">For vapor that the air carries off: the game points the effect against the way the aircraft flies, whichever way its nose points.</param>
         /// <param name="salt">Any number of its own, so that no two plumes look the same.</param>
-        public Plume(ParticleSystem source, Transform nozzle, Transform body, Transform air, Func<float, Core.Pose> path, float from, float until, int salt, float rate, bool attached, bool carried, Func<float, float, Puff> emit, float lasts = 0f)
+        public Plume(ParticleSystem source, Transform nozzle, Transform body, Transform air, Func<float, Core.Pose> path, float from, float until, int salt, float rate, bool attached, bool carried, Func<float, float, Puff> emit, float lasts = 0f, bool swept = false)
         {
-            this.path = path; this.from = from; this.until = until; this.salt = salt; this.emit = emit; this.attached = attached; this.carried = carried;
+            this.path = path; this.from = from; this.until = until; this.salt = salt; this.emit = emit; this.attached = attached; this.carried = carried; this.swept = swept;
             offset = body.InverseTransformPoint(nozzle.position); direction = body.InverseTransformDirection(source.transform.forward);
+            // The shape from which puffs leave is part of the effect: how wide they spread, and it can turn them right around.
+            var form = source.shape; bool wide = form.enabled && form.shapeType == ParticleSystemShapeType.Cone;
+            facing = Quaternion.Inverse(body.rotation) * source.transform.rotation; shape = form.enabled ? Quaternion.Euler(form.rotation) : Quaternion.identity; cone = wide ? Mathf.Clamp(form.angle, 0f, 89f) : 0f;
             source.transform.SetParent(air, true);
-            system = source;
+            system = source; layer = source.gameObject.layer;
             var main = system.main;
             life = new Span(main.startLifetime); size = new Span(main.startSize); speed = new Span(main.startSpeed); turn = new Span(main.startRotation);
             var tint = main.startColor;
@@ -71,6 +81,14 @@ namespace Debrief
             system.Play(false); system.Pause(false);
         }
 
+        /// <summary>One of the directions within the cone, the same one every time for the same puff.</summary>
+        private Vector3 Leaves(uint seed)
+        {
+            if (cone <= 0f) return Vector3.forward;
+            float around = (seed >> 3 & 1023) / 1023f * 6.2831853f, tilt = cone * Mathf.Sqrt((seed >> 13 & 1023) / 1023f) * Mathf.Deg2Rad, off = Mathf.Sin(tilt);
+            return new Vector3(Mathf.Cos(around) * off, Mathf.Sin(around) * off, Mathf.Cos(tilt));
+        }
+
         public void Destroy() { if (system != null) UnityEngine.Object.Destroy(system.gameObject); }
 
         public void Hide()
@@ -85,8 +103,10 @@ namespace Debrief
             float end = until;
             if (t < from || t > end + longest) { Hide(); return; }
             if (!visible) { visible = true; system.gameObject.SetActive(true); }
+            if (Shimmers) { int on = GameBridge.UnderClouds; if (on < 0) on = layer; if (system.gameObject.layer != on) system.gameObject.layer = on; }
             int newest = Mathf.FloorToInt(t * rate), oldest = Mathf.Max(0, Mathf.FloorToInt((t - longest) * rate) + 1), n = 0;
-            Core.Pose now = attached ? path(t) : default;
+            Core.Pose now = attached ? path(t) : default; var stands = Quaternion.identity;
+            if (attached) { var rot = U.Q(now.Rot); var flies = U.V(now.Vel); stands = (swept && flies.sqrMagnitude > 1f ? Quaternion.LookRotation(-flies, rot * Vector3.up) : rot * facing) * shape; }
             for (int k = oldest; k <= newest && n < shown.Length; k++)
             {
                 float left = k / rate, age = t - left;
@@ -108,7 +128,7 @@ namespace Debrief
                 if (age >= lives) continue;
                 float fast = float.IsNaN(puff.Puff.Speed) ? speed.At(chance2) : puff.Puff.Speed;
                 Vector3 pos, vel;
-                if (attached) { var rot = U.Q(now.Rot); vel = rot * direction * fast; pos = U.V(now.Pos) + rot * offset + vel * age; }
+                if (attached) { var rot = U.Q(now.Rot); vel = stands * Leaves(seed) * fast; pos = U.V(now.Pos) + rot * offset + vel * age; }
                 else if (carried)
                 {
                     // Smoke leaves in all directions and the air stops it within a fraction of a second.

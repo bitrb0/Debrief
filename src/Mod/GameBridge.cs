@@ -902,6 +902,20 @@ namespace Debrief
         }
         public static float Yield(GameObject missileModel) { var m = missileModel != null && missile != null ? missileModel.GetComponent(missile) : null; return m != null ? Value(m, "blastYield") : 0f; }
 
+        private static int underClouds = -1, underAt = -1;
+        /// <summary>The layer that the game draws just before its clouds, or -1 while there are none: then nobody draws it at all.</summary>
+        public static int UnderClouds
+        {
+            get
+            {
+                if (underAt == Time.frameCount) return underClouds; underAt = Time.frameCount; underClouds = -1;
+                var i = Read(level, null, "i"); int l = LayerMask.NameToLayer("PreCloud"); var c = MainCamera;
+                if (l >= 0 && c != null && (c.cullingMask & 1 << l) != 0 && Read(i, "useVolumetricClouds") is bool on && on && Value(i, "conditions") > 0f) underClouds = l;
+                return underClouds;
+            }
+        }
+        /// <summary>What the player chose for the clouds in the game's graphics menu, for the log.</summary>
+        public static string CloudQuality { get { if (!types.TryGetValue("PlayerSettings", out var t)) return "?"; var g = Read(t, null, "graphics"); return Read(g, "_volumetricClouds") is bool on && !on ? "simple" : Convert.ToString(Read(g, "_volumetricCloudQuality")); } }
         public static int LookLayer => Read(cameras, CameraManager, "GetPostProcessVolume") is Component c && c != null ? c.gameObject.layer : 0;
         /// <summary>Reflections on metal are redrawn by the game about once a second, but not while time stands still.</summary>
         public static void RefreshReflections() { var p = Read(probes, null, "i"); if (!IsGone(p)) Read(p, "UpdateReflectionProbe"); }

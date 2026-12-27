@@ -118,21 +118,21 @@ namespace Debrief
                 rig.Input(Mathf.Min(Time.unscaledDeltaTime, 0.1f), !MouseOnPanel, dragging);
                 rig.Eye = rig.Kind == CameraKind.Cockpit ? puppets.EyeOf(rig.Subject) : null; rig.Perch = rig.Kind == CameraKind.Canopy ? puppets.PerchOf(rig.Subject) : null;
                 rig.Place(time, origin, Film);
-                stage.Aim(rig.Position + origin, rig.Rotation, rig.Lens);
+                stage.Aim(rig.World(origin), rig.Rotation, rig.Lens);
                 GameBridge.AfterCameraMoved();
                 if (Time.unscaledTime > reflectionsAt) { reflectionsAt = Time.unscaledTime + 1f; GameBridge.RefreshReflections(); }
                 // The world may just have been re-centred around the camera.
                 origin = GameBridge.Origin;
-                stage.Aim(rig.Position + origin, rig.Rotation, rig.Lens);
+                stage.Aim(rig.World(origin), rig.Rotation, rig.Lens);
                 U.Closer = Mathf.Clamp(Mathf.Tan(rig.Lens * 0.5f * Mathf.Deg2Rad) * 2.4f, 0.03f, 1f);
-                look.Show(Film, rig.Reach, rig.Lens, GunCamera); Spent(0);
+                var pilot = Pilot(); look.Show(Film, rig.Reach, rig.Lens, GunCamera, pilot != null ? pilot.Strain(time) : 0f); Spent(0);
                 // Trouble with one of these spoils part of the picture, which is no reason to end the replay.
                 if (trouble[0] < Enough) try { puppets.Show(rec, time, origin, stage.Camera.transform.position, Film); puppets.Sit(InCockpit ? rig.Subject : null); Instruments(origin); } catch (Exception e) { Trouble(0, "models", e); }
                 Spent(1);
                 if (trouble[1] < Enough) try { effects.Show(rec, time, origin, stage.Camera, Film); } catch (Exception e) { Trouble(1, "effects", e); }
                 Spent(2);
                 if (sounds != null)
-                    try { sounds.Show(time, pace, origin, stage.Camera.transform.position, InCockpit ? rig.Subject : null, rig.Subject, Attached, Lost(out float dead) ? dead : -1f); }
+                    try { sounds.Show(time, pace, origin, stage.Camera.transform.position, InCockpit ? rig.Subject : null, rig.Subject, Attached, Lost(out float dead) ? dead : -1f, pilot, rig.Kind == CameraKind.Nose && rig.Strike == null); }
                     catch (Exception e) { Plugin.Log.LogError("Sound is off for this replay: " + e); sounds.Destroy(); sounds = null; }
                 Spent(3);
                 if (chart != null)
@@ -145,11 +145,20 @@ namespace Debrief
             catch (Exception e) { Fail(e); }
         }
 
+        private Breath breath; private Track breathes;
+        /// <summary>Whoever sits behind the nose camera: they are heard, and their sight goes when they pull too hard. Nobody in a missile, or in an aircraft without a cockpit.</summary>
+        private Breath Pilot()
+        {
+            var k = rig.Kind == CameraKind.Nose && rig.Strike == null ? rig.Subject : null;
+            if (k == null || !k.IsFlyer || !k.ExistsAt(time) || time >= k.DestroyedAt || puppets.EyeOf(k) == null) return null;
+            if (breathes != k) { breathes = k; breath = new Breath(k); } return breath;
+        }
+
         // The game may move its camera after us. The last word before drawing is ours.
         private void BeforeDrawing(ScriptableRenderContext context, List<Camera> cameras)
         {
             if (!Active || stage.Broken) return;
-            stage.Aim(rig.Position + GameBridge.Origin, rig.Rotation, rig.Lens); stage.Inside(InCockpit); Haze();
+            stage.Aim(rig.World(GameBridge.Origin), rig.Rotation, rig.Lens); stage.Inside(InCockpit); Haze();
         }
 
         /// <summary>
@@ -383,7 +392,7 @@ namespace Debrief
             if (!CanWatch(out message)) return;
             loadingRow = row; message = "Loading " + row.Title + "...";
             string path = row.Path; var wishes = Settings.ForDirector();
-            loading = Task.Run(() => { var r = ReplayFile.Load(path); Wreckage.Settle(r); var a = Analysis.Of(r); return (r, a, Director.Plan(r, a, wishes)); });
+            loading = Task.Run(() => { var r = ReplayFile.Load(path); Hiccups.Smooth(r); Wreckage.Settle(r); var a = Analysis.Of(r); return (r, a, Director.Plan(r, a, wishes)); });
         }
 
         // ---- from the main menu ----
@@ -526,6 +535,7 @@ namespace Debrief
                 }
             }
             if (rec.Skies.Count > 0) GameBridge.SetSky(rec.SkyAt(0));
+            Plugin.Log.LogInfo("Cloud quality in the game's graphics menu: " + GameBridge.CloudQuality + ", haze " + Settings.Haze.Value.ToString("0.0") + ".");
             Plugin.Log.LogInfo("Time of day and weather: " + how + (rec.Skies.Count > 0 ? ", " + rec.SkyAt(0).Hour.ToString("0.0") + " h, clouds " + rec.SkyAt(0).Clouds.ToString("0.00") : "") + ".");
         }
 

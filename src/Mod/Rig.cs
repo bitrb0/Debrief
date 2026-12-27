@@ -16,7 +16,7 @@ namespace Debrief
         private struct Surface { public Transform T, Upper, Lower; public Quaternion Rest, SplitRest; public float Pitch, Roll, Yaw, Servo, MaxSplit, YawSplit; public bool Flap; }
         private struct Burner { public Renderer Flame, Glow; public Material Metal; public float From, To, FlameBright, GlowBright, Heat; }
         private struct Smoke { public ParticleSystem System; public Transform Nozzle; public Func<Track, SmokePlan> Plan; }
-        private struct SmokePlan { public float Rate; public bool Attached, Carried; public Func<float, float, Plume.Puff> Emit; }
+        private struct SmokePlan { public float Rate; public bool Attached, Carried, Swept, Shimmers; public Func<float, float, Plume.Puff> Emit; }
         private struct Limb { public string Name; public bool Main; public Transform T; public Vector3 Pos; public Quaternion Rest; public Renderer[] Skin, Lost; public bool[] LostOn; public Piece Story; }
         private struct Glow { public Light Light; public float From, To; }
         private struct Wheel { public Transform T; public Quaternion Rest; public float Radius; }
@@ -258,6 +258,9 @@ namespace Debrief
                 }
                 if (!n.Contains("blade") && !n.Contains("segment") && !n.Contains("gear") && !n.Contains("rotor") && !n.Contains("lod")) hull.Add(b);
             }
+            // These two were looked at in the game: one hides its cockpit behind its own back, and in the other the helmets filled the picture.
+            if (root.name.StartsWith("Darkreach")) return eye + new Vector3(1.45f, 1.17f, -1.3f);
+            if (root.name.StartsWith("EW1")) return new Vector3(0f, eye.y + 0.22f, eye.z - 1.0f);
             // From outside, a cabin with a roof only shows its roof.
             if (room is Bounds r && Array.Exists(cabins, c => root.name.StartsWith(c))) return new Vector3(0f, Mathf.Min(r.max.y - 0.15f, eye.y + 0.22f), Mathf.Max(r.min.z + 0.12f, eye.z - 1.15f));
             Vector3 best = default; int least = int.MaxValue;
@@ -382,7 +385,7 @@ namespace Debrief
                 // The effect's own numbers are overwritten by the game while it runs; its longest life sets how far back to look.
                 var main = haze.main; main.startLifetime = Mathf.Max(life0, life1, 0.05f);
                 rate0 *= More; rate1 *= More; float most = Mathf.Max(rate0, rate1, 1f);
-                smokes.Add(new Smoke { System = haze, Nozzle = haze.transform, Plan = k => new SmokePlan { Rate = most, Attached = local, Emit = (t, chance) =>
+                smokes.Add(new Smoke { System = haze, Nozzle = haze.transform, Plan = k => new SmokePlan { Rate = most, Attached = local, Shimmers = true, Emit = (t, chance) =>
                 {
                     float power = Throttle(k, t);
                     if (t >= k.DestroyedAt || chance * most > Mathf.Lerp(rate0, rate1, power)) return default;
@@ -392,18 +395,18 @@ namespace Debrief
             }
             foreach (var e in GameBridge.Find(model, "TurbineEngine"))
                 foreach (var o in GameBridge.List(e, "heatHazeParticles"))
-                    if (o is ParticleSystem p) AddSteady(p, k => (k.Start, float.IsNaN(k.DestroyedAt) ? k.LastSample : k.DestroyedAt), More);
+                    if (o is ParticleSystem p) AddSteady(p, k => (k.Start, float.IsNaN(k.DestroyedAt) ? k.LastSample : k.DestroyedAt), More, true);
         }
 
         /// <summary>An effect that simply runs from one moment to another.</summary>
-        private void AddSteady(ParticleSystem p, Func<Track, (float From, float To)> when, float more = 1f)
+        private void AddSteady(ParticleSystem p, Func<Track, (float From, float To)> when, float more = 1f, bool shimmers = false)
         {
             bool local = p.main.simulationSpace == ParticleSystemSimulationSpace.Local;
             var emission = p.emission; float rate = emission.rateOverTime.Evaluate(0, 0.5f), perMetre = emission.rateOverDistance.Evaluate(0, 0.5f);
             smokes.Add(new Smoke { System = p, Nozzle = p.transform, Plan = k =>
             {
                 var (from, to) = when(k);
-                return new SmokePlan { Rate = (rate + perMetre * CruiseSpeed(k)) * more, Attached = local, Emit = (t, chance) => Plume.Puff.Of(t >= from && t <= to ? 1f : 0f) };
+                return new SmokePlan { Rate = (rate + perMetre * CruiseSpeed(k)) * more, Attached = local, Shimmers = shimmers, Emit = (t, chance) => Plume.Puff.Of(t >= from && t <= to ? 1f : 0f) };
             } });
         }
 
@@ -445,7 +448,7 @@ namespace Debrief
                         if (!(o is Transform at)) continue;
                         // One effect feeds several places on the aircraft; each gets its own copy.
                         var own = copies++ == 0 ? source : UnityEngine.Object.Instantiate(source, source.transform.parent);
-                        smokes.Add(new Smoke { System = own, Nozzle = at, Plan = k => new SmokePlan { Rate = rate, Attached = local, Carried = !local,
+                        smokes.Add(new Smoke { System = own, Nozzle = at, Plan = k => new SmokePlan { Rate = rate, Attached = local, Carried = !local, Swept = local,
                             Emit = (t, chance) => Plume.Puff.Of((Wet(k, t) + Wet(k, t - 0.2f) + Wet(k, t - 0.4f)) / 3f) } });
                     }
                 }
@@ -523,7 +526,10 @@ namespace Debrief
             var ready = new List<(ParticleSystem, Transform, SmokePlan)>();
             foreach (var s in smokes) { var p = C(s.System); var n = M(s.Nozzle); if (p != null && n != null) ready.Add((p, n, s.Plan(track))); }
             foreach (var (p, n, plan) in ready)
-                if (plan.Rate > 0.01f) rig.plumes.Add(new Plume(p, n, copy, air, track, plan.Rate, plan.Attached, plan.Carried, plan.Emit));
+            {
+                if (plan.Rate <= 0.01f) continue;
+                rig.plumes.Add(new Plume(p, n, copy, air, track, plan.Rate, plan.Attached, plan.Carried, plan.Emit, plan.Swept) { Shimmers = plan.Shimmers });
+            }
             return rig;
         }
 

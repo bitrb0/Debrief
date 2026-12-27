@@ -69,7 +69,7 @@ namespace Debrief
         public void Destroy()
         {
             foreach (var b in blasts) { b.Real?.Destroy(); b.Spray?.Destroy(); b.Fall?.Destroy(); }
-            guns.Destroy(); fires.Destroy(); splashes?.Destroy(); flares?.Destroy(); Object.Destroy(world.gameObject);
+            guns.Destroy(); fires.Destroy(); splashes?.Destroy(); flares?.Destroy(); if (world != null) Object.Destroy(world.gameObject);
             Object.Destroy(root); Object.Destroy(glow); Object.Destroy(quad); Object.Destroy(lineLook);
             foreach (var b in blasts) { if (b.FireLook != null) Object.Destroy(b.FireLook); if (b.SmokeLook != null) Object.Destroy(b.SmokeLook); }
         }

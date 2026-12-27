@@ -55,7 +55,7 @@ namespace Debrief
         private readonly UnityEngine.Audio.AudioMixerGroup mixer;
         private float last = float.NaN;
         private int nextShot; private Track inside; private Ambience around; private readonly Crash[] crashes; private readonly Dictionary<Track, float> down = new Dictionary<Track, float>();
-        private readonly float[] heardNow = new float[256]; private float gain = 1f;
+        private readonly float[] heardNow = new float[256]; private float gain = 1f, loudest;
 
         public Sounds(Recording rec, Puppets puppets, Effects effects)
         {
@@ -80,21 +80,49 @@ namespace Debrief
         }
 
         private Guard guard;
-        public void Destroy() { power.Clear(); if (guard != null) { Plugin.Log.LogInfo("The loudest sound was " + guard.Loudest.ToString("0.00") + " before it was fitted in."); Object.Destroy(guard); } around?.Destroy(); Object.Destroy(root); Object.Destroy(blow); if (hissing != null) Object.Destroy(hissing); if (filterBefore != null) GameBridge.SetHearing(filterBefore[0], filterBefore[1]); }
+
+        // ---- the pilot, in the nose camera ----
+
+        private Breath breath; private AudioSource mask; private readonly Dictionary<Breath.Kind, AudioClip> puffs = new Dictionary<Breath.Kind, AudioClip>();
+        private int muffled = -1;
+
+        /// <summary>What reaches the ear: everything outside, through a canopy, or through the skin of the nose and a helmet.</summary>
+        private void Hear(int how)
+        {
+            if (muffled == how) return; muffled = how;
+            if (how == 0) GameBridge.SetHearing(22000f, 1f); else if (how == 1) GameBridge.SetHearing(8000f, 0.7f); else GameBridge.SetHearing(4200f, 0.8f);
+        }
+
+        /// <summary>The breath of the pilot, as it would be heard on the radio channel that is recorded with the picture.</summary>
+        private void Breathe(Breath of, float t, float dt, bool on, float pace, float volume)
+        {
+            if (of != breath) { breath = of; if (mask != null) mask.Stop(); }
+            if (of == null || !on || pace > 2.1f) { if (mask != null && mask.isPlaying) mask.Stop(); return; }
+            if (mask == null)
+            {
+                mask = Speaker("Mask"); mask.spatialBlend = 0f; mask.outputAudioMixerGroup = mixer; mask.volume = 1f;
+                puffs[Breath.Kind.In] = Made("breath in", Noise.Breathe(Rate, 1.35f, true, false, 41)); puffs[Breath.Kind.Out] = Made("breath out", Noise.Breathe(Rate, 1.6f, false, false, 42));
+                puffs[Breath.Kind.Gasp] = Made("gasp", Noise.Breathe(Rate, 0.5f, true, true, 43)); puffs[Breath.Kind.Strain] = Made("strain", Noise.Breathe(Rate, 1.1f, false, true, 44));
+            }
+            mask.pitch = Mathf.Clamp(pace, 0.4f, 1.6f);
+            int lo = 0, hi = of.Puffs.Count; while (lo < hi) { int mid = (lo + hi) / 2; if (of.Puffs[mid].T <= t - dt) lo = mid + 1; else hi = mid; }
+            for (; lo < of.Puffs.Count && of.Puffs[lo].T <= t; lo++) mask.PlayOneShot(puffs[of.Puffs[lo].Kind], Mathf.Clamp01(of.Puffs[lo].Force * volume * 0.75f));
+        }
+
+        public void Destroy() { power.Clear(); if (guard != null) { Plugin.Log.LogInfo("The loudest sound was " + guard.Loudest.ToString("0.00") + " before it was fitted in, and " + loudest.ToString("0.00") + " as measured."); Object.Destroy(guard); } around?.Destroy(); Object.Destroy(root); Object.Destroy(blow); if (hissing != null) Object.Destroy(hissing); foreach (var c in puffs.Values) Object.Destroy(c); puffs.Clear(); if (filterBefore != null) GameBridge.SetHearing(filterBefore[0], filterBefore[1]); }
 
         /// <param name="pace">Seconds of replay per real second, 0 when paused, negative backwards.</param>
         /// <param name="seat">The aircraft in whose cockpit the listener sits, if any.</param>
         /// <param name="shown">Whoever the camera follows. What hits this one is heard.</param>
         /// <param name="attached">Whether the camera is fixed to it, so that a hit is felt through the metal.</param>
+        /// <param name="pilot">Whose breath is heard, in the nose camera of an aircraft.</param>
+        /// <param name="nose">In the nose camera, where everything outside is a little muffled.</param>
         /// <param name="dead">For how long the camera has been without a signal, or less than 0.</param>
-        public void Show(float t, float pace, Vector3 origin, Vector3 ear, Track seat, Track shown, bool attached, float dead)
+        public void Show(float t, float pace, Vector3 origin, Vector3 ear, Track seat, Track shown, bool attached, float dead, Breath pilot = null, bool nose = false)
         {
-            if (Static(dead, pace)) { last = t; return; }
-            if (seat != inside)
-            {
-                // The game has recordings of its own for the pilot's seat, and lets the canopy take the edge off what comes from outside.
-                inside = seat; if (seat != null) GameBridge.SetHearing(8000f, 0.7f); else GameBridge.SetHearing(22000f, 1f);
-            }
+            if (Static(dead, pace)) { if (mask != null && mask.isPlaying) mask.Stop(); last = t; return; }
+            // The game has recordings of its own for the pilot's seat, and lets the canopy take the edge off what comes from outside.
+            inside = seat; Hear(seat != null ? 1 : nose ? 2 : 0);
             float volume = Settings.Volume.Value, dt = t - last;
             bool quiet = volume < 0.01f || pace <= 0f || pace > 4.1f, jumped = !(dt >= 0f && dt < 0.5f);
             Vector3 earSpeed = dt > 1e-4f && !jumped ? (ear - origin - lastEar) / dt : Vector3.zero; lastEar = ear - origin;
@@ -126,6 +154,7 @@ namespace Debrief
                 if (!quiet && v.Out.isPlaying && v.Out.volume > 0.01f) { v.Out.volume = Mathf.MoveTowards(v.Out.volume, 0f, Time.unscaledDeltaTime * 20f); if (v.Out.volume > 0.01f) continue; }
                 v.Out.Stop(); v.Track = null; v.Loop = null;
             }
+            Breathe(pilot, t, dt, !quiet && !jumped, pace, volume);
             if (!quiet && !jumped) Struck(shown, attached, t, dt, pace, volume, origin, ear);
             try { around?.Show(t, quiet ? 0f : volume * gain, origin, ear, jumped ? Vector3.zero : earSpeed, inside != null); }
             catch (Exception e) { Plugin.Log.LogWarning("The sound of wind and water is off: " + e.Message); around.Destroy(); around = null; }
@@ -141,8 +170,10 @@ namespace Debrief
             float peak = 0f;
             for (int side = 0; side < 2; side++) { AudioListener.GetOutputData(heardNow, side); foreach (float x in heardNow) peak = Mathf.Max(peak, Mathf.Abs(x)); }
             // The guard behind it fits in single bangs. Only what is far too much for a longer time is turned down here as well.
-            if (guard != null) { gain = Mathf.MoveTowards(gain, guard.Lately() > 3f ? 0.6f : 1f, Time.unscaledDeltaTime * 0.8f); return; }
-            if (peak > 0.85f) gain = Mathf.Max(0.4f, gain * Mathf.Lerp(1f, 0.8f / peak, 0.6f)); else gain = Mathf.MoveTowards(gain, 1f, Time.unscaledDeltaTime * (peak < 0.75f ? 0.3f : 0f));
+            loudest = Mathf.Max(loudest, peak);
+            if (guard != null && guard.Loudest > 0.001f) { gain = Mathf.MoveTowards(gain, guard.Lately() > 3f ? 0.6f : 1f, Time.unscaledDeltaTime * 0.8f); return; }
+            // The game may pass its sound by the guard. Then only the measured result counts, and what comes close to the edge is turned down a little.
+            if (peak > 0.97f) gain = Mathf.Max(0.7f, gain - Time.unscaledDeltaTime * 1.5f); else gain = Mathf.MoveTowards(gain, 1f, Time.unscaledDeltaTime * (peak < 0.85f ? 0.25f : 0f));
         }
 
         // ---- a camera without a signal ----
@@ -391,11 +422,14 @@ namespace Debrief
             return list;
         }
 
-        private static void Add(List<Loop> list, AudioSource like, AudioClip clip, Func<Track, float, Ear, (float, float)> play, Func<Ear, float> doppler = null, float reach = 1f)
+        private static void Add(List<Loop> list, AudioSource like, AudioClip clip, Func<Track, float, Ear, (float, float)> play, Func<Ear, float> doppler = null, float reach = 1f, float boost = 1f)
         {
             clip = clip != null ? clip : like != null ? like.clip : null;
-            if (like != null && clip != null) list.Add(new Loop { Like = like, Clip = clip, Play = play, Doppler = doppler, Reach = reach });
+            if (like != null && clip != null) list.Add(new Loop { Like = like, Clip = clip, Play = play, Doppler = doppler, Reach = reach, Boost = boost });
         }
+
+        /// <summary>The tearing crackle behind a jet at high power is what one feels in the chest, so it is a little stronger than in the game.</summary>
+        private const float Crackle = 1.5f;
 
         // Engines answer a little late, as in the game.
         private static float Power(Track k, float t)
@@ -432,8 +466,8 @@ namespace Debrief
                 {
                     float from = V(a, "throttleStart"), to = V(a, "throttleEnd"), loud = V(a, "afterburnerVolume");
                     float Roar(Track k, float t, Ear ear) => Mathf.Clamp01((Power(k, t) - from) / Mathf.Max(1e-4f, to - from)) * loud * (seated ? 1f : ear.Behind);
-                    Add(list, GameBridge.Speaker(a, "source"), GameBridge.Clip(a, place + "Sound"), (k, t, ear) => (Roar(k, t, ear), 1f));
-                    if (!seated) Add(list, GameBridge.Speaker(a, "distantSource"), null, (k, t, ear) => (Roar(k, t, ear), 1f));
+                    Add(list, GameBridge.Speaker(a, "source"), GameBridge.Clip(a, place + "Sound"), (k, t, ear) => (Roar(k, t, ear), 1f), null, 1f, seated ? 1f : Crackle);
+                    if (!seated) Add(list, GameBridge.Speaker(a, "distantSource"), null, (k, t, ear) => (Roar(k, t, ear), 1f), null, 1f, Crackle);
                 }
             foreach (var e in GameBridge.Find(model, "TurbineEngine"))
             {
@@ -479,10 +513,10 @@ namespace Debrief
             float Ahead(Ear ear) => Mathf.Lerp(1f, 0.01f, ear.Behind);
             Add(list, GameBridge.Speaker(a, "turbineAirAudio"), GameBridge.Clip(a, "turbineAirExteriorSound"), (k, t, ear) => (Rpm(k, t) * Rpm(k, t) * loud * ear.Within(526f), low + wide * Power(k, t)));
             Add(list, GameBridge.Speaker(a, "exhaustAirMinAudio"), null, (k, t, ear) => { float p = Power(k, t); return ((1f - Mathf.Pow(1f - p, 4f) - p) * 2.1f * ear.Behind * ear.Within(526f), 1f); });
-            Add(list, GameBridge.Speaker(a, "exhaustAirMaxAudio"), null, (k, t, ear) => (Power(k, t) * ear.Behind * loud * ear.Within(1100f), 1f), ear => Mathf.Max(1f - 2f * ear.Behind, 0.01f));
+            Add(list, GameBridge.Speaker(a, "exhaustAirMaxAudio"), null, (k, t, ear) => (Power(k, t) * ear.Behind * loud * ear.Within(1100f), 1f), ear => Mathf.Max(1f - 2f * ear.Behind, 0.01f), 1f, Crackle);
             Add(list, GameBridge.Speaker(a, "intakeAirAudio"), null, (k, t, ear) => (Rush(k, t) * (1f - ear.Behind) * ear.Within(1100f), 1f), ear => 1f - Ahead(ear));
             Add(list, GameBridge.Speaker(a, "intakeAirDistantAudio"), null, (k, t, ear) => (Rush(k, t) * (1f - ear.Behind) * (1f - ear.Within(526f)), 1f), ear => 1f - Ahead(ear));
-            Add(list, GameBridge.Speaker(a, "exhaustAirDistantAudio"), null, (k, t, ear) => (Rush(k, t) * ear.Behind * (1f - ear.Within(526f)), 1f), Ahead);
+            Add(list, GameBridge.Speaker(a, "exhaustAirDistantAudio"), null, (k, t, ear) => (Rush(k, t) * ear.Behind * (1f - ear.Within(526f)), 1f), Ahead, 1f, Crackle);
         }
 
         /// <summary>A wreck, or an aircraft without wheels, that slides over the ground. The game plays this up to a hundred metres away; a camera with a long lens is further off.</summary>
@@ -556,10 +590,10 @@ namespace Debrief
         {
             foreach (var g in GameBridge.GunsOf(model, loadout))
             {
-                const float Carries = 5f, Punch = 7f;   // the game mixes guns below the engines; next to a real one nothing else is heard
+                const float Carries = 7f, Punch = 11f;   // the game mixes guns below the engines; next to a real one nothing else is heard
                 var speakers = g.GetComponents<AudioSource>();
                 if (speakers.Length == 0) continue;
-                float loud = GameBridge.Value(g, "volume"), pitch = GameBridge.Value(g, "pitch"), gap = 60f / Mathf.Clamp(GameBridge.Value(g, "fireRate"), 30f, 6000f);
+                float loud = Mathf.Min(1f, GameBridge.Value(g, "volume") * 1.5f), pitch = GameBridge.Value(g, "pitch"), gap = 60f / Mathf.Clamp(GameBridge.Value(g, "fireRate"), 30f, 6000f);
                 AudioClip start = GameBridge.Clip(g, "fireStart"), going = GameBridge.Clip(g, "fireSustained"), end = GameBridge.Clip(g, "fireEnd");
                 bool At(Track k, float t, float rest) { if (firing.TryGetValue(k, out var bursts)) foreach (var b in bursts) if (t >= b.From && t <= b.To + rest) return true; return false; }
                 if (speakers.Length > 1 && going != null)

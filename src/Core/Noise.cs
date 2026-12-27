@@ -75,6 +75,26 @@ namespace Debrief.Core
             return Made(rate, seconds, seed, (white, t) => { float x = bright.Next(white); return (x - floor.Next(x)) * (0.85f + 0.1f * Wave(t, seconds, 7, 1f) + 0.05f * Wave(t, seconds, 31, 0f)); });
         }
 
+        /// <summary>One breath through an oxygen mask: air through a narrow hose and a valve. In is higher and has the click of the valve, out is lower.</summary>
+        public static float[] Breathe(int rate, float seconds, bool inward, bool strained, int seed)
+        {
+            var random = new Random(seed); var top = new Low(inward ? 3600f : 1900f, rate); var top2 = new Low(inward ? 4200f : 2300f, rate); var floor = new Low(inward ? 750f : 330f, rate); var hollow = new Low(inward ? 1300f : 620f, rate); var throat = new Low(240f, rate);
+            var made = new float[(int)(rate * seconds)]; float most = 0f; double turn = 0;
+            for (int i = 0; i < made.Length; i++)
+            {
+                float t = i / (float)rate, u = t / seconds, white = (float)(random.NextDouble() * 2 - 1);
+                float x = top2.Next(top.Next(white)); x -= floor.Next(x); x += hollow.Next(x) * 1.6f;
+                float shape = strained ? Math.Min(1f, u * 25f) * (float)Math.Pow(1f - u, 1.6) : (float)Math.Pow(Math.Sin(Math.PI * Math.Pow(u, inward ? 0.7 : 0.5)), 1.3);
+                float y = x * shape;
+                // The valve that opens, and the voice of somebody who presses against a closed throat.
+                if (inward && t < 0.02f) y += white * 0.12f * (1f - t / 0.02f);
+                if (strained && !inward) { turn += 2 * Math.PI * (118 - 30 * u) / rate; float voice = (float)(Math.Sin(turn) + 0.6 * Math.Sin(2 * turn + 0.4) + 0.35 * Math.Sin(3 * turn + 1)); y += throat.Next(voice) * 0.16f * shape * Math.Min(1f, u * 12f); }
+                made[i] = y; most = Math.Max(most, Math.Abs(y));
+            }
+            for (int i = 0; i < made.Length; i++) made[i] *= 0.9f / Math.Max(most, 1e-6f);
+            return made;
+        }
+
         private static float Wave(float t, float loop, int times, float shift) => (float)Math.Sin(t / loop * times * 6.28318530718 + shift);
         private static float Hill(float age, float rise, float fall) => age < rise ? age / rise * (age / rise) : (float)Math.Exp(-(age - rise) / fall);
 

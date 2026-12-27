@@ -1,8 +1,8 @@
-# Debrief 0.8.1
+# Debrief 0.8.2
 
 An in-game replay mode for Nuclear Option with two modes: **Cinematic** (a clean picture with film cameras) and **Tactical** (labels, numbers and lists).
 
-New in 0.8.1: film moves for the director, louder gunfire without crackling, a target camera that stays level, a Canopy camera that is fixed to the aircraft, and crashes that end where they happen. All of this was checked outside the game and has not been seen in the game yet.
+New in 0.8.2: smoother flight, closer and rarer film moves, the pilot's breath in the nose camera, a TV camera that stands on carrier decks, and haze as in the game. All of this was checked outside the game and has not been seen in the game yet.
 
 ## Install
 1. You need BepInEx 5, the mod loader that Nuclear Option mods use. If other mods already work, you have it.
@@ -12,12 +12,14 @@ New in 0.8.1: film moves for the director, louder gunfire without crackling, a t
 To remove it, delete `BepInEx/plugins/Debrief`. Recordings are in `Debrief Replays` in the game folder and are yours to delete.
 
 ## What to look at in this version
-1. Target camera, on the cockpit screen and in Nose: its picture stays level when the aircraft rolls.
-2. Canopy camera (9): fixed to the aircraft, without any looseness. In aircraft with a closed cabin it sits between the seats.
-3. Director: "Movie moves" are new. The camera lets the aircraft slide past, shows it small in a wide land, rises over its back, or looks back past it at a hit or an incoming missile.
-4. TV camera: after a hit it goes back to the aircraft, with a shorter look at the wreck when time is short.
-5. Crashes: an aircraft that breaks up on the ground is destroyed at that moment, and its middle part slows down with the rest.
-6. Sound: gunfire is louder, loud moments do not crackle, and hits are only heard when something hits.
+1. Canopy camera (9): no jerks forward and back, and it looks almost straight ahead.
+2. Clouds and distance: haze is now as in the game. "Distant haze" under "Camera & director" changes it.
+3. Director: film moves are closer, smooth and rare. After a crash the camera stays level.
+4. TV camera: on a carrier it stands on the deck. After a hit it goes back to the aircraft about half of the time.
+5. Missile rides shorter than 4 seconds are skipped, and the impact view is shown instead.
+6. Nose camera: breathing, strain and a darker picture under G, and slightly muffled sound.
+7. Vapor cones and engine heat: both should look as they do in the game.
+8. Sound: gunfire and engine crackle are louder.
 
 ## Watching a recording
 Use the "Debrief replays" button in the main menu, or press F9 there or in any single player mission on the same map, and pick a file. It opens paused. Replays freeze time, so they do not open in multiplayer.
@@ -56,9 +58,11 @@ Current targets are only recorded from 0.5.0 on. For older files the replay goes
 
 The list shows which version made each recording, in red if it is not the one you have. Older recordings still open. Recordings made with 0.7.9 or later do not open in versions before 0.7.9. A file that cannot be opened says so and has no "Watch" button.
 
-## Known gaps in 0.8.1
+## Known gaps in 0.8.2
 - Crashes: the game lets the middle part of a broken aircraft slide on for hundreds of metres. Debrief slows it down to match the other pieces and adds a blast at the impact. The recording and the Tacview export keep what the game did.
-- Canopy camera: its place is worked out from the size of the aircraft's parts. The first time you pause a replay, this version saves one picture per aircraft in `Debrief Replays/Canopy pictures 0.8.1`, so all of them can be checked. You can delete that folder.
+- Canopy camera: its place is worked out from the size of the aircraft's parts. The first time you pause a replay, this version saves one picture per aircraft in `Debrief Replays/Canopy pictures 0.8.2`, so all of them can be checked. You can delete that folder.
+- Cloud quality follows the game's own graphics menu.
+- The pilot's breath is worked out from the recorded turns, because the game does not record it.
 - Enemy markers in Cockpit and Nose, and the dots on the cockpit radar, are an estimate. What a radar really saw is not recorded, so Debrief goes by distance and a clear line of sight.
 - Recordings from before 0.7.9 do not hold turret angles, the selected weapon, fuel or flares. Turrets point at what they fire at or the nearest enemy, the weapon is the one fired next or last, and fuel and flares are left out.
 - Cockpit: it copies the flat version of the game's display (the game switches between two with F8). Nozzle and rotor readings are missing. Heat, thrust and RPM follow the throttle, and mass is worked out from the airframe, fuel and remaining weapons.

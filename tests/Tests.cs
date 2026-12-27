@@ -465,6 +465,47 @@ static class Tests
             var plain = new DirectorOptions { Dynamic = true, Star = rec.Tracks[0] }; plain.Angles.Remove(CameraKind.Movie); Check(Director.Plan(rec, an, plain).All(c => c.Camera != CameraKind.Movie), "and can be turned off");
             for (int i = 1; i < cuts.Count; i++) if (Math.Abs(cuts[i].Start - cuts[i - 1].End) > .02f) Check(false, $"no gap in the film at {cuts[i].Start:0.0}");
         }
-        foreach (var noise in new[] { Noise.Blow(24000, 2.6f, 3), Noise.Static(24000, 7f, 21) }) Check(noise.Max(x => Math.Abs(x)) <= 1f && noise.Any(x => Math.Abs(x) > .8f) && !noise.Any(float.IsNaN), "made sounds use the whole range");
+        // Film moves stay something special, nobody holds a camera from a tumbling wreck, and no ride with a missile is over in a moment.
+        foreach (bool star in new[] { true, false })
+        {
+            var cuts = Director.Plan(rec, an, new DirectorOptions { Dynamic = true, Impact = true, Star = star ? rec.Tracks[0] : null });
+            float all = cuts.Sum(c => c.End - c.Start), movie = cuts.Where(c => c.Camera == CameraKind.Movie).Sum(c => c.End - c.Start); Check(movie <= all * 0.2f, $"film moves are the exception ({movie:0} of {all:0} s)");
+            Check(cuts.All(c => !c.Subject.IsFlyer || !(c.End > c.Subject.DestroyedAt + 1.6f) || c.Camera == CameraKind.TV || c.Camera == CameraKind.Chase || c.Camera == CameraKind.Impact || c.Camera == CameraKind.Flyby), "a wreck is only shown by cameras that stay level");
+            Check(cuts.All(c => c.Subject.Kind != UnitKind.Missile || c.End - c.Start >= Analysis.ShortestRide - .01f), "a ride with a missile lasts, or there is none: " + string.Join(" ", cuts.Where(c => c.Subject.Kind == UnitKind.Missile).Select(c => (c.End - c.Start).ToString("0.0"))));
+        }
+        {
+            int back = an.Shots.Count == 0 ? 0 : Enumerable.Range(0, 2000).Count(i => Telecast.Returns(new Shot { Launch = i * 7.3f, Weapon = new Track { Index = i % 90 } })); Check(back > 800 && back < 1300, $"the crew turns back about half of the time ({back} of 2000)");
+        }
+
+        // A carrier that turns while an aircraft starts from it: the crew stands on the deck and goes along with it.
+        {
+            var sea = new Recording { Duration = 60 }; var ship = new Track { Index = 0, Kind = UnitKind.Ship, Size = 300 }; var jet = new Track { Index = 1, Kind = UnitKind.Aircraft, Size = 16 };
+            Quat Turned(float t) => new Quat(0, (float)Math.Sin(t * .002), 0, (float)Math.Cos(t * .002));
+            for (int i = 0; i <= 1200; i++)
+            {
+                float t = i * .05f; var at = new Vec3(5000 + t * 3, 0, t * 8); ship.Samples.Add(new Sample { T = t, Pos = at, Rot = Turned(t) });
+                float z = t < 12 ? -80 : -80 + (t - 12) * (t - 12) * 9, y = 22 + (t < 17 ? 0 : (t - 17) * 9); jet.Samples.Add(new Sample { T = t, Pos = at + Turned(t).Rotate(new Vec3(-6, y, z)), Rot = Turned(t) });
+            }
+            sea.Tracks.Add(ship); sea.Tracks.Add(jet); var tv = new Telecast(sea, Analysis.Of(sea), s => null, new Telecast.Land());
+            var stand = tv.At(jet, 2f); Check(stand.Works && stand.Deck == ship, "the crew stands on the ship"); Vec3 On(Vec3 p, float t) { var q = Turned(t); return new Quat(-q.X, -q.Y, -q.Z, q.W).Rotate(p - ship.At(t).Pos); }
+            var first = On(tv.Show(stand, 1f).Place, 1f); bool stays = true, sees = true, room = true; for (float t = 1; t < Math.Min(stand.To, 20); t += .25f) { var v = tv.Show(stand, t); stays &= Vec3.Distance(On(v.Place, t), first) < .1f; room &= Vec3.Distance(v.Place, jet.At(t).Pos) > 9f; sees &= Vec3.Dot(v.Way, (jet.At(t).Pos - v.Place).Normalized) > .8f; }
+            Check(stays && Math.Abs(first.Y - 22.4f) < .3f && Math.Abs(first.X) < 30, $"on the deck, at one place of it ({first.X:0} {first.Y:0.0} {first.Z:0})"); Check(room, "not in the way"); Check(sees, "and keeps the aircraft in the picture");
+            Check(tv.At(jet, 50f).Deck == null, "later it films from elsewhere");
+        }
+
+        // The breath of a pilot: calm when nothing happens, strained in a hard turn, and gone with the aircraft.
+        {
+            Track Turns(double g) { var k = new Track { Index = 3, Kind = UnitKind.Aircraft, Size = 14 }; double w = (g - 1) * 9.81 / 200, r = 200 / Math.Max(w, 1e-6); for (int i = 0; i <= 1200; i++) { double t = i * .05, a = w * t; k.Samples.Add(new Sample { T = (float)t, Pos = w < 1e-6 ? new Vec3(0, 900, (float)(200 * t)) : new Vec3(0, (float)(900 + r * (1 - Math.Cos(a))), (float)(r * Math.Sin(a))), Rot = new Quat((float)-Math.Sin(a / 2), 0, 0, (float)Math.Cos(a / 2)) }); } return k; }
+            var calm = new Breath(Turns(1)); var hard = new Breath(Turns(8)); Check(calm.Puffs.Count > 20 && calm.Puffs.Count < 36 && calm.Puffs.All(p => p.Kind == Breath.Kind.In || p.Kind == Breath.Kind.Out), $"calm breath ({calm.Puffs.Count} sounds in a minute)");
+            Check(hard.Puffs.Any(p => p.Kind == Breath.Kind.Strain) && hard.Strain(30) > .3f && calm.Strain(30) == 0, $"strain under load ({hard.Strain(30):0.00})"); var gone = Turns(7); gone.DestroyedAt = 20; Check(new Breath(gone).Puffs.All(p => p.T < 20) && new Breath(gone).Strain(21) == 0, "and none after the end");
+        }
+        // Skipped steps of the game's physics: smoothed. Real braking: left alone.
+        {
+            Track Flies(bool lag) { var k = new Track { Index = 4, Kind = UnitKind.Aircraft, Size = 14 }; float z = 0; for (int i = 0; i <= 400; i++) { float v = i < 300 ? 200 : Math.Max(60, 200 - (i - 300) * 2f); if (i > 0) z += v * .05f; k.Samples.Add(new Sample { T = i * .05f, Pos = new Vec3(0, 500, z - (lag && i >= 100 ? 2.5f : 0)), Rot = Quat.Identity }); } return k; }
+            float Jerk(Track k) { float most = 0; for (float t = 2; t < 18; t += 1 / 60f) { var a = k.At(t - 1 / 60f).Pos; var b = k.At(t).Pos; var c = k.At(t + 1 / 60f).Pos; most = Math.Max(most, (c - b - (b - a)).Length); } return most; }
+            var held = Flies(true); float before = Jerk(held); int n = Hiccups.Smooth(held); Check(n == 1 && before > .4f && Jerk(held) < .06f, $"a skipped step is smoothed ({n}: {before:0.00} to {Jerk(held):0.000} m)");
+            Check(Vec3.Distance(held.At(1).Pos, Flies(true).At(1).Pos) < .001f && Vec3.Distance(held.At(12).Pos, Flies(true).At(12).Pos) < .001f, "only near the step"); Check(Hiccups.Smooth(Flies(false)) == 0, "braking is left alone");
+        }
+        foreach (var noise in new[] { Noise.Breathe(24000, 1.35f, true, false, 41), Noise.Breathe(24000, 1.6f, false, false, 42), Noise.Breathe(24000, 1.1f, false, true, 44), Noise.Blow(24000, 2.6f, 3), Noise.Static(24000, 7f, 21) }) Check(noise.Max(x => Math.Abs(x)) <= 1f && noise.Any(x => Math.Abs(x) > .8f) && !noise.Any(float.IsNaN), "made sounds use the whole range");
     }
 }

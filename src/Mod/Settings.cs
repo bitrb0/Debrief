@@ -39,7 +39,7 @@ namespace Debrief
             Detail = Range("Look", "Detail", 1.5f, 1f, 4f, "Keeps full detail on objects that are further away, in Cinematic mode. Lower this if replays stutter.");
             Volume = Range("Sound", "Volume", 0.8f, 0f, 1f, "How loud replays are.");
             TrailWidth = Range("Look", "TrailWidth", 1f, 0.3f, 4f, "How thick flight and missile trails are in Tactical mode.");
-            Haze = Range("Look", "DistantHaze", 0.3f, 0f, 1f, "How much of the game's haze hides what is far away. 1 is as in the game, 0 is none.");
+            Haze = Range("Look", "HazeAmount", 1f, 0f, 1f, "How much of the game's haze hides what is far away. 1 is as in the game, 0 is none.");
             Hud = f.Bind("Look", "Instruments", true, "Shows the instruments in the Cockpit view, and turns the Nose view into a gun camera.");
             TargetCamera = f.Bind("Look", "TargetCamera", true, "Shows the selected target on the cockpit screen and in a corner of the Nose view. Costs some frame rate there.");
             MenuButton = f.Bind("Display", "MenuButton", true, "Shows a button for the replay window in the game's main menu.");
