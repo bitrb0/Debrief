@@ -149,7 +149,9 @@ namespace Debrief
 
         private void DrawMenuButton()
         {
-            var r = new Rect(W / 2 - 110, 10, 220, 40); Shape(new Rect(r.x - 4, r.y - 4, r.width + 8, r.height + 8), Skin.Panel);
+            // The game's own menu has its headers at the top and its buttons on the left.
+            var place = Settings.MenuPlace.Value; bool left = place == Corner.TopLeft || place == Corner.BottomLeft, top = place == Corner.TopLeft || place == Corner.TopRight;
+            var r = new Rect(left ? 18 : W - 218, top ? 18 : viewH - 52, 200, 34); Shape(new Rect(r.x - 4, r.y - 4, r.width + 8, r.height + 8), Skin.Panel);
             if (Press(r, "Debrief replays  (" + Plugin.OpenKey.Value + ")", Skin.Button)) { picker = true; message = ""; ListFiles(); }
         }
 

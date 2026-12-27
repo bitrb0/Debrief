@@ -51,7 +51,7 @@ namespace Debrief
         }
 
         /// <summary>The burnt-out hulk of a vehicle. False when the game has none for it.</summary>
-        private bool Hulk(Track track, bool on, Vector3 origin)
+        private bool Hulk(Track track, bool on, float t, Vector3 origin)
         {
             if (!hulks.TryGetValue(track, out var g))
             {
@@ -64,7 +64,7 @@ namespace Debrief
             }
             if (g == null) return false;
             if (g.activeSelf != on) g.SetActive(on);
-            if (on) { var p = track.At(track.LastSample); g.transform.SetPositionAndRotation(U.V(p.Pos) + origin, U.Q(p.Rot)); }
+            if (on) { var p = track.At(Mathf.Min(t, track.LastSample)); g.transform.SetPositionAndRotation(U.V(p.Pos) + origin, U.Q(p.Rot)); }
             return true;
         }
 
@@ -95,10 +95,10 @@ namespace Debrief
                 if (track.Kind == UnitKind.Missile && t > Mathf.Min(track.LastSample + 0.1f, float.IsNaN(track.DestroyedAt) || Fell(track) ? float.MaxValue : track.DestroyedAt)) visible = false;
                 if (track.Kind == UnitKind.Vehicle && track.DestroyedAt <= t)
                 {
-                    bool burnt = t >= track.WreckAt(rec.Duration);
-                    if (Hulk(track, burnt, origin)) visible &= !burnt;
+                    bool burnt = t >= track.WreckAt();
+                    if (Hulk(track, burnt, t, origin)) visible &= !burnt;
                 }
-                else if (hulks.Count > 0 && hulks.ContainsKey(track)) Hulk(track, false, origin);
+                else if (hulks.Count > 0 && hulks.ContainsKey(track)) Hulk(track, false, t, origin);
                 if (!made.TryGetValue(track, out var g))
                 {
                     // Build at most a few milliseconds' worth per frame, so a big battle does not freeze on opening.

@@ -5,12 +5,14 @@ using Debrief.Core;
 
 namespace Debrief
 {
+    internal enum Corner { BottomRight, BottomLeft, TopRight, TopLeft }
+
     /// <summary>Everything the player can change in the replay itself. Kept in the mod's settings file between games.</summary>
     internal static class Settings
     {
         public static ConfigEntry<bool> Cinematic, SlowHits, ImpactView, RideMissiles, FollowTarget, Launches, Missiles, Kills, Flying, PlayersOnly, WholeBattle, Aims, DynamicShots, Hud, MenuButton, FoldTools, FoldUnits, FoldNumbers, FoldLists, FoldZoom, FoldBar;
         public static ConfigEntry<float> Distance, Height, Side, Lens, Delay, Shake, MotionBlur, Focus, Detail, Volume, ShotLength, TrailWidth, Haze;
-        public static ConfigEntry<ChaseStyle> Chase;
+        public static ConfigEntry<ChaseStyle> Chase; public static ConfigEntry<Corner> MenuPlace;
         public static ConfigEntry<int> KeepDays;
         public static readonly Dictionary<CameraKind, ConfigEntry<bool>> Angles = new Dictionary<CameraKind, ConfigEntry<bool>>();
         private static ConfigFile file;
@@ -40,6 +42,7 @@ namespace Debrief
             Haze = Range("Look", "DistantHaze", 0.3f, 0f, 1f, "How much of the game's haze hides what is far away. 1 is as in the game, 0 is none.");
             Hud = f.Bind("Look", "Instruments", true, "Shows the instruments in the Cockpit view, and turns the Nose view into a gun camera.");
             MenuButton = f.Bind("Display", "MenuButton", true, "Shows a button for the replay window in the game's main menu.");
+            MenuPlace = f.Bind("Display", "MenuButtonPlace", Corner.BottomRight, "The corner of the main menu in which that button is.");
             Launches = f.Bind("Director", "Launches", true, "Show the shooter just before a launch."); Missiles = f.Bind("Director", "Missiles", true, "Ride along with missiles.");
             Kills = f.Bind("Director", "Kills", true, "Show the target when it is hit."); Flying = f.Bind("Director", "Flying", true, "Show aircraft flying between fights.");
             WholeBattle = f.Bind("Director", "WholeBattle", false, "Off: the director stays with the selected aircraft and what it fires. On: it cuts to fights anywhere on the map.");

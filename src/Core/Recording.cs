@@ -135,12 +135,14 @@ namespace Debrief.Core
         /// </summary>
         public bool FellUnexploded => Kind == UnitKind.Missile && LastSample > DestroyedAt + 0.3f && Vec3.Distance(At(DestroyedAt).Pos, At(LastSample).Pos) > 5f;
 
-        /// <summary>When the game puts a burnt-out hulk in the place of a destroyed vehicle: five seconds before it takes the vehicle itself away. NaN when it did not get that far.</summary>
-        public float WreckAt(float duration)
+        /// <summary>
+        /// When a burnt-out hulk takes the place of a destroyed vehicle. The game waits five seconds or more with that, so a dead
+        /// vehicle on fire suddenly changes its look. Here it happens inside the flash of the explosion. NaN when it was not destroyed.
+        /// </summary>
+        public float WreckAt()
         {
             if (Kind != UnitKind.Vehicle || float.IsNaN(DestroyedAt)) return float.NaN;
-            float at = !float.IsNaN(RemovedAt) ? RemovedAt - 5f : DestroyedAt + 6f;
-            return at > duration ? float.NaN : Math.Max(at, DestroyedAt + 1f);
+            return DestroyedAt + 0.08f;
         }
 
         /// <summary>Last sample at or before t (0 when t is before the first).</summary>

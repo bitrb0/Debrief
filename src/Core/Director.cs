@@ -39,6 +39,8 @@ namespace Debrief.Core
             bool Star(Track k) => k != null && (k == o.Star || o.Star.Player != "" && k.Player == o.Star.Player);
             var cuts = new List<Cut>();
             float busyUntil = 0; int fired = 0;
+            // The crew on the ground shows a hit best, so most of them are theirs. Now and then another angle keeps it fresh.
+            bool Crew() => o.Angles.Contains(CameraKind.TV) && fired++ % 4 != 3;
             // Without missile and kill shots there is nothing to plan around, so the gaps fill everything.
             foreach (var e in analysis.Events.Where(e => e.Kind != EventKind.Launch && (o.Launches || o.Missiles || o.Kills))
                          .OrderBy(e => e.T).ThenByDescending(e => Interest(e)))
@@ -52,12 +54,13 @@ namespace Debrief.Core
                     float before = Math.Max(Math.Max(busyUntil, e.Subject.Start), e.T - 3f);
                     if (before > e.T - 1f) continue;
                     busyUntil = Math.Min(rec.Duration, e.T + 4f);
-                    cuts.Add(new Cut { Start = before, End = busyUntil, Camera = o.Pick(CameraKind.Chase), Subject = e.Subject });
+                    cuts.Add(new Cut { Start = before, End = busyUntil, Camera = Crew() ? CameraKind.TV : o.Pick(CameraKind.Chase), Subject = e.Subject });
                     continue;
                 }
                 bool own = o.Star == null || Star(s.Shooter);
                 if (!own && !Star(e.Subject)) continue;
                 float impact = Math.Min(s.End, e.T);
+                if (e.T < busyUntil && cuts.Count > 0 && cuts[cuts.Count - 1].Camera == CameraKind.TV) continue;   // part of a salvo that the crew is filming
                 // Without a fixed length a long flight gets a longer look than a short one.
                 float ride = Math.Max(s.Launch, impact - (o.Dynamic ? Math.Max(4f, Math.Min(9f, (impact - s.Launch) * 0.35f)) : 7f));
                 float open = s.Launch < ride - 0.5f || s.Shooter == null ? ride : Math.Max(0, s.Launch - 3f);
@@ -68,20 +71,21 @@ namespace Debrief.Core
                 if (!own) open = ride = Math.Max(ride, impact - (o.Impact ? Strike.Lead : 1.5f));
                 if (open < busyUntil) continue;
                 if (o.PlayersOnly && o.Star == null && e.Subject.Player == "" && (s.Shooter == null || s.Shooter.Player == "")) continue;
-                // Every other shot is left to the crew on the ground, from the launch to the hit when the flight is short.
-                if (own && s.Shooter != null && o.Launches && o.Kills && o.Angles.Contains(CameraKind.TV) && s.Launch - 1f >= busyUntil && impact - s.Launch <= 12f && fired++ % 2 == 0)
+                // From the launch to the hit when the flight is short, and otherwise from shortly before the hit.
+                bool crew = o.Kills && Crew();
+                if (crew && own && s.Shooter != null && o.Launches && s.Launch - 1f >= busyUntil && impact - s.Launch <= 14f)
                 {
                     busyUntil = Math.Min(rec.Duration, Math.Max(impact, e.T) + (o.Impact ? 8f : 5f));
                     cuts.Add(new Cut { Start = Math.Max(Math.Max(0f, s.Launch - 3f), cuts.Count > 0 ? cuts[cuts.Count - 1].End : 0f), End = busyUntil, Camera = CameraKind.TV, Subject = s.Shooter, Shot = s });
                     continue;
                 }
                 if (open < ride && o.Launches) cuts.Add(new Cut { Start = open, End = ride, Camera = o.Pick(CameraKind.Chase), Subject = s.Shooter, Look = o.Aims && Fits(s.Shooter, e.Subject, open) && Fits(s.Shooter, e.Subject, ride) ? e.Subject : null });
-                float cutToVictim = Math.Max(ride, impact - (o.Impact ? Strike.Lead : 1.5f));
+                float cutToVictim = Math.Max(ride, impact - (crew ? 5f : o.Impact ? Strike.Lead : 1.5f));
                 // The missile's own shot always chases it: the other angles are made for aircraft.
                 if (cutToVictim > ride && o.Missiles) cuts.Add(new Cut { Start = ride, End = cutToVictim, Camera = CameraKind.Chase, Subject = s.Weapon, Look = o.Aims && e.Subject.Kind != UnitKind.Missile ? e.Subject : null });
                 float close = Math.Min(rec.Duration, Math.Max(impact, e.T) + (o.Impact ? 8f : o.Dynamic && e.Subject.IsFlyer ? Falls(e.Subject, e.T) : 4f));
                 // A camera right behind a vehicle sees nothing but fire, so those are watched from the side of the road.
-                var angle = o.Impact ? CameraKind.Impact : e.Subject.IsFlyer ? o.Pick(CameraKind.Chase) : CameraKind.Flyby;
+                var angle = crew ? CameraKind.TV : o.Impact ? CameraKind.Impact : e.Subject.IsFlyer ? o.Pick(CameraKind.Chase) : CameraKind.Flyby;
                 if (o.Kills) cuts.Add(new Cut { Start = cutToVictim, End = close, Camera = angle, Subject = e.Subject, Shot = s });
                 busyUntil = o.Kills ? close : cutToVictim;
             }
@@ -141,11 +145,10 @@ namespace Debrief.Core
             return sum + (1f - near / 8000f) * 2f;
         }
 
-        // Ahead of centre and behind it, high and low: the views change without ever being strange.
+        // A chase shot is the plainest of all, so these stay close to straight behind: a little to one side, a little higher.
         private static readonly Framing[] views =
         {
-            new Framing { Turn = 28, Rise = -7, Drift = -1.2f }, new Framing { Turn = -35, Rise = 4, Further = 0.15f, Drift = 1f }, new Framing { Turn = 12, Rise = 8, Further = 0.3f },
-            new Framing { Turn = -140, Rise = -6, Further = 0.1f, Drift = 1.2f }, new Framing { Turn = -18, Rise = -10, Further = -0.15f, Drift = -0.8f }, new Framing { Turn = 65, Rise = 0, Further = 0.1f, Drift = -1.5f }
+            new Framing { Turn = 22, Rise = 1, Drift = -1f }, new Framing { Turn = -28, Rise = 5, Further = 0.15f, Drift = 1f }, new Framing { Turn = 8, Rise = 9, Further = 0.3f }, new Framing { Turn = -14, Rise = 2, Drift = -0.8f }
         };
 
         // With something else in the picture there is less room to move.

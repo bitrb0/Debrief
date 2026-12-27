@@ -76,6 +76,10 @@ namespace Debrief
             Note("HostOptions()", NewHost() != null); if (game != null) Note("GameManager.eventSystem", Member(game, "eventSystem") != null);
             Need("Turbojet", "vectoringTransforms", "thrustVectoring", "thrustVectoringGain", "thrustVectoringMaxAirspeed"); Need("Turbofan", "vectoringTransforms", "thrustVectoring", "thrustVectoringGain", "thrustVectoringMaxAirspeed");
             Need("SwivelDuctSystem", "bearings", "movingPanels", "thrustDoors", "swivelSpeed", "thrustDoorSpeed"); Need("DuctedThrustSystem", "swivelTransforms", "swivelLimit", "minSpeedForForward", "intakeDoors", "intakeDoorSpeedThreshold");
+            // Suspension, engines of vehicles and ships, and the sounds in the pilot's seat (0.7.8).
+            Need("LandingGear", "bumpStop", "castPoint", "suspensionTravel", "joints"); Need("GroundVehicle", "engineIdleSound", "engineDriveSound", "engineMinPitch", "engineMaxPitch", "enginePitchMult", "topSpeedOnroad");
+            Need("ShipPropulsion", "engineSound", "thrustSound"); Need("Ship", "waterSounds", "hullSounds"); Need("Aircraft", "scrapeSound", "turbineAirInteriorSound"); Need("CameraStateManager", "windNoiseExternal");
+            Need("Turbojet", "interiorSpoolSound"); Need("Turbofan", "interiorSpoolSound"); foreach (var n in new[] { "DuctedFan", "PropFan", "RotorShaft", "ConstantSpeedProp" }) Need(n, "interiorSound");
             Need("LandingGear", "wheels", "wheelRadius", "steering", "steeringLock", "steeringSpeed"); Need("GroundVehicle", "wheels", "wheelRadius"); Need("Cockpit", "joysticks", "throttles"); Need("Pilot", "skinnedMeshRenderer");
             Need("PlayerSettings", "defaultFoV", "hudColorR", "hudColorG", "hudColorB"); Need("TreeRenderer", "PositionData", "mesh"); if (unit != null) Note("Unit.cockpitViewPoint", Member(unit, "cockpitViewPoint") != null); Need("WeaponInfo", "shortName", "weaponName"); if (mount != null) Note("WeaponMount.info", Member(mount, "info") != null);
             CanRecord = unit != null && registry != null && Member(registry, "allUnits") != null;

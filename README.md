@@ -1,8 +1,8 @@
-# Debrief 0.7.7
+# Debrief 0.7.8
 
 An in-game replay mode for Nuclear Option with two modes: **Cinematic** (a clean picture with film cameras) and **Tactical** (labels, numbers and lists).
 
-New in 0.7.7: a TV camera (key 8), a handheld camera on the ground that zooms in on the aircraft and follows what it fires to the target. From 0.7.6, which was not flown before this: a first person view from the cockpit and a gun camera look for Nose (both prototypes), turning wheels, nosewheel steering and thrust vectoring, cameras that steer around obstacles, pinned units, less haze at a distance, and a button in the main menu. All of this was checked outside the game and has not been seen in the game yet.
+New in 0.7.8: sounds of vehicles, ships, water, wind and crashes, all delayed by distance; landing gear suspension; looser wing camera; calmer TV camera that avoids trees and may stand on roofs; friend and enemy colors in the HUD; and fixes for flickering haze and vanishing smoke. All of this was checked outside the game and has not been seen in the game yet.
 
 ## Install
 1. You need BepInEx 5, the mod loader that Nuclear Option mods use. If other mods already work, you have it.
@@ -11,24 +11,19 @@ New in 0.7.7: a TV camera (key 8), a handheld camera on the ground that zooms in
 
 To remove it, delete `BepInEx/plugins/Debrief`. Recordings are in `Debrief Replays` in the game folder and are yours to delete.
 
-## What to look at in this version (0.7.6 and 0.7.7)
-1. A recording opens paused, in Chase, on the player who recorded it.
-2. Shot-down missiles leave smoke that hangs in the air.
-3. Impact view pulls back slowly until the shot ends.
-4. Director: aircraft first, a flyby when there is nothing to look at, and the followed aircraft stays in the picture. The wing camera sits further back.
-5. Cameras move aside for ground, buildings, trees and other aircraft.
-6. Wheels turn, the nosewheel steers, and thrust vectoring nozzles move.
-7. Units list: the recording player is always on top, and the pin beside a unit puts it right below. The same units lead the "Look at" list.
-8. "Distant haze" in Camera & director. 0% turns it off.
-9. The speed number between - and + goes back to 1x (key X).
-10. The "Debrief replays" button at the top of the main menu.
-11. File list: the version that made each recording, in red if it is not this one, and "Auto-deletes in 6 days".
-12. Prototype: Cockpit view (key 7).
-13. Prototype: gun camera look in Nose (key 2).
-14. TV camera (key 8): it stands on the ground, finds the aircraft with a wide view and zooms in, with the movement of a handheld camera.
-15. TV camera on a launch: it swings to the missile or bomb and stays with it until the hit, if that place can be seen from the ground.
-16. TV camera when the hit is behind a hill or a building: it goes back to the aircraft after the launch.
-17. The director uses the TV camera now and then. "TV" in Camera & director turns that off.
+## What to look at in this version
+1. Haze: no flicker at any setting of "Distant haze".
+2. Director: chase shots look level and forward. Hits are mostly filmed by the TV camera.
+3. Wing camera: rolls along late and sinks when the aircraft pulls. Chase sits slightly further back.
+4. TV camera: no trees in front, flat roofs are allowed, and calm swings between missiles of a salvo.
+5. TV camera when the hit is behind a hill or a building: it goes back to the aircraft after the launch.
+6. Main menu button: in the bottom right corner. `MenuButtonPlace` in the settings file moves it.
+7. Cockpit HUD stays within the glass. Nose and Cockpit show enemies in red and friends in blue.
+8. Vehicles look burned right after the hit, and their smoke stays. Fires on wrecks do not come and go.
+9. Suspension: the gear compresses on the ground, and tires stay on the surface.
+10. Aircraft that stand or creep move smoothly.
+11. Heat blur is a little stronger.
+12. Sound: distant explosions arrive late, crashes are heard, vehicles and ships have engines, there is water near the shore, and nothing clips.
 
 ## Watching a recording
 Use the "Debrief replays" button in the main menu, or press F9 there or in any single player mission on the same map, and pick a file. It opens paused. Replays freeze time, so they do not open in multiplayer.
@@ -67,7 +62,9 @@ Current targets are only recorded from 0.5.0 on. For older files the replay goes
 
 The list shows which version made each recording, in red if it is not the one you have. Older recordings still open. Recordings made with 0.7.5 or newer do not open in versions before 0.7.5. A file that cannot be opened says so and has no "Watch" button.
 
-## Known gaps in 0.7.7
+## Known gaps in 0.7.8
+- Enemy markers in Cockpit and Nose are an estimate. What a radar really saw is not recorded, so Debrief goes by distance and a clear line of sight.
+- Water sound is made from the sound of ships in the water, because the game has no surf sound of its own that Debrief could find.
 - TV camera: clouds are not taken into account, so one may drift in front of an aircraft that flies high. Flights longer than 20 seconds are shown at the launch and again for the last 8 seconds, with the aircraft in between. Inside a hangar it becomes the chase camera.
 - Cockpit view: the instruments over the glass are drawn by Debrief in the color set for the game's own display, because the original only works in a living aircraft. The screens inside the cockpit stay blank. "Instruments in Cockpit, gun camera in Nose" in Camera & director turns both looks off.
 - Swing wings, tilting engines, weapon bay doors and gun turrets do not move.

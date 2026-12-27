@@ -6,8 +6,9 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 
 | Version | Date (US Eastern) | Recording format | Main change | Result in the game |
 | --- | --- | --- | --- | --- |
-| 0.7.7 | 26 Dec 2026 | 7 | TV camera on the ground that follows launches to the target | Not tested yet |
-| 0.7.6 | 26 Dec 2026 | 7 | Cockpit and gun camera prototypes, moving wheels and nozzles, pins | Not tested yet (will be tested as part of 0.7.7) |
+| 0.7.8 | 26 Dec 2026 | 7 | Fuller sound, working suspension, looser cameras, colored HUD markers | Not tested yet |
+| 0.7.7 | 26 Dec 2026 | 7 | TV camera on the ground that follows launches to the target | Passed; TV camera "perfect", but it could film through trees, swung too fast between missiles of a salvo, and sound was too quiet |
+| 0.7.6 | 26 Dec 2026 | 7 | Cockpit and gun camera prototypes, moving wheels and nozzles, pins | Passed (tested as part of 0.7.7); haze flickered, and the director's chase view looked the wrong way |
 | 0.7.5 | 26 Dec 2026 | 7 | Flares, ejections, burning wrecks, collapsible UI panels | Passed; shot-down missile smoke fades too fast, and the director sometimes films empty sky |
 | 0.7.4 | 26 Dec 2026 | 6 | Recorded weather, smarter director | Passed, except water bursts, fuel trucks and wing camera |
 | 0.7.3 | 26 Dec 2026 | 5 | Water splashes, knots and Mach | Mostly passed; "Whole battle" stayed on one aircraft |
@@ -26,6 +27,15 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 **Sharing recordings:** a version opens its own recording format and all older ones, but not newer ones. Everyone watching a recording should have the version that made it, or a later one.
 
 ## Versions
+
+### 0.7.8
+- **Added:** engine sounds of ground vehicles and ships, water, wind, crashes into the ground, and scraping wrecks. All sounds now arrive later the further away they are.
+- **Added:** landing gear suspension moves, also in older recordings.
+- **Added:** Cockpit and Nose show enemies a radar would likely see. Friendly is blue, enemy is red.
+- **Changed:** the wing camera follows more loosely and sinks when the aircraft pulls. Chase sits slightly further back.
+- **Changed:** the TV camera swings calmly between missiles of a salvo, may stand on flat roofs, and avoids views through trees. The director uses it for most hits.
+- **Changed:** the cockpit head-up display stays within the area of the glass. Heat blur is a little stronger. The main menu button is smaller and sits in a corner that can be chosen.
+- **Fixed:** haze flicker, vehicle smoke that vanished, a late burned look, fires that came and went, jerky movement of aircraft that stand or creep, and clipping sound.
 
 ### 0.7.7
 - **Added:** TV camera (8), a handheld camera on the ground. It picks a spot with a clear view, zooms in on the aircraft, and follows missiles and bombs to the target when the place of the hit can be seen. If not, it returns to the aircraft.

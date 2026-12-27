@@ -286,7 +286,8 @@ namespace Debrief
                     // Swing behind slightly late, like a camera on a long arm.
                     Quaternion late = Facing(Mathf.Max(Subject.Start, t - Settings.Delay.Value));
                     bool looks = Look != null && Look != Subject && Look.ExistsAt(t);
-                    var style = Settings.Chase.Value;
+                    // The director turns its own arm. An unlocked camera would keep looking wherever the shot happened to begin.
+                    var style = float.IsNaN(ShotFrom) ? Settings.Chase.Value : ChaseStyle.Level;
                     if (style != ChaseStyle.Unlocked || looks) bearing = float.NaN;
                     Vector3 up = Vector3.up, ahead = late * Vector3.forward;
                     if (looks) { ahead = U.V(Look.At(t).Pos) - at; if (ahead.sqrMagnitude < 1f) ahead = late * Vector3.forward; }
@@ -294,7 +295,7 @@ namespace Debrief
                     // Missiles spin around their own axis, which says nothing about which way is up.
                     else if (style == ChaseStyle.Follow) up = Subject.IsFlyer ? late * Vector3.up : Vector3.up;
                     else if (Subject.IsFlyer) ahead = Level(t, late);
-                    float d = Arm((size * 1.5f + 5f) * zoom * (1f + Framing.Further), size * 0.6f + 1f);
+                    float d = Arm((size * 1.5f + 5f) * 1.12f * zoom * (1f + Framing.Further), size * 0.6f + 1f);
                     var back = new Vector3(0, (0.24f + high * 0.5f) * d, -d);
                     // First the picture as it is without a hand on the mouse: an arm behind the subject, and a view along it or at the target.
                     Quaternion arm = Quaternion.LookRotation(ahead, up), view = Quaternion.LookRotation(new Vector3(0, 0.06f * d, size * 0.8f) - back);
@@ -390,7 +391,8 @@ namespace Debrief
                     if (fresh) { wingPlace = place; wingAim = aim; wingSlides = wingTurns = 0f; }
                     else { wingPlace = Glide(wingPlace, place, ref wingSlides, 75f, passed).normalized * place.magnitude; wingAim = Glide(wingAim, aim, ref wingTurns, 110f, passed); }
                     place = wingPlace; aim = Vector3.RotateTowards((body - place).normalized, wingAim, Mathf.Min(Lens, 90f) * 0.4f * Mathf.Deg2Rad, 0f);   // never let go of the aircraft
-                    Position = at + rot * place; Rotation = Quaternion.LookRotation(rot * aim, rot * Vector3.up) * Quaternion.Euler(pitch, yaw, 0);
+                    // Held by an operator and not bolted to the wing: it rolls along late, and sinks a little when the aircraft pulls up.
+                    var held = Loose(t, rot); Position = at + held * place - held * Vector3.up * (size * Heave(t) * Mathf.Min(1f, zoom)); Rotation = Quaternion.LookRotation(held * aim, held * Vector3.up) * Quaternion.Euler(pitch, yaw, 0);
                     break;
                 }
                 case CameraKind.Front:
@@ -405,6 +407,30 @@ namespace Debrief
                     break;
                 }
             }
+        }
+
+        /// <summary>How the wing camera is turned: as the aircraft was a moment ago, and for its roll a longer moment.</summary>
+        private Quaternion Loose(float t, Quaternion rot)
+        {
+            Vector3 nose = Vector3.zero, top = Vector3.zero;
+            for (int i = 0; i < 9; i++) { var q = U.Q(Subject.At(Mathf.Max(Subject.Start, t - i * 0.09f)).Rot); if (i < 4) nose += q * Vector3.forward; top += q * Vector3.up * (9 - i); }
+            if (nose.sqrMagnitude < 0.01f || top.sqrMagnitude < 0.5f || Vector3.Cross(nose, top).sqrMagnitude < 0.01f) return rot;
+            // However fast it rolls, the wing stays in the picture.
+            // A wreck that tumbles has no direction to be late in, so there the camera holds on to it as it is.
+            float sure = Mathf.Clamp01((Mathf.Min(top.magnitude / 45f, nose.magnitude / 4f) - 0.6f) / 0.3f);
+            if (t > Subject.DestroyedAt) sure *= Mathf.Clamp01(1f - (t - Subject.DestroyedAt) / 1.5f);
+            var late = Quaternion.LookRotation(nose, top); float gap = Quaternion.Angle(rot, late);
+            // Half a turn behind is as much ahead as behind. Letting go before that keeps the camera from swapping sides.
+            float most = 14f * (1f - Mathf.Exp(-gap / 14f)) * Mathf.Clamp01((165f - gap) / 125f);
+            return Quaternion.RotateTowards(rot, late, most * sure);
+        }
+
+        /// <summary>How far the wing camera is left behind by the pull of the aircraft, in lengths of it. It follows late, passes its goal once and comes to rest.</summary>
+        private float Heave(float t)
+        {
+            float sum = 0f, all = 0f;
+            for (int i = 0; i < 12; i++) { float ago = i * 0.1f, much = Mathf.Exp(-ago * 2.6f) * Mathf.Sin(ago * 3.4f + 0.25f); sum += much * Mathf.Clamp(Subject.LoadFactor(Mathf.Max(Subject.Start + 0.1f, t - ago)) - 1f, -3f, 8f); all += much; }
+            return Mathf.Clamp(sum / all * 0.026f, -0.08f, 0.17f);
         }
 
         /// <summary>Just after a launch the way of the camera leads through the aircraft that fired. This bends it around the outside.</summary>

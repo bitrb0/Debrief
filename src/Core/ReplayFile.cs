@@ -171,24 +171,31 @@ namespace Debrief.Core
         {
             var s = (track.Motion ?? (track.Motion = new Motion())).Read(r, out float until); s.T = clock;
             // It sat still until this moment: repeat the last sample so playback does not drift across the pause.
-            if (!float.IsNaN(until) && track.Samples.Count > 0) { var held = track.Samples[track.Samples.Count - 1]; held.T = until; track.Samples.Add(held); }
+            if (!float.IsNaN(until) && track.Samples.Count > 0) Held(track, s, until);
             track.Samples.Add(s);
         }
 
         // Up to format 4.
         private static void ReadSample(BinaryReader r, Track track, float clock)
         {
-            byte bits = r.ReadByte();
-            if ((bits & 0x80) != 0)
-            {
-                // It sat still until this moment: repeat the last sample so playback does not drift across the pause.
-                float until = r.ReadSingle();
-                if (track.Samples.Count > 0) { var held = track.Samples[track.Samples.Count - 1]; held.T = until; track.Samples.Add(held); }
-            }
+            byte bits = r.ReadByte(); float until = (bits & 0x80) != 0 ? r.ReadSingle() : float.NaN;
             var s = new Sample { T = clock, Flags = (SampleFlags)(bits & 0x7F) };
             s.Pos = new Vec3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
             s.Rot = UnpackRotation(r.ReadByte(), r.ReadInt16(), r.ReadInt16(), r.ReadInt16());
+            if (!float.IsNaN(until) && track.Samples.Count > 0) Held(track, s, until);
             track.Samples.Add(s);
+        }
+
+        /// <summary>
+        /// It sat still until this moment: repeat the last sample so playback does not drift across the pause. An aircraft that
+        /// leans on its brakes only creeps, though. Recordings from before 0.7.8 hold that as small steps with short pauses, and
+        /// without the pauses it is one smooth movement again.
+        /// </summary>
+        private static void Held(Track track, Sample next, float until)
+        {
+            var held = track.Samples[track.Samples.Count - 1];
+            if (track.IsFlyer && next.T - held.T < 1.9f && Vec3.Distance(next.Pos, held.Pos) < 0.12f && Quat.AngleDegrees(next.Rot, held.Rot) < 1.2f) return;
+            held.T = until; track.Samples.Add(held);
         }
 
         // "Smallest three": drop the largest component, it follows from the others. 7 bytes instead of 16.
@@ -222,7 +229,7 @@ namespace Debrief.Core
     /// <summary>Writes a recording as it happens. Not thread safe: call it from one thread.</summary>
     public sealed class ReplayWriter : IDisposable
     {
-        private sealed class State { public readonly Motion Motion = new Motion(); public Sample Last; public float LastSeen; public bool Any, Destroyed, Removed; public int Owner = -1, Target = -1, Aim = -1; public sbyte[] Controls; public string Loadout = ""; public byte[] Spent; public readonly List<State> Pieces = new List<State>(); }
+        private sealed class State { public readonly Motion Motion = new Motion(); public Sample Last; public float LastSeen; public bool Any, Destroyed, Removed, Fine; public int Owner = -1, Target = -1, Aim = -1; public sbyte[] Controls; public string Loadout = ""; public byte[] Spent; public readonly List<State> Pieces = new List<State>(); }
 
         private readonly Stream file;
         private readonly MemoryStream block = new MemoryStream();
@@ -250,7 +257,8 @@ namespace Debrief.Core
             if (states.Count >= 1 << 24) throw new InvalidOperationException("Too many units in one recording.");
             w.Write((byte)Op.Track); w.Write(gameId); w.Write((byte)kind); w.Write(size);
             w.Write(name ?? ""); w.Write(typeName ?? ""); w.Write(code ?? ""); w.Write(modelKey ?? ""); w.Write(side ?? ""); w.Write(player ?? "");
-            states.Add(new State());
+            // An aircraft on its brakes creeps and dips, and the camera may be right beside it.
+            states.Add(new State { Fine = kind == UnitKind.Aircraft || kind == UnitKind.Helicopter });
             return states.Count - 1;
         }
 
@@ -290,7 +298,7 @@ namespace Debrief.Core
         {
             if (s.Removed || !pos.IsFinite) return false;
             rot = rot.Normalized;
-            bool still = s.Any && flags == s.Last.Flags && Vec3.Distance(pos, s.Last.Pos) < 0.03f && Quat.AngleDegrees(rot, s.Last.Rot) < 0.3f;
+            bool still = s.Any && flags == s.Last.Flags && Vec3.Distance(pos, s.Last.Pos) < (s.Fine ? 0.006f : 0.03f) && Quat.AngleDegrees(rot, s.Last.Rot) < (s.Fine ? 0.05f : 0.3f);
             if (still) { s.LastSeen = clock; return false; }
             bool held = s.Any && s.LastSeen > s.Last.T;
             head();

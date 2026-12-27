@@ -14,7 +14,9 @@ namespace Debrief
     internal sealed class Fires
     {
         // Bursts and fires each have a limit of their own, so that a burning convoy cannot use up the room for the next hit.
-        private const int MostBursts = 40, MostBlazes = 24, Builds = 6;
+        private const int MostBursts = 40, MostBlazes = 40, Builds = 6;
+        /// <summary>How long a dead vehicle goes on burning. The game puts the fire out when it takes the vehicle away, after ten seconds or so.</summary>
+        private const float Smoulders = 75f;
         private const float Reach = 9000f;
 
         private sealed class Fire
@@ -47,9 +49,9 @@ namespace Debrief
         /// <summary>Each game effect that makes a sound when it goes off, with when and where.</summary>
         public IEnumerable<(GameObject Effect, float T, Vector3 At)> Bursts() => all.Where(f => !GameBridge.IsFire(f.Effect)).Select(f => (f.Effect, f.Source.T, U.V(f.Source.Place)));
 
-        public void Show(float t, Vector3 eye)
+        public void Show(float t, Vector3 eye, Vector3 sight, float lens)
         {
-            near.Clear();
+            near.Clear(); float edge = Mathf.Cos(Mathf.Min(80f, lens * 1.1f + 4f) * Mathf.Deg2Rad);
             foreach (var f in all)
             {
                 float age = t - f.Source.T;
@@ -58,7 +60,11 @@ namespace Debrief
                 f.Distance = (at - eye).sqrMagnitude * U.Closer * U.Closer;
                 if (f.Distance > Reach * Reach) continue;
                 // What has just been hit matters more than what is a little closer.
-                f.Rank = f.Distance * (age < 6f ? 0.1f : 1f); near.Add(f);
+                f.Rank = f.Distance * (age < 6f ? 0.1f : 1f);
+                // What is in the picture comes first, and what already burns there does not go out for something a little closer.
+                if (Vector3.Dot((at - eye).normalized, sight) > edge) f.Rank *= 0.02f;
+                if (shown.Contains(f)) f.Rank *= 0.3f;
+                near.Add(f);
             }
             // A burning battlefield can hold hundreds of these; the closest ones matter.
             if (near.Count > MostBlazes)
@@ -114,6 +120,7 @@ namespace Debrief
         {
             var unit = UnitOf(b); if (unit == null) return float.PositiveInfinity;
             var piece = b.Piece >= 0 && b.Piece < unit.Pieces.Count ? unit.Pieces[b.Piece] : null;
+            if (unit.Kind == UnitKind.Vehicle) return float.IsPositiveInfinity(unit.End) ? unit.End : Mathf.Max(unit.End, b.T + Smoulders);
             return piece != null && piece.Path.Samples.Count > 0 ? piece.Path.LastSample : unit.End;
         }
 

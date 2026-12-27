@@ -10,6 +10,8 @@ namespace Debrief
     {
         private struct Door { public Transform T; public Vector3 Closed, Open; }
         private struct Link { public Transform T, Target; public Vector3 Fold; }
+        /// <summary>Two rods with a joint between them, which follow the wheel up and down.</summary>
+        private struct Knee { public Transform Top, Bottom, Elbow; public float Upper, Lower; }
         private struct Spin { public Transform T; public Vector3 Axis; public Quaternion Rest; public float Speed; }
         private struct Surface { public Transform T, Upper, Lower; public Quaternion Rest, SplitRest; public float Pitch, Roll, Yaw, Servo, MaxSplit, YawSplit; public bool Flap; }
         private struct Burner { public Renderer Flame, Glow; public Material Metal; public float From, To, FlameBright, GlowBright, Heat; }
@@ -27,7 +29,12 @@ namespace Debrief
         {
             public Transform Hinge, Strut; public Vector3 Angles, Pos, Motion; public float Degrees, Seconds, Turn;
             public Door[] Doors; public Link[] Links; public float ShownFold = -1, ShownDoor = -1;
+            // The wheel hangs from Stop on a leg that gives way by up to Travel metres. Foot is where it looks for the ground.
+            public Transform Wheel, Stop, Foot; public float Travel, Radius, Pressed = -1f; public Knee[] Knees;
         }
+
+        /// <summary>The shimmer of hot air: a touch more of it than in the game, because a replay is looked at from closer by.</summary>
+        private const float More = 1.3f;
 
         private readonly List<Gear> gears = new List<Gear>();
         private readonly List<Spin> spins = new List<Spin>();
@@ -94,6 +101,12 @@ namespace Debrief
                     if (GameBridge.Place(d, "transform") is Transform t) doors.Add(new Door { T = t, Closed = GameBridge.Vector(d, "closedAngle"), Open = GameBridge.Vector(d, "openAngle") });
                 foreach (var l in GameBridge.List(g, "movingParts"))
                     if (GameBridge.Place(l, "transform") is Transform t) links.Add(new Link { T = t, Target = GameBridge.Place(l, "target"), Fold = GameBridge.Vector(l, "foldAngles") });
+                gear.Travel = GameBridge.Value(g, "suspensionTravel"); gear.Radius = radius; gear.Wheel = GameBridge.Place(g, "unsprung"); gear.Stop = GameBridge.Place(g, "bumpStop"); gear.Foot = GameBridge.Place(g, "castPoint") ?? gear.Stop;
+                var knees = new List<Knee>();
+                foreach (var j in GameBridge.List(g, "joints"))
+                    if (GameBridge.Place(j, "hinge1") is Transform top && GameBridge.Place(j, "hinge2") is Transform bottom && GameBridge.Place(j, "elbow") is Transform elbow)
+                        knees.Add(new Knee { Top = top, Bottom = bottom, Elbow = elbow, Upper = Vector3.Distance(top.position, elbow.position), Lower = Vector3.Distance(bottom.position, elbow.position) });
+                gear.Knees = knees.ToArray();
                 gear.Doors = doors.ToArray(); gear.Links = links.ToArray();
                 gears.Add(gear);
             }
@@ -274,29 +287,29 @@ namespace Debrief
                 bool local = haze.main.simulationSpace == ParticleSystemSimulationSpace.Local;
                 // The effect's own numbers are overwritten by the game while it runs; its longest life sets how far back to look.
                 var main = haze.main; main.startLifetime = Mathf.Max(life0, life1, 0.05f);
-                float most = Mathf.Max(rate0, rate1, 1f);
+                rate0 *= More; rate1 *= More; float most = Mathf.Max(rate0, rate1, 1f);
                 smokes.Add(new Smoke { System = haze, Nozzle = haze.transform, Plan = k => new SmokePlan { Rate = most, Attached = local, Emit = (t, chance) =>
                 {
                     float power = Throttle(k, t);
                     if (t >= k.DestroyedAt || chance * most > Mathf.Lerp(rate0, rate1, power)) return default;
-                    return new Plume.Puff { Alpha = Mathf.Lerp(alpha0, alpha1, power), Size = Mathf.Lerp(size0, size1, power), Speed = Mathf.Lerp(speed0, speed1, power),
+                    return new Plume.Puff { Alpha = Mathf.Clamp01(Mathf.Lerp(alpha0, alpha1, power) * More), Size = Mathf.Lerp(size0, size1, power) * 1.08f, Speed = Mathf.Lerp(speed0, speed1, power),
                         Life = Mathf.Lerp(life0, life1, power) / (1f + k.At(t).Vel.Length * drag) };
                 } } });
             }
             foreach (var e in GameBridge.Find(model, "TurbineEngine"))
                 foreach (var o in GameBridge.List(e, "heatHazeParticles"))
-                    if (o is ParticleSystem p) AddSteady(p, k => (k.Start, float.IsNaN(k.DestroyedAt) ? k.LastSample : k.DestroyedAt));
+                    if (o is ParticleSystem p) AddSteady(p, k => (k.Start, float.IsNaN(k.DestroyedAt) ? k.LastSample : k.DestroyedAt), More);
         }
 
         /// <summary>An effect that simply runs from one moment to another.</summary>
-        private void AddSteady(ParticleSystem p, Func<Track, (float From, float To)> when)
+        private void AddSteady(ParticleSystem p, Func<Track, (float From, float To)> when, float more = 1f)
         {
             bool local = p.main.simulationSpace == ParticleSystemSimulationSpace.Local;
             var emission = p.emission; float rate = emission.rateOverTime.Evaluate(0, 0.5f), perMetre = emission.rateOverDistance.Evaluate(0, 0.5f);
             smokes.Add(new Smoke { System = p, Nozzle = p.transform, Plan = k =>
             {
                 var (from, to) = when(k);
-                return new SmokePlan { Rate = rate + perMetre * CruiseSpeed(k), Attached = local, Emit = (t, chance) => Plume.Puff.Of(t >= from && t <= to ? 1f : 0f) };
+                return new SmokePlan { Rate = (rate + perMetre * CruiseSpeed(k)) * more, Attached = local, Emit = (t, chance) => Plume.Puff.Of(t >= from && t <= to ? 1f : 0f) };
             } });
         }
 
@@ -381,7 +394,7 @@ namespace Debrief
             T C<T>(T c) where T : Component { var m = c != null ? M(c.transform) : null; return m != null ? m.GetComponent<T>() : null; }
             var rig = new Rig();
             foreach (var g in gears)
-                rig.gears.Add(new Gear { Hinge = M(g.Hinge), Strut = M(g.Strut), Angles = g.Angles, Pos = g.Pos, Motion = g.Motion, Degrees = g.Degrees, Seconds = g.Seconds, Turn = g.Turn,
+                rig.gears.Add(new Gear { Hinge = M(g.Hinge), Strut = M(g.Strut), Angles = g.Angles, Pos = g.Pos, Motion = g.Motion, Degrees = g.Degrees, Seconds = g.Seconds, Turn = g.Turn, Wheel = M(g.Wheel), Stop = M(g.Stop), Foot = M(g.Foot), Travel = g.Travel, Radius = g.Radius, Knees = Array.ConvertAll(g.Knees, n => { n.Top = M(n.Top); n.Bottom = M(n.Bottom); n.Elbow = M(n.Elbow); return n; }),
                     Doors = Array.ConvertAll(g.Doors, d => { d.T = M(d.T); return d; }), Links = Array.ConvertAll(g.Links, l => { l.T = M(l.T); l.Target = M(l.Target); return l; }) });
             foreach (var s in spins) { var c = s; c.T = M(s.T); if (c.T != null) rig.spins.Add(c); }
             foreach (var s in surfaces) { var c = s; c.T = M(s.T); c.Upper = M(s.Upper); c.Lower = M(s.Lower); if (c.T != null) rig.surfaces.Add(c); }
@@ -431,7 +444,13 @@ namespace Debrief
                 // Down: doors open for a second, then the leg swings out. Up: the leg first, then the doors.
                 float fold = down ? 1f - Mathf.Clamp01((since - 1f) / g.Seconds) : Mathf.Clamp01(since / g.Seconds);
                 float door = down ? Mathf.Clamp01(since) : 1f - Mathf.Clamp01(since - g.Seconds);
-                if (Mathf.Approximately(fold, g.ShownFold) && Mathf.Approximately(door, g.ShownDoor)) continue;
+                bool moved = Spring(g, track, t, fold);
+                if (Mathf.Approximately(fold, g.ShownFold) && Mathf.Approximately(door, g.ShownDoor))
+                {
+                    // Only the rods that point at the wheel follow it. The leg itself stays, with the way it is steered.
+                    if (moved) foreach (var l in g.Links) if (l.Target != null && l.Fold == Vector3.zero) l.T.LookAt(l.Target);
+                    continue;
+                }
                 g.ShownFold = fold; g.ShownDoor = door;
                 g.Hinge.localEulerAngles = g.Angles + new Vector3(g.Degrees * fold, 0, 0);
                 g.Hinge.localPosition = g.Pos + g.Motion * fold;
@@ -443,6 +462,40 @@ namespace Debrief
                     if (l.Fold != Vector3.zero) l.T.localEulerAngles = Vector3.Lerp(Vector3.zero, l.Fold, fold);
                 }
             }
+        }
+
+        /// <summary>
+        /// Presses the wheel up as far as the ground below it wants, as the game's suspension does. That follows from where the
+        /// recorded aircraft is, so a nose that dips on its brakes sinks into its front leg and not into the runway.
+        /// </summary>
+        /// <returns>Whether the leg has moved, so that what is attached to it has to follow.</returns>
+        private static bool Spring(Gear g, Track track, float t, float fold)
+        {
+            if (g.Wheel == null || g.Stop == null || g.Foot == null || g.Travel < 0.01f || fold > 0.2f) return false;
+            Vector3 down = -g.Foot.up, from = g.Foot.position; float pressed = float.NaN;
+            // The game measures from the foot. Starting a little higher finds the ground also when a wheel would be below it.
+            float lift = Mathf.Min(0.5f, g.Travel), best = float.PositiveInfinity;
+            if (down.y < -0.5f)
+                foreach (var hit in Physics.RaycastAll(from - down * lift, down, lift + g.Travel, ~0, QueryTriggerInteraction.Ignore)) if (hit.rigidbody == null) best = Mathf.Min(best, hit.distance - lift);
+            if (!float.IsPositiveInfinity(best)) pressed = Mathf.Clamp(g.Travel - best, 0f, g.Travel);
+            // On the deck of a ship there is nothing solid in a replay. Standing still says enough: half way down, as a loaded leg is.
+            else { var v = track.At(t).Vel; pressed = v.Length < 40f && Mathf.Abs(v.Y) < 0.4f && track.At(t - 0.7f).Vel.Length < 45f && Mathf.Abs(track.At(t - 0.7f).Vel.Y) < 0.4f ? g.Travel * 0.5f : 0f; }
+            // Without ground below it the leg is not pushed in at once, and neither does it drop at once.
+            bool first = g.Pressed < 0f; float was = g.Pressed; g.Pressed = first ? pressed : Mathf.Lerp(was, pressed, float.IsPositiveInfinity(best) ? 0.15f : 0.6f);
+            g.Wheel.position = g.Stop.position - g.Stop.up * (g.Travel - g.Pressed - g.Radius);
+            if (!first && Mathf.Abs(was - g.Pressed) < 0.0005f) return false;
+            foreach (var n in g.Knees) Bend(n);
+            return true;
+        }
+
+        /// <summary>Points both rods at the place where they meet: a triangle of which all three sides are known.</summary>
+        private static void Bend(Knee n)
+        {
+            if (n.Top == null || n.Bottom == null || n.Elbow == null) return;
+            Vector3 a = n.Top.position, b = n.Bottom.position, way = b - a; float apart = way.magnitude; if (apart < 0.001f) return;
+            float along = Mathf.Clamp((n.Upper * n.Upper - n.Lower * n.Lower + apart * apart) / (2f * apart), -n.Upper, n.Upper), off = Mathf.Sqrt(Mathf.Max(0f, n.Upper * n.Upper - along * along));
+            Vector3 up = -way / apart, side = Vector3.Cross(up, -n.Elbow.right), meet = a - up * along + side.normalized * off;
+            n.Top.LookAt(meet, up); n.Bottom.LookAt(meet, up);
         }
 
         private void Roll(Track track, float t, bool down, float since)

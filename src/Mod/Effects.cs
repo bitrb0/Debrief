@@ -81,7 +81,7 @@ namespace Debrief
             Vector3 pace = gone > 0.001f && gone < 0.2f ? (eye - lastEye) / (t - lastTime) : Vector3.zero;
             lastEye = eye; lastTime = t;
             guns.Show(rec, t, origin, cam, pace.sqrMagnitude < 4e6f ? pace : Vector3.zero);
-            fires.Show(t, eye); splashes?.Show(t, eye); flares?.Show(t, eye);
+            fires.Show(t, eye, cam.transform.forward, cam.fieldOfView); splashes?.Show(t, eye); flares?.Show(t, eye);
             foreach (var k in rec.Tracks)
             {
                 bool missile = k.Kind == UnitKind.Missile;
@@ -226,6 +226,9 @@ namespace Debrief
             foreach (var b in fires.Bursts()) if (b.T >= from && b.T <= to) yield return b;
             if (splashes != null) foreach (var b in splashes.Between(from, to)) yield return b;
         }
+
+        /// <summary>An explosion whose sound fits something of this size hitting the ground.</summary>
+        public GameObject CrashSound(float size) { var from = Borrowed(Mathf.Clamp(size, 6f, 40f)); return from == null ? null : GameBridge.Blast(from, "terrainEffect") ?? GameBridge.Blast(from, "airEffect"); }
 
         private GameObject Borrowed(float size)
         {

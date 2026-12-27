@@ -14,8 +14,8 @@ namespace Debrief
     {
         private const float Cell = 64f;
         private readonly Recording rec;
-        private readonly Dictionary<long, List<Vector3>> trees = new Dictionary<long, List<Vector3>>();   // foot of the tree, by square
-        private float tall = 14f, wide = 4f;
+        private readonly Dictionary<long, List<Vector3>> trees = new Dictionary<long, List<Vector3>>();   // where each tree is drawn, by square
+        private float tall = 14f, wide = 4f, raised;   // how far the listed places are above the foot of a tree
         private readonly List<Track> near = new List<Track>(); private Track nearFor; private float nearAt = float.NaN;
         public int Trees { get; private set; }
 
@@ -39,10 +39,12 @@ namespace Debrief
             {
                 if (i++ % skip != 0) continue;
                 var p = l[0] + origin;
-                if (Physics.Raycast(p + Vector3.up * 400f, Vector3.down, out var hit, 2000f, GameBridge.GroundLayers, QueryTriggerInteraction.Ignore)) off.Add(Mathf.Abs(hit.point.y - p.y));
+                if (Physics.Raycast(p + Vector3.up * 400f, Vector3.down, out var hit, 2000f, GameBridge.GroundLayers, QueryTriggerInteraction.Ignore)) off.Add(p.y - hit.point.y);
             }
             if (off.Count == 0) return ", not checked";
-            off.Sort(); float middle = off[off.Count / 2]; if (middle < 15f) return ", " + middle.ToString("0.0") + " m from the ground";
+            off.Sort(); float middle = off[off.Count / 2];
+            // Some trees are listed by their middle and not by their foot.
+            if (Mathf.Abs(middle) < 15f) { raised = Mathf.Max(0f, middle); return ", " + middle.ToString("0.0") + " m above the ground, " + tall.ToString("0") + " m tall and " + (wide * 2f).ToString("0") + " m wide"; }
             trees.Clear(); int n = Trees; Trees = 0; return ", because the " + n + " that the game lists are " + middle.ToString("0") + " m from the ground";
         }
 
@@ -50,10 +52,11 @@ namespace Debrief
         private void Plant(Vector3 at) { long k = Square(at.x, at.z); if (!trees.TryGetValue(k, out var l)) trees[k] = l = new List<Vector3>(4); l.Add(at); Trees++; }
 
         /// <summary>Whether a place on the map is in the crown of a tree.</summary>
-        public bool InTree(Vector3 at)
+        public bool InTree(Vector3 at) => Within(at, wide + 1.5f);
+
+        private bool Within(Vector3 at, float reach)
         {
             if (Trees == 0) return false;
-            float reach = wide + 1.5f;
             for (int i = -1; i <= 1; i += 2)
                 for (int j = -1; j <= 1; j += 2)
                 {
@@ -61,7 +64,7 @@ namespace Debrief
                     float x = at.x + i * reach, z = at.z + j * reach;
                     if (i > -1 && Square(x, z) == Square(at.x - reach, z) || j > -1 && Square(x, z) == Square(x, at.z - reach)) continue;
                     if (!trees.TryGetValue(Square(x, z), out var l)) continue;
-                    foreach (var p in l) if (at.y > p.y - 3f && at.y < p.y + tall + 1f && (p.x - at.x) * (p.x - at.x) + (p.z - at.z) * (p.z - at.z) < reach * reach) return true;
+                    foreach (var p in l) if (at.y > p.y - raised - 3f && at.y < p.y - raised + tall + 1f && (p.x - at.x) * (p.x - at.x) + (p.z - at.z) * (p.z - at.z) < reach * reach) return true;
                 }
             return false;
         }
@@ -72,6 +75,18 @@ namespace Debrief
             if (Trees == 0) return false;
             Vector3 way = subject - camera; float far = way.magnitude; if (far < 0.1f) return InTree(camera);
             for (float d = 0f; d < Mathf.Min(far * 0.7f, 60f); d += 5f) if (InTree(camera + way / far * d)) return true;
+            return false;
+        }
+
+        /// <summary>Whether any tree stands in the way of a camera that does not move. With a long lens one far away hides as much as one close by.</summary>
+        /// <param name="near">How close to the subject it no longer matters.</param>
+        public bool Screened(Vector3 camera, Vector3 subject, float near)
+        {
+            if (TreesBetween(camera, subject)) return true;
+            Vector3 way = subject - camera; float far = way.magnitude, until = Mathf.Min(far - near - wide, 3000f); if (Trees == 0 || far < 1f) return false;
+            // Right in front of the lens a tree needs more room than further on, where it only has to be passed.
+            float step = Mathf.Max(3f, wide * 0.8f);
+            for (float d = 20f; d < until; d += step) if (Within(camera + way / far * d, wide * 0.7f)) return true;
             return false;
         }
 

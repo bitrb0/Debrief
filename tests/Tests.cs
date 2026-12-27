@@ -140,9 +140,27 @@ static class Tests
         }
         Check(nearest > 35 && swing < 120, $"impact camera keeps its distance ({nearest:0} m) and is calm ({swing:0} degrees a second)");
         var left = hit.Side; hit.Choose(new Vec3(5, 0, 0), (a, b) => Vec3.Dot(b - a, left) < 0); Check(Vec3.Dot(hit.Side, left) < 0, "it moves to where the view is free");
-        var film = Director.Plan(rec, an, new DirectorOptions { Impact = true }); var ending = film.Where(c => c.Camera == CameraKind.Impact).ToList(); Check(ending.Count == 1 && ending[0].Shot == s1 && ending[0].Subject == B, "the director ends a missile shot with it");
+        var noCrew = new DirectorOptions { Impact = true }; noCrew.Angles.Remove(CameraKind.TV); var film = Director.Plan(rec, an, noCrew); var ending = film.Where(c => c.Camera == CameraKind.Impact).ToList(); Check(ending.Count == 1 && ending[0].Shot == s1 && ending[0].Subject == B, "the director ends a missile shot with it");
         for (int i = 1; i < film.Count; i++) Check(Math.Abs(film[i].Start - film[i - 1].End) < .01, "still no gap at cut " + i);
         Check(an.RidesOf(A, s => Strike.Of(s, 10f))[0].End >= hit.To - .01, "a ride waits for the wreck");
+
+        // With the crew on the ground allowed, the hit is theirs, and what is chased is seen from close behind.
+        { var most = Director.Plan(rec, an); Check(most.Any(c => c.Shot == s1 && c.Camera == CameraKind.TV) && most.All(c => Math.Abs(c.Framing.Turn) < 40 && c.Framing.Rise > -5), "the director leaves the hit to the TV crew, and chases from behind"); }
+
+        // An aircraft that creeps on its brakes moves smoothly, also in recordings that hold it as steps with pauses.
+        {
+            var slow = new MemoryStream(); using (var w = new ReplayWriter(slow, "m", "n", "", "t", DateTime.UtcNow)) { int a = w.AddTrack(1, UnitKind.Aircraft, 15, "a", "a", "a", "a", "x", ""); for (int i = 0; i <= 200; i++) { w.SetClock(i * .05f); w.AddSample(a, new Vec3(i * .002f, 0, 0), Euler(-i * .01f, 0, 0), 0); } }
+            var k = ReplayFile.Load(new MemoryStream(slow.ToArray())).Tracks[0]; float step = 0, last = k.At(1).Pos.X; for (float t = 1.05f; t < 9; t += .05f) { float x = k.At(t).Pos.X; step = Math.Max(step, Math.Abs(x - last - .002f)); last = x; }
+            Check(step < .004f && k.Samples.Count > 40, $"an aircraft on its brakes creeps smoothly ({step * 1000:0.0} mm off, {k.Samples.Count} samples)");
+        }
+
+        // A wreck that comes down hits the ground once, slides, and is quiet afterwards. A burnt vehicle looks burnt at once.
+        {
+            var fell = new Track { Kind = UnitKind.Aircraft, DestroyedAt = 1 }; for (int i = 0; i <= 200; i++) { float t = i * .05f, y = Math.Max(0, 100 - 40 * t); fell.Samples.Add(new Sample { T = t, Pos = new Vec3(t < 2.5f ? 80 * t : 200 + 60 * (1 - (float)Math.Exp(-(t - 2.5f))), y, 0), Rot = Quat.Identity }); }
+            var one = new Recording { Duration = 10 }; one.Tracks.Add(fell); var hits = Crash.All(one);
+            Check(hits.Count == 1 && Math.Abs(hits[0].T - 2.5f) < .3f, $"one crash is heard ({string.Join(" ", hits.Select(h => h.T.ToString("0.00")))})"); Check(Crash.Slides(fell, 2f) == 0 && Crash.Slides(fell, 3.2f) > .5f && Crash.Slides(fell, 9f) == 0, "it scrapes while it slides");
+            var hauler = new Track { Kind = UnitKind.Vehicle, DestroyedAt = 5, RemovedAt = 40 }; Check(hauler.WreckAt() < 5.2f, "a vehicle looks burnt at once");
+        }
 
         // The television crew: on the ground, everything in the picture, and with the missile only when the place of the hit can be seen.
         {

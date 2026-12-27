@@ -78,7 +78,7 @@ namespace Debrief
             {
                 if (stage.Broken) { Plugin.Log.LogInfo("The map was unloaded, so the replay closed."); Close(); return; }
                 watch.Restart(); frames[Film ? 1 : 0]++; frameTime[Film ? 1 : 0] += Time.unscaledDeltaTime * 1000.0; slowest[Film ? 1 : 0] = Mathf.Max(slowest[Film ? 1 : 0], Time.unscaledDeltaTime * 1000f);
-                stage.Hold(); if (rec.Skies.Count > 0) GameBridge.SetSky(rec.SkyAt(time));
+                stage.Hold(); if (rec.Skies.Count > 0) GameBridge.SetSky(rec.SkyAt(time)); Haze();
                 if (Input.mousePosition != mouseWas || Input.GetMouseButton(0)) { mouseWas = Input.mousePosition; mouseMovedAt = Time.unscaledTime; }
                 float pace = playing ? speeds[speed] * HitPace() * (reverse ? -1 : 1) : 0f;
                 if (playing)
@@ -109,7 +109,7 @@ namespace Debrief
                 if (trouble[1] < Enough) try { effects.Show(rec, time, origin, stage.Camera, Film); } catch (Exception e) { Trouble(1, "effects", e); }
                 Spent(2);
                 if (sounds != null)
-                    try { sounds.Show(time, pace, origin, stage.Camera.transform.position); }
+                    try { sounds.Show(time, pace, origin, stage.Camera.transform.position, InCockpit ? rig.Subject : null); }
                     catch (Exception e) { Plugin.Log.LogError("Sound is off for this replay: " + e); sounds.Destroy(); sounds = null; }
                 Spent(3);
                 if (chart != null)
@@ -129,7 +129,8 @@ namespace Debrief
 
         /// <summary>
         /// The game sets its haze again every now and then. Whatever it says then counts as the full amount, and only a part of
-        /// that is shown.
+        /// that is shown. Unity takes over the haze before it starts to draw, so this has to be done before that as well: doing it
+        /// only then showed the full amount in every frame in which the game had just set it.
         /// </summary>
         private void Haze()
         {
@@ -187,17 +188,38 @@ namespace Debrief
         /// <summary>The crew on the ground. It asks the map where it can stand and what it can see from there.</summary>
         private Telecast Crew()
         {
-            var trees = obstacles;
+            var trees = obstacles; var roofs = Roofs();
             return new Telecast(rec, analysis, StrikeOf, new Telecast.Land
             {
                 Height = (x, z) => CameraRig.Ground(new Vector3(x, 0f, z), GameBridge.Origin),
-                Taken = at => trees.InTree(U.V(at)),
+                Taken = at => trees.InTree(U.V(at)), Roofs = roofs,
                 Sees = (from, to, near) =>
                 {
                     Vector3 a = U.V(from), way = U.V(to) - a; float far = way.magnitude - near;
-                    return far <= 0f || !Physics.Raycast(a + GameBridge.Origin, way.normalized, far, ~0, QueryTriggerInteraction.Ignore) && !trees.TreesBetween(a, U.V(to));
+                    return far <= 0f || !Physics.Raycast(a + GameBridge.Origin, way.normalized, far, ~0, QueryTriggerInteraction.Ignore) && !trees.Screened(a, U.V(to), near);
                 }
             });
+        }
+
+        /// <summary>Flat roofs that a crew can stand on: the middle of every building that is well above the ground around it.</summary>
+        private List<Vec3> Roofs()
+        {
+            var found = new List<Vec3>(); var origin = GameBridge.Origin;
+            float Top(Vector3 at, float x, float z) => CameraRig.Ground(new Vector3(at.x + x, 0f, at.z + z), origin);
+            try
+            {
+                foreach (var b in GameBridge.Standing().Values.SelectMany(l => l))
+                {
+                    float top = Top(b, 0f, 0f); if (top < 1f) continue;
+                    // Antennas, cranes and pipes have no room for a tripod.
+                    if (Mathf.Abs(Top(b, 1.5f, 1.5f) - top) > 0.4f || Mathf.Abs(Top(b, -1.5f, 1.5f) - top) > 0.4f || Mathf.Abs(Top(b, 1.5f, -1.5f) - top) > 0.4f || Mathf.Abs(Top(b, -1.5f, -1.5f) - top) > 0.4f) continue;
+                    float foot = Mathf.Min(Mathf.Min(Top(b, 40f, 0f), Top(b, -40f, 0f)), Mathf.Min(Top(b, 0f, 40f), Top(b, 0f, -40f)));
+                    if (top - foot > 4f && top - foot < 120f) found.Add(new Vec3(b.x, top, b.z));
+                }
+                Plugin.Log.LogInfo("Roofs for the TV camera: " + found.Count + ".");
+            }
+            catch (Exception e) { Plugin.Log.LogWarning("The TV camera stays off roofs: " + e.Message); }
+            return found;
         }
 
         private Shot showing, lastShot;
@@ -494,7 +516,7 @@ namespace Debrief
             try { puppets?.Destroy(); } catch (Exception e) { Plugin.Log.LogError(e); }
             try { chart?.Destroy(); chart = null; } catch (Exception e) { Plugin.Log.LogError(e); }
             if (skyBefore is Sky sky) try { GameBridge.SetSky(sky); } catch (Exception e) { Plugin.Log.LogError(e); }
-            skyBefore = null; HazeBack(); obstacles = null; rig.Obstacles = null; rig.Crew = null; U.Closer = 1f; radarAt = -1f;
+            skyBefore = null; HazeBack(); obstacles = null; rig.Obstacles = null; rig.Crew = null; U.Closer = 1f; radarAt = -1f; tracked.Clear();
             try { stage?.Close(); } catch (Exception e) { Plugin.Log.LogError(e); Time.timeScale = 1f; }
             effects = null; look = null; sounds = null; puppets = null; stage = null; rec = null; analysis = null; cuts = null;
             if (Recorder != null) Recorder.Resume();
