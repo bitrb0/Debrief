@@ -68,7 +68,7 @@ namespace Debrief
         {
             foreach (var c in Object.FindObjectsOfType<Canvas>())
             {
-                if (!c.isRootCanvas || !c.enabled) continue;
+                if (!c.isRootCanvas || !c.enabled || c.transform.root.name.StartsWith("Debrief")) continue;
                 var group = c.GetComponent<CanvasGroup>();
                 if (group != null && screens.Exists(s => s.Group == group)) continue;
                 bool mine = group == null;

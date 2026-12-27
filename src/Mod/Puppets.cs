@@ -121,6 +121,25 @@ namespace Debrief
             if (pilots != null) try { pilots.Show(t, origin, eye); } catch (System.Exception e) { pilots.Destroy(); pilots = null; Plugin.Log.LogWarning("Pilots are off for this replay: " + e); }
         }
 
+        private Queue<Track> awaited; private readonly HashSet<string> keys = new HashSet<string>();
+        /// <summary>Makes one model that will be needed soon. The first of each kind takes longest, so all of those come first.</summary>
+        /// <returns>Whether there was anything to do.</returns>
+        public bool Ahead(Recording rec, float t)
+        {
+            if (awaited == null)
+            {
+                awaited = new Queue<Track>(); var order = new List<Track>(rec.Tracks); order.Sort((a, b) => a.Start.CompareTo(b.Start));
+                foreach (var k in order) if (k.Samples.Count > 0 && k.Kind != UnitKind.Building && !(pilots != null && pilots.Has(k)) && keys.Add(KeyOf(k))) awaited.Enqueue(k);
+            }
+            while (awaited.Count > 0) { var k = awaited.Dequeue(); if (templates.ContainsKey(KeyOf(k))) continue; Build(k); return true; }
+            foreach (var k in rec.Tracks)
+                if (k.Start > t && k.Start < t + 6f && k.Samples.Count > 0 && k.Kind != UnitKind.Building && !made.ContainsKey(k) && !(pilots != null && pilots.Has(k))) { var g = made[k] = Make(k); if (g != null) g.SetActive(false); return true; }
+            return false;
+        }
+
+        // One template per side and loadout, because those look different.
+        private static string KeyOf(Track track) => track.ModelKey + (track.IsFlyer ? "|" + track.Side + "|" + track.Loadout : "");
+
         /// <summary>Where the pilot's eyes are in an aircraft, or nothing when that is not known (yet).</summary>
         public Vector3? EyeOf(Track track) => track != null && moving.TryGetValue(track, out var rig) ? rig.Eye : null;
 
@@ -141,8 +160,21 @@ namespace Debrief
 
         private GameObject Make(Track track)
         {
-            // One template per side and loadout, because those look different.
-            string key = track.ModelKey + (track.IsFlyer ? "|" + track.Side + "|" + track.Loadout : "");
+            string key = KeyOf(track); var template = Build(track);
+            GameObject g;
+            if (template != null)
+            {
+                g = Object.Instantiate(template, root.transform);
+                if (rigs.TryGetValue(key, out var rig) && (track.IsFlyer || track.Kind == UnitKind.Missile || track.Pieces.Count > 0 || rig.HasWheels && track.Samples.Count > 2 || rig.HasTurrets)) moving[track] = rig.For(template.transform, g.transform, air, track);
+            }
+            else { g = StandIn(track); StandIns++; }
+            g.name = "Replay " + track.Label;
+            return g;
+        }
+
+        private GameObject Build(Track track)
+        {
+            string key = KeyOf(track);
             if (!templates.TryGetValue(key, out var template))
             {
                 Rig made = null;
@@ -152,15 +184,7 @@ namespace Debrief
                 if (template != null) { templates[key] = template; if (made != null) rigs[key] = made; }
                 else if (missing.Add(track.ModelKey)) Plugin.Log.LogWarning("No model for '" + track.ModelKey + "' (" + track.TypeLabel + "), using a plain shape.");
             }
-            GameObject g;
-            if (template != null)
-            {
-                g = Object.Instantiate(template, root.transform);
-                if (rigs.TryGetValue(key, out var rig) && (track.IsFlyer || track.Kind == UnitKind.Missile || track.Pieces.Count > 0 || rig.HasWheels && track.Samples.Count > 2)) moving[track] = rig.For(template.transform, g.transform, air, track);
-            }
-            else { g = StandIn(track); StandIns++; }
-            g.name = "Replay " + track.Label;
-            return g;
+            return template;
         }
 
         private GameObject StandIn(Track track)

@@ -226,7 +226,16 @@ namespace Debrief
             Rotation *= Shiver(t, amount);
         }
 
-        private Telecast.Stand Crewed(float t) => float.IsNaN(ShotFrom) ? Crew.At(Subject, t) : Crew.At(Subject, t, ShotFrom, ShotTo, Shown);
+        private Telecast.Stand Crewed(float t) => float.IsNaN(ShotFrom) ? Crew.At(Subject, t, Settings.RideMissiles.Value) : Crew.At(Subject, t, ShotFrom, ShotTo, Shown);
+
+        /// <summary>Lets the crew look for its next place a little at a time.</summary>
+        /// <param name="cut">What the director shows next, if it is in charge.</param>
+        public void Scout(float t, Cut? cut)
+        {
+            if (Crew == null) return;
+            if (cut is Cut c) { if (c.Camera == CameraKind.TV && c.Subject.Samples.Count > 0) { if (!Crew.Prepare(() => Crew.At(c.Subject, c.Start, c.Start, c.End, c.Shot), 4)) return; Crew.Prepare(() => Crew.At(c.Subject, c.End - 0.1f, c.Start, c.End, c.Shot), 4); } }
+            else if (Kind == CameraKind.TV && Subject != null && Subject.Samples.Count > 0) for (float ahead = 0f; ahead <= 9f; ahead += 3f) if (!Crew.Prepare(() => Crew.At(Subject, t + ahead, Settings.RideMissiles.Value), 4)) return;
+        }
 
         /// <summary>Whether the crew has a view of the hit that the director wants to show, or at least of this moment.</summary>
         public bool Televises(float t) { if (Crew == null || Subject == null || Subject.Samples.Count == 0) return false; var s = Crewed(t); return s.Works && (Shown == null || s.Hit || t < Shown.Launch + 4f); }
@@ -296,9 +305,10 @@ namespace Debrief
                     else if (style == ChaseStyle.Follow) up = Subject.IsFlyer ? late * Vector3.up : Vector3.up;
                     else if (Subject.IsFlyer) ahead = Level(t, late);
                     float d = Arm((size * 1.5f + 5f) * 1.12f * zoom * (1f + Framing.Further), size * 0.6f + 1f);
-                    var back = new Vector3(0, (0.24f + high * 0.5f) * d, -d);
+                    // The director's shot is level: a little above, and straight ahead instead of down at the subject.
+                    bool level = !float.IsNaN(ShotFrom) && !looks; var back = new Vector3(0, ((level ? 0.15f : 0.24f) + high * 0.5f) * d, -d);
                     // First the picture as it is without a hand on the mouse: an arm behind the subject, and a view along it or at the target.
-                    Quaternion arm = Quaternion.LookRotation(ahead, up), view = Quaternion.LookRotation(new Vector3(0, 0.06f * d, size * 0.8f) - back);
+                    Quaternion arm = Quaternion.LookRotation(ahead, up), view = level ? Quaternion.identity : Quaternion.LookRotation(new Vector3(0, 0.06f * d, size * 0.8f) - back);
                     if (looks)
                     {
                         // Never let go of the subject, however the other one moves.

@@ -396,7 +396,7 @@ namespace Debrief
             Fill(new Rect(r.x + 24, r.yMax - 80, r.width - 48, 1), Skin.Edge);
             Write(new Rect(r.x + 24, r.yMax - 66, r.width - 350, 50), message, Skin.Wrap, Skin.Amber);
             int days = Settings.KeepDays.Value;
-            if (Button(new Rect(r.xMax - 304, r.yMax - 58, 280, 34), days > 0 ? "Auto-delete unlocked after " + days + " days" : "Auto-delete: never")) { Settings.KeepDays.Value = keepChoices[(Array.IndexOf(keepChoices, days) + 1) % keepChoices.Length]; ListFiles(); }
+            if (Button(new Rect(r.xMax - 304, r.yMax - 58, 280, 34), days > 0 ? "Keep unlocked recordings: " + days + " days" : "Keep unlocked recordings: forever")) { Settings.KeepDays.Value = keepChoices[(Array.IndexOf(keepChoices, days) + 1) % keepChoices.Length]; ListFiles(); }
         }
 
         /// <summary>The map, the size, the version that recorded it, and when it will be deleted.</summary>

@@ -39,8 +39,15 @@ namespace Debrief.Core
             bool Star(Track k) => k != null && (k == o.Star || o.Star.Player != "" && k.Player == o.Star.Player);
             var cuts = new List<Cut>();
             float busyUntil = 0; int fired = 0;
-            // The crew on the ground shows a hit best, so most of them are theirs. Now and then another angle keeps it fresh.
-            bool Crew() => o.Angles.Contains(CameraKind.TV) && fired++ % 4 != 3;
+            // How a shot is told is left to chance, but the same way every time the plan is made, and never the same three times running.
+            Told last = Told.Skip, before2 = Told.Skip;
+            Told Roll(Track k, float t, bool matters)
+            {
+                float dice = Chance((int)(t * 10f) + k.Index * 131 + fired++ * 17); bool crew = o.Angles.Contains(CameraKind.TV) && o.Kills;
+                var told = dice < 0.38f ? Told.Crew : dice < 0.62f ? Told.Ride : dice < 0.88f || matters ? Told.Hit : Told.Skip;
+                for (int i = 0; i < 4 && (told == Told.Crew && !crew || told == Told.Ride && !o.Missiles || told == Told.Hit && !o.Kills || told == Told.Skip && matters || told == last && (told == before2 || told != Told.Hit)); i++) told = (Told)(((int)told + 1) % 4);
+                before2 = last; return last = told;
+            }
             // Without missile and kill shots there is nothing to plan around, so the gaps fill everything.
             foreach (var e in analysis.Events.Where(e => e.Kind != EventKind.Launch && (o.Launches || o.Missiles || o.Kills))
                          .OrderBy(e => e.T).ThenByDescending(e => Interest(e)))
@@ -54,7 +61,7 @@ namespace Debrief.Core
                     float before = Math.Max(Math.Max(busyUntil, e.Subject.Start), e.T - 3f);
                     if (before > e.T - 1f) continue;
                     busyUntil = Math.Min(rec.Duration, e.T + 4f);
-                    cuts.Add(new Cut { Start = before, End = busyUntil, Camera = Crew() ? CameraKind.TV : o.Pick(CameraKind.Chase), Subject = e.Subject });
+                    cuts.Add(new Cut { Start = before, End = busyUntil, Camera = o.Angles.Contains(CameraKind.TV) && Roll(e.Subject, e.T, true) == Told.Crew ? CameraKind.TV : o.Pick(CameraKind.Chase), Subject = e.Subject });
                     continue;
                 }
                 bool own = o.Star == null || Star(s.Shooter);
@@ -71,26 +78,57 @@ namespace Debrief.Core
                 if (!own) open = ride = Math.Max(ride, impact - (o.Impact ? Strike.Lead : 1.5f));
                 if (open < busyUntil) continue;
                 if (o.PlayersOnly && o.Star == null && e.Subject.Player == "" && (s.Shooter == null || s.Shooter.Player == "")) continue;
+                var told = Roll(s.Weapon, s.Launch, !own || e.Subject.IsFlyer || e.Subject.Player != "" || e.Subject.Size > 60f);
+                // Not every missile is worth following. The picture stays with whoever fired it.
+                if (told == Told.Skip) continue;
+                bool crew = told == Told.Crew, rides = told == Told.Ride;
                 // From the launch to the hit when the flight is short, and otherwise from shortly before the hit.
-                bool crew = o.Kills && Crew();
                 if (crew && own && s.Shooter != null && o.Launches && s.Launch - 1f >= busyUntil && impact - s.Launch <= 14f)
                 {
                     busyUntil = Math.Min(rec.Duration, Math.Max(impact, e.T) + (o.Impact ? 8f : 5f));
                     cuts.Add(new Cut { Start = Math.Max(Math.Max(0f, s.Launch - 3f), cuts.Count > 0 ? cuts[cuts.Count - 1].End : 0f), End = busyUntil, Camera = CameraKind.TV, Subject = s.Shooter, Shot = s });
                     continue;
                 }
-                if (open < ride && o.Launches) cuts.Add(new Cut { Start = open, End = ride, Camera = o.Pick(CameraKind.Chase), Subject = s.Shooter, Look = o.Aims && Fits(s.Shooter, e.Subject, open) && Fits(s.Shooter, e.Subject, ride) ? e.Subject : null });
-                float cutToVictim = Math.Max(ride, impact - (crew ? 5f : o.Impact ? Strike.Lead : 1.5f));
+                // Without a ride along with the missile there is no hurry to leave whoever fired it.
+                if (own && !rides && s.Shooter != null) { ride = Math.Max(ride, impact - (crew ? 5f : 2.5f)); if (ride - open > 9f) open = ride; }
+                if (open < ride && o.Launches)
+                {
+                    var from = Beside(o, s, fired);
+                    cuts.Add(new Cut { Start = open, End = ride, Camera = from, Subject = s.Shooter, Look = from == CameraKind.Wing && o.Aims && Fits(s.Shooter, e.Subject, open) && Fits(s.Shooter, e.Subject, ride) ? e.Subject : null });
+                }
+                // At the end of a ride the crew takes over every other time.
+                bool taken = crew || rides && o.Angles.Contains(CameraKind.TV) && fired % 2 == 0;
+                float cutToVictim = !rides ? ride : Math.Max(ride, impact - (taken ? 3f : o.Impact ? Strike.Lead : 1.5f));
                 // The missile's own shot always chases it: the other angles are made for aircraft.
-                if (cutToVictim > ride && o.Missiles) cuts.Add(new Cut { Start = ride, End = cutToVictim, Camera = CameraKind.Chase, Subject = s.Weapon, Look = o.Aims && e.Subject.Kind != UnitKind.Missile ? e.Subject : null });
+                if (cutToVictim > ride && o.Missiles) cuts.Add(new Cut { Start = ride, End = cutToVictim, Camera = CameraKind.Chase, Subject = s.Weapon });
                 float close = Math.Min(rec.Duration, Math.Max(impact, e.T) + (o.Impact ? 8f : o.Dynamic && e.Subject.IsFlyer ? Falls(e.Subject, e.T) : 4f));
                 // A camera right behind a vehicle sees nothing but fire, so those are watched from the side of the road.
-                var angle = crew ? CameraKind.TV : o.Impact ? CameraKind.Impact : e.Subject.IsFlyer ? o.Pick(CameraKind.Chase) : CameraKind.Flyby;
+                var angle = taken ? CameraKind.TV : o.Impact ? CameraKind.Impact : e.Subject.IsFlyer ? o.Pick(CameraKind.Chase) : CameraKind.Flyby;
                 if (o.Kills) cuts.Add(new Cut { Start = cutToVictim, End = close, Camera = angle, Subject = e.Subject, Shot = s });
                 busyUntil = o.Kills ? close : cutToVictim;
             }
+            // After the last hit the crew turns back to the aircraft, if there is time for it.
+            for (int i = 0; i < cuts.Count; i++)
+            {
+                var c = cuts[i]; if (c.Camera != CameraKind.TV || c.Shot?.Shooter == null || !c.Shot.Shooter.IsFlyer || !(o.Star == null || Star(c.Shot.Shooter))) continue;
+                float free = (i + 1 < cuts.Count ? cuts[i + 1].Start : rec.Duration) - c.End; if (free < 3f) continue;
+                c.End += free < 8f ? free : 5.5f; cuts[i] = c;
+            }
             if (!o.Flying && o.Star == null) return cuts;
             return FillGaps(rec, analysis, cuts, o, o.Star != null ? rec.Tracks.Where(k => Star(k) && k.Samples.Count > 0).OrderBy(k => k.Start).ToList() : null);
+        }
+
+        /// <summary>How a shot is shown: by the crew on the ground, riding along with the missile, with the shooter and then the hit from close by, or not at all.</summary>
+        private enum Told { Crew, Ride, Hit, Skip }
+
+        private static float Chance(int n) { unchecked { n = (n << 13) ^ n; return ((n * (n * n * 15731 + 789221) + 1376312589) & 0x7fffffff) / 2147483647f; } }
+
+        /// <summary>From where to watch somebody fire: not always from behind.</summary>
+        private static CameraKind Beside(DirectorOptions o, Shot s, int turn)
+        {
+            var ways = new[] { CameraKind.Wing, CameraKind.Chase, CameraKind.Front, CameraKind.Wing, CameraKind.Flyby }; int first = turn + (int)(s.Launch * 3f);
+            if (s.Shooter.IsFlyer) for (int i = 0; i < ways.Length; i++) { var w = ways[(first + i) % ways.Length]; if (o.Angles.Contains(w)) return w; }
+            return o.Pick(CameraKind.Chase);
         }
 
         /// <summary>How long to stay with an aircraft that was hit: until just after it comes down, if that is soon.</summary>
@@ -145,17 +183,8 @@ namespace Debrief.Core
             return sum + (1f - near / 8000f) * 2f;
         }
 
-        // A chase shot is the plainest of all, so these stay close to straight behind: a little to one side, a little higher.
-        private static readonly Framing[] views =
-        {
-            new Framing { Turn = 22, Rise = 1, Drift = -1f }, new Framing { Turn = -28, Rise = 5, Further = 0.15f, Drift = 1f }, new Framing { Turn = 8, Rise = 9, Further = 0.3f }, new Framing { Turn = -14, Rise = 2, Drift = -0.8f }
-        };
-
-        // With something else in the picture there is less room to move.
-        private static readonly Framing[] pairs =
-        {
-            new Framing { Turn = -8, Rise = 2 }, new Framing { Turn = 10, Rise = -3, Further = -0.15f }, new Framing { Turn = -4, Rise = 9, Further = 0.45f }, new Framing { Turn = 14, Rise = 3, Further = 0.15f }
-        };
+        // A chase shot is the plainest of all: straight behind, level, and only nearer or further away.
+        private static readonly Framing[] views = { default, new Framing { Further = 0.3f }, new Framing { Further = -0.12f }, new Framing { Further = 0.55f } };
 
         private static List<Cut> FillGaps(Recording rec, Analysis analysis, List<Cut> planned, DirectorOptions o, List<Track> own)
         {
@@ -169,7 +198,7 @@ namespace Debrief.Core
             var quiet = o.Aims ? new[] { CameraKind.Flyby, CameraKind.Wing, CameraKind.TV, CameraKind.Front, CameraKind.Flyby, CameraKind.Chase, CameraKind.Nose }.Where(o.Angles.Contains).ToArray() : angles;
             if (quiet.Length == 0) quiet = angles;
             float length = Math.Max(2f, o.ShotLength);
-            int turn = 0, view = 0, pair = 0, calm = 0;
+            int turn = 0, view = 0, calm = 0;
             float at = 0;
 
             Track Cast(float end)
@@ -214,10 +243,12 @@ namespace Debrief.Core
                         if (with == null || !Together(ref cut, with, o, turn))
                         {
                             cut.Camera = quiet[calm++ % quiet.Length];
+                            // Two in a row from the same kind of camera look like one that jumps.
+                            for (int i = 0; i < 3 && all.Count > 0 && all[all.Count - 1].Camera == cut.Camera; i++) cut.Camera = quiet[calm++ % quiet.Length];
                             // Nothing goes past while it stands on the ground.
                             if (cut.Camera == CameraKind.Flyby && who.IsFlyer && who.ExistsAt(mid) && who.At(mid).Vel.Length < 15f) cut.Camera = quiet.FirstOrDefault(k => k != CameraKind.Flyby);
                         }
-                        if (cut.Camera == CameraKind.Chase) { cut.Framing = cut.Look != null ? pairs[pair++ % pairs.Length] : o.Aims ? views[view++ % views.Length] : default; }
+                        if (cut.Camera == CameraKind.Chase) cut.Framing = o.Aims ? views[view++ % views.Length] : default;
                         all.Add(cut); seen[who] = end;
                     }
                     at = end;
@@ -228,14 +259,13 @@ namespace Debrief.Core
             return all;
         }
 
-        /// <summary>Picks an angle that has both in it: over the shoulder of the subject, or along its wing when the other one is ahead.</summary>
+        /// <summary>Shows both along the wing of the subject, when the other one is ahead.</summary>
         private static bool Together(ref Cut cut, Track with, DirectorOptions o, int turn)
         {
             float mid = (cut.Start + cut.End) / 2; var me = cut.Subject.At(mid); var to = (with.At(mid).Pos - me.Pos).Normalized;
             bool ahead = Vec3.Dot(me.Rot.Rotate(new Vec3(0, 0, 1)), to) > 0.35f;
             if (ahead && cut.Subject.IsFlyer && turn % 3 != 0 && o.Angles.Contains(CameraKind.Wing)) cut.Camera = CameraKind.Wing;
-            else if (o.Angles.Count == 0 || o.Angles.Contains(CameraKind.Chase)) cut.Camera = CameraKind.Chase;
-            else return false;
+            else return false;   // the chase camera looks straight ahead, so it cannot show another one
             cut.Look = with; return true;
         }
     }

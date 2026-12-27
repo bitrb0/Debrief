@@ -21,6 +21,7 @@ namespace Debrief
         private struct Glow { public Light Light; public float From, To; }
         private struct Wheel { public Transform T; public Quaternion Rest; public float Radius; }
         private struct Steering { public Transform T; public float Lock, Speed, Folds; public bool Shared; }
+        private struct Tower { public Transform T, Barrel; public Aiming.Mount Mount; }
         private struct Nozzle { public Transform T; public Vector3 Angle, Gain; public float TopSpeed; }
         /// <summary>Something that turns or slides with one number: an engine duct that swivels, its doors and panels.</summary>
         private struct Mover { public Transform T; public Func<Track, float, (Vector3? Turn, Vector3? Place)> At; }
@@ -46,11 +47,12 @@ namespace Debrief
         private readonly List<Plume> plumes = new List<Plume>();
         private readonly List<GameObject> weapons = new List<GameObject>();
         private readonly List<Wheel> wheels = new List<Wheel>(); private readonly List<Steering> steerings = new List<Steering>(); private readonly List<Nozzle> nozzles = new List<Nozzle>();
-        private readonly List<Mover> movers = new List<Mover>(); private readonly List<Grip> grips = new List<Grip>();
+        private readonly List<Mover> movers = new List<Mover>(); private readonly List<Tower> towers = new List<Tower>(); private Aiming aiming; private Renderer belt; private Material links; private Vector2 beltRest; private readonly List<Grip> grips = new List<Grip>();
         private readonly List<Renderer> inside = new List<Renderer>(), outside = new List<Renderer>(); private Transform eye; private Rolling rolling; private bool seated; private bool[] before;
         private static MaterialPropertyBlock paint;
         public bool HasSmoke => plumes.Count > 0;
-        public bool HasWheels => wheels.Count > 0;
+        public bool HasWheels => wheels.Count > 0 || belt != null;
+        public bool HasTurrets => towers.Count > 0;
         /// <summary>Where the pilot's eyes are, seen from the middle of the aircraft. Nothing for things without a cockpit.</summary>
         public Vector3? Eye { get; private set; }
 
@@ -60,6 +62,7 @@ namespace Debrief
             var rig = new Rig();
             Try(rig.ReadLimbs, model);
             if (drives) Try(rig.ReadWheels, model);
+            Try(rig.ReadTurrets, model);
             if (!moves) return rig;
             rig.weapons.AddRange(weapons);
             // Each group on its own: a mod aircraft built in an unusual way may lose one of them, not all.
@@ -120,7 +123,20 @@ namespace Debrief
 
         private void ReadWheels(GameObject model)
         {
-            foreach (var v in GameBridge.Find(model, "GroundVehicle")) { float radius = GameBridge.Value(v, "wheelRadius"); foreach (var w in GameBridge.List(v, "wheels")) AddWheel(w, radius); }
+            foreach (var v in GameBridge.Find(model, "GroundVehicle")) { float radius = GameBridge.Value(v, "wheelRadius"); foreach (var w in GameBridge.List(v, "wheels")) AddWheel(w, radius); if (GameBridge.Read(v, "tracks") is Renderer r && r != null) belt = r; }
+        }
+
+        private void ReadTurrets(GameObject model)
+        {
+            int n = 0;
+            foreach (var g in GameBridge.TurretsOf(model))
+            {
+                int number = n++; var barrel = GameBridge.Place(g, "elevationTransform"); if (barrel == g.transform) barrel = null;
+                float V(string name) => GameBridge.Value(g, name);
+                var rest = Quaternion.Inverse(model.transform.rotation) * (g.transform.parent != null ? g.transform.parent.rotation : Quaternion.identity);
+                towers.Add(new Tower { T = g.transform, Barrel = barrel, Mount = new Aiming.Mount { Number = number, Rest = new Quat(rest.x, rest.y, rest.z, rest.w), Rolls = Convert.ToString(GameBridge.Read(g, "alignmentType")) == "forward",
+                    Turn = V("traverseRate"), Range = V("traverseRange"), Lift = V("elevationRate"), Lowest = V("minElevation"), Highest = V("maxElevation") } });
+            }
         }
 
         /// <summary>Follows a wished value no faster than the machinery can, starting a few seconds back so that every moment always looks the same.</summary>
@@ -384,6 +400,9 @@ namespace Debrief
             }
         }
 
+        /// <summary>Knows where the turrets of a unit point, in the replay that is open.</summary>
+        public static Func<Track, Aiming> Aims;
+
         /// <summary>The same parts on a fresh copy of the template, ready to show one recorded unit.</summary>
         public Rig For(Transform template, Transform copy, Transform air, Track track)
         {
@@ -408,7 +427,10 @@ namespace Debrief
             foreach (var r in inside) if (C(r) is Renderer own && own != null) rig.inside.Add(own);
             foreach (var r in outside) if (C(r) is Renderer own && own != null) rig.outside.Add(own);
             if (M(eye) is Transform seat) { rig.eye = seat; rig.Eye = copy.InverseTransformPoint(seat.position); }
-            if (rig.wheels.Count > 0) rig.rolling = new Rolling(track);
+            if (C(belt) is Renderer band && band != null) { rig.belt = band; rig.links = band.material; rig.beltRest = rig.links.mainTextureOffset; }
+            foreach (var w in towers) { var c = w; c.T = M(w.T); c.Barrel = M(w.Barrel); var m = w.Mount; c.Mount = new Aiming.Mount { Number = m.Number, Rest = m.Rest, Rolls = m.Rolls, Turn = m.Turn, Range = m.Range, Lift = m.Lift, Lowest = m.Lowest, Highest = m.Highest }; if (c.T != null) rig.towers.Add(c); }
+            if (rig.towers.Count > 0 && Aims != null) rig.aiming = Aims(track);
+            if (rig.wheels.Count > 0 || rig.belt != null) rig.rolling = new Rolling(track);
             foreach (var w in weapons) rig.weapons.Add(w != null && M(w.transform) is Transform t ? t.gameObject : null);
             // Only the parts that something happened to.
             foreach (var l in limbs)
@@ -505,6 +527,16 @@ namespace Debrief
                 float metres = rolling.MetresAt(t);
                 foreach (var w in wheels) w.T.localRotation = w.Rest * Quaternion.AngleAxis(Mathf.Repeat(metres / w.Radius * Mathf.Rad2Deg, 360f), Vector3.right);
             }
+            // A track is a picture that slides around the wheels.
+            if (links != null && rolling != null) links.mainTextureOffset = beltRest + new Vector2(0f, Mathf.Repeat(rolling.MetresAt(t) * -0.2f, 1f));
+            if (aiming != null)
+                foreach (var w in towers)
+                {
+                    // One that was blown off flies on its own.
+                    if (limbs.Exists(l => l.T == w.T && l.Story.FliesAt(t))) continue;
+                    var (side, up) = aiming.At(w.Mount, t); w.T.localEulerAngles = w.Mount.Rolls ? new Vector3(0f, 0f, side) : new Vector3(0f, side, 0f);
+                    if (w.Barrel != null) w.Barrel.localEulerAngles = new Vector3(up, 0f, 0f);
+                }
             foreach (var s in steerings)
             {
                 // While the leg folds, the same part may be turned by that.

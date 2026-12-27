@@ -27,7 +27,9 @@ namespace Debrief
 
         private void DrawHud()
         {
-            if (!Painting || !Settings.Hud.Value) return;
+            if (!Painting) return;
+            if (Lost(out float since)) { NoSignal(since); return; }
+            if (!Settings.Hud.Value) return;
             bool cockpit = InCockpit; if (!cockpit && !GunCamera) return;
             var k = rig.Subject; var p = k.At(time);
             hudColor = cockpit ? GameBridge.HudColor : new Color(0.88f, 1f, 0.88f, 0.92f); hudScale = cockpit ? 0.85f : 1.15f; smallPrint = cockpit;
@@ -39,8 +41,9 @@ namespace Debrief
             float load = k.IsFlyer ? k.LoadFactor(time) : 1f;
             bool ahead = Seen(rot * Vector3.forward, out var middle) && middle.x > -200 && middle.x < W + 200 && middle.y > -200 && middle.y < viewH + 200;
             // The symbols stand on the glass in front of the pilot, so they leave the picture when the pilot looks away.
-            if (ahead) { Ladder(middle, heading, cockpit ? 150f * glass : 420f, 5, cockpit ? middle.y - 186 * glass : viewH - 213); Heads(p.Vel, speed, middle); }
-            if (cockpit) Seat(k, p, rot, middle, ahead, speed, up, load, heading);
+            bool copy = cockpit && Mirrored;
+            if (ahead && !copy) { Ladder(middle, heading, cockpit ? 150f * glass : 420f, 5, cockpit ? middle.y - 186 * glass : viewH - 213); Heads(p.Vel, speed, middle); }
+            if (copy && ahead) { } else if (cockpit) Seat(k, p, rot, middle, ahead, speed, up, load, heading);
             else Gun(k, p, middle, speed, up, load, heading, pitch);
             Marks(k, p, cockpit, middle, ahead);
             Flush();

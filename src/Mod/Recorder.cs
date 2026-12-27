@@ -9,7 +9,7 @@ namespace Debrief
     /// <summary>Watches the match and writes down where everything is. It only reads from the game, so it works as host or client.</summary>
     internal sealed class Recorder : MonoBehaviour
     {
-        private sealed class Seen { public Component Unit; public int Track; public UnitKind Kind; public bool Fast, Flies, Down, PutAway; public uint Id; public string Side, Player, Loadout = ""; public readonly List<GameObject> Weapons = new List<GameObject>(); }
+        private sealed class Seen { public Component Unit; public int Track; public UnitKind Kind; public bool Fast, Flies, Down, PutAway; public uint Id; public Component[] Turrets; public string Side, Player, Loadout = ""; public readonly List<GameObject> Weapons = new List<GameObject>(); }
 
         private readonly Dictionary<int, Seen> units = new Dictionary<int, Seen>();
         private readonly Dictionary<uint, int> trackById = new Dictionary<uint, int>();
@@ -158,8 +158,10 @@ namespace Debrief
                 {
                     var c = GameBridge.InputsOf(u);
                     if (c != null) writer.SetControls(s.Track, GameBridge.Value(c, "pitch"), GameBridge.Value(c, "roll"), GameBridge.Value(c, "yaw"), GameBridge.Value(c, "throttle"), GameBridge.Value(c, "brake"), GameBridge.Value(c, "customAxis1"));
-                    if (slow) { Weapons(u, s); writer.SetAim(s.Track, TrackOf(GameBridge.AimOf(u))); }
+                    if (slow) { Weapons(u, s); var (weapon, rounds, fuel, flares) = GameBridge.StatusOf(u); writer.SetStatus(s.Track, weapon, rounds, fuel, flares); writer.SetAim(s.Track, TrackOf(GameBridge.AimOf(u))); }
                 }
+                if (slow && !down && s.Turrets.Length > 0)
+                    for (int i = 0; i < s.Turrets.Length; i++) if (s.Turrets[i] != null) writer.SetTurret(s.Track, i, GameBridge.Value(s.Turrets[i], "traverseAngle"), GameBridge.Value(s.Turrets[i], "elevationAngle"));
                 writer.AddSample(s.Track, new Vec3(p.x, p.y, p.z), new Quat(r.x, r.y, r.z, r.w), flags);
                 if (down) writer.MarkDestroyed(s.Track);   // only the first call counts
             }
@@ -278,6 +280,7 @@ namespace Debrief
             s.Player = s.Flies ? GameBridge.PlayerOf(u) : "";
             s.Track = writer.AddTrack(s.Id, s.Kind, GameBridge.SizeOf(def, u), GameBridge.NameOf(u), GameBridge.TypeName(def), GameBridge.TypeCode(def),
                 GameBridge.ModelKey(def), s.Side, s.Player);
+            s.Turrets = s.Kind == UnitKind.Missile || s.Kind == UnitKind.Building ? new Component[0] : GameBridge.TurretsOf(u.gameObject);
             units[key] = s;
             if (s.Id != 0) trackById[s.Id] = s.Track;
         }

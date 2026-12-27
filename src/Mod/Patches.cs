@@ -20,6 +20,8 @@ namespace Debrief
             CanHoldCamera = Hook(harmony, GameBridge.MethodOf("CameraStateManager", "Update"), nameof(BeforeCamera), null)
                 & Hook(harmony, GameBridge.MethodOf("CameraStateManager", "LateUpdate"), nameof(BeforeCamera), null)
                 & Hook(harmony, GameBridge.MethodOf("CameraStateManager", "FixedUpdate"), nameof(BeforeCamera), null);
+            // Water, trees and clouds move with a clock that stands still during a replay.
+            Hook(harmony, GameBridge.ShaderClock, nameof(BeforeShaderClock), null);
             Hook(harmony, GameBridge.MethodOf("BulletSim", "AddBullet"), null, nameof(AfterRound));
             Hook(harmony, GameBridge.MethodOf("BulletSim", "Remove", "Bullet"), nameof(BeforeRoundEnds), null);
             Hook(harmony, GameBridge.MethodOf("UnitPart", "InvokeDamage"), null, nameof(AfterHit));
@@ -51,6 +53,10 @@ namespace Debrief
         private static void AfterFlare(Component __instance, Component __0, Vector3 __2) => Tell(() => Recorder.FlareThrown(__instance, __0, __2));
 
         private static bool BeforeCamera() => !CameraHeld;
+
+        /// <summary>The time of the replay that is open, or NaN.</summary>
+        public static float Clock = float.NaN;
+        private static void BeforeShaderClock(ref float __1) { if (!float.IsNaN(Clock)) __1 = Clock + 100f; }
 
         // An error in here would stop guns from working, so nothing may get out.
         private static void AfterRound(object __instance, Transform muzzle, bool tracer, float tracerSize, Color tracerColor)

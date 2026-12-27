@@ -27,6 +27,12 @@ namespace Debrief.Core
         };
     }
 
+    /// <summary>The angles of a turret from one moment on, in degrees.</summary>
+    public struct Turned { public float T, Side, Up; }
+
+    /// <summary>What the pilot had selected, and what was left, from one moment on. Numbers below zero are not known.</summary>
+    public struct Status { public float T, Fuel; public string Weapon; public int Rounds, Flares; }
+
     /// <summary>One visible gun round, from muzzle to where it ended.</summary>
     public struct Tracer
     {
@@ -105,6 +111,16 @@ namespace Debrief.Core
         public readonly List<KeyValuePair<float, byte[]>> Spent = new List<KeyValuePair<float, byte[]>>();
 
         public readonly List<Piece> Pieces = new List<Piece>();
+        /// <summary>By the number of the turret. Empty for recordings from before 0.7.9.</summary>
+        public readonly Dictionary<int, List<Turned>> Turrets = new Dictionary<int, List<Turned>>();
+        /// <summary>In order of time. Empty for recordings from before 0.7.9.</summary>
+        public readonly List<Status> States = new List<Status>();
+        public Status? StatusAt(float t)
+        {
+            int lo = 0, hi = States.Count;
+            while (lo < hi) { int mid = (lo + hi) / 2; if (States[mid].T <= t) lo = mid + 1; else hi = mid; }
+            return States.Count == 0 ? (Status?)null : States[Math.Max(0, lo - 1)];
+        }
 
         /// <summary>Whom its pilot had selected from each moment on: the index of a track, or -1 for nobody.</summary>
         public readonly List<KeyValuePair<float, int>> Aims = new List<KeyValuePair<float, int>>();

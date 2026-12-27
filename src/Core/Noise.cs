@@ -1,0 +1,77 @@
+using System;
+
+namespace Debrief.Core
+{
+    /// <summary>
+    /// Wind and waves, made from random numbers, because the game has no recording of either that can be heard standing still.
+    /// Each is a piece of sound whose end runs into its beginning, so it can be repeated without a seam.
+    /// </summary>
+    public static class Noise
+    {
+        /// <summary>Air that moves around a person who stands still: a soft, low rush that swells and falls.</summary>
+        public static float[] Wind(int rate, float seconds, int seed)
+        {
+            var slow = new Low(260f, rate); var slower = new Low(520f, rate); var floor = new Low(45f, rate);
+            return Made(rate, seconds, seed, (white, t) =>
+            {
+                float swell = 0.62f + 0.2f * Wave(t, seconds, 2, 0.4f) + 0.12f * Wave(t, seconds, 5, 2.1f) + 0.06f * Wave(t, seconds, 11, 4f);
+                float x = slower.Next(slow.Next(white)); return (x - floor.Next(x)) * swell;
+            });
+        }
+
+        /// <summary>Waves that run up a beach: each builds, breaks, and drains back with a hiss.</summary>
+        public static float[] Surf(int rate, float seconds, int seed)
+        {
+            // No two waves are the same size or come at the same interval, and they overlap.
+            var random = new Random(seed + 1); int count = Math.Max(2, (int)Math.Round(seconds / 4.3f)); var starts = new float[count]; var sizes = new float[count];
+            for (int i = 0; i < count; i++) { starts[i] = (i + 0.35f * (float)random.NextDouble()) * seconds / count; sizes[i] = 0.5f + 0.5f * (float)random.NextDouble(); }
+            var deep = new Low(180f, rate); var mid = new Low(900f, rate); var bright = new Low(5200f, rate); var cut = new Low(700f, rate);
+            return Made(rate, seconds, seed, (white, t) =>
+            {
+                float roar = 0f, hiss = 0f;
+                for (int i = 0; i < count; i++)
+                {
+                    float age = t - starts[i]; age -= (float)Math.Floor(age / seconds) * seconds;
+                    if (age > 7f) continue;
+                    roar += sizes[i] * Hill(age, 1.5f, 1.3f); hiss += sizes[i] * Hill(age, 2.1f, 2.2f);
+                }
+                float b = bright.Next(white);
+                return deep.Next(white) * 2.6f * (0.12f + roar) + mid.Next(white) * 0.75f * (0.1f + roar) + (b - cut.Next(b)) * 0.17f * (0.12f + hiss);
+            });
+        }
+
+        /// <summary>Water that laps against itself, away from any shore.</summary>
+        public static float[] Lap(int rate, float seconds, int seed)
+        {
+            var low = new Low(420f, rate); var high = new Low(1500f, rate); var floor = new Low(90f, rate);
+            return Made(rate, seconds, seed, (white, t) =>
+            {
+                float move = 0.45f + 0.25f * Wave(t, seconds, 7, 0f) + 0.2f * Wave(t, seconds, 12, 1.3f) + 0.1f * Wave(t, seconds, 19, 2.9f), l = low.Next(white);
+                return (l - floor.Next(l)) * Math.Max(0.08f, move) + (high.Next(white) - l) * 0.12f * move * move;
+            });
+        }
+
+        private static float Wave(float t, float loop, int times, float shift) => (float)Math.Sin(t / loop * times * 6.28318530718 + shift);
+        private static float Hill(float age, float rise, float fall) => age < rise ? age / rise * (age / rise) : (float)Math.Exp(-(age - rise) / fall);
+
+        private static float[] Made(int rate, float seconds, int seed, Func<float, float, float> next)
+        {
+            var random = new Random(seed); int length = (int)(rate * seconds), blend = rate / 2; var raw = new float[length + blend];
+            for (int i = 0; i < raw.Length; i++) raw[i] = next((float)(random.NextDouble() * 2.0 - 1.0), i / (float)rate);
+            // What comes after the end is laid over the beginning, louder first and then softer.
+            var made = new float[length]; Array.Copy(raw, made, length); float most = 0f;
+            for (int i = 0; i < blend; i++) { double u = i / (double)blend * Math.PI / 2; made[i] = (float)(raw[i] * Math.Sin(u) + raw[length + i] * Math.Cos(u)); }
+            foreach (float x in made) most = Math.Max(most, Math.Abs(x));
+            if (most > 0f) for (int i = 0; i < length; i++) made[i] *= 0.9f / most;
+            return made;
+        }
+
+        /// <summary>Lets only slow movement of the air through.</summary>
+        private sealed class Low
+        {
+            private readonly float share; private float at;
+            public Low(float hertz, int rate) { share = 1f - (float)Math.Exp(-6.28318530718 * hertz / rate); }
+            public float Next(float x) => at += (x - at) * share;
+        }
+    }
+}

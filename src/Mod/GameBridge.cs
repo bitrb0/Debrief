@@ -82,6 +82,20 @@ namespace Debrief
             Need("Turbojet", "interiorSpoolSound"); Need("Turbofan", "interiorSpoolSound"); foreach (var n in new[] { "DuctedFan", "PropFan", "RotorShaft", "ConstantSpeedProp" }) Need(n, "interiorSound");
             Need("LandingGear", "wheels", "wheelRadius", "steering", "steeringLock", "steeringSpeed"); Need("GroundVehicle", "wheels", "wheelRadius"); Need("Cockpit", "joysticks", "throttles"); Need("Pilot", "skinnedMeshRenderer");
             Need("PlayerSettings", "defaultFoV", "hudColorR", "hudColorG", "hudColorB"); Need("TreeRenderer", "PositionData", "mesh"); if (unit != null) Note("Unit.cockpitViewPoint", Member(unit, "cockpitViewPoint") != null); Need("WeaponInfo", "shortName", "weaponName"); if (mount != null) Note("WeaponMount.info", Member(mount, "info") != null);
+            // Turrets, tracks, water that moves, and the game's own instruments (0.7.9).
+            Need("Turret", "traverseAngle", "elevationAngle", "elevationTransform", "alignmentType", "traverseRate", "traverseRange", "elevationRate", "minElevation", "maxElevation"); Need("GroundVehicle", "tracks");
+            Need("WeaponManager", "currentWeaponStation"); Need("WeaponStation", "WeaponInfo", "Ammo"); Need("WeaponInfo", "weaponIcon"); Need("FlareEjector", "ammo"); if (unit != null) Need("Aircraft", "GetFuelLevel");
+            Need("AircraftParameters", "HUDExtras"); if (aircraft != null) Need("AircraftDefinition", "aircraftParameters"); Need("FlightHud", "i", "compass", "pitchCompassCenter", "waterline", "velocityVector"); Need("ThemeManager", "Active"); Note("The clock of the shaders", ShaderClock != null);
+            Need("ColorTheme", "AllClear", "Warning", "Alert", "MapIconHostile"); foreach (var n in new[] { "AltitudeReading", "SpeedReading", "ClimbRateReading" }) Note("UnitConverter." + n, MethodOf("UnitConverter", n) != null); Need("Altitude", "radarAlt", "absAlt");
+            Need("Climbrate", "climbRate"); Need("SpeedGauge", "airspeedDisplay", "overspeedDisplay", "overspeedThreshold"); Need("AoADisplay", "AoAText", "stallText", "hornThreshold"); Need("Bearing", "bearing"); Need("MachIndicator", "machDisplay");
+            Need("GIndicators", "gForceLabel", "gMaxForceLabel"); Need("GameTime", "gameTimeValue"); Need("otherTime", "otherTimeLabel", "otherTimeValue"); Need("GearIndicator", "gearIcon", "brakeIcon", "lowerGearText", "speedLimit");
+            Need("ThrottleGauge", "throttleBar", "throttleReading", "throttleReadingPivot", "throttleRegions", "afterburner", "airbrake", "throttleBoundaryPivot"); Need("FuelGauge", "fuelBar", "fuelReading", "fuelReadingPivot", "fuelPointer", "fuelLabel");
+            Need("WeaponIndicator", "weaponName", "weaponAmmo", "weaponImage"); Need("CountermeasureIndicator", "counterName", "counterAmmo", "counterImage"); Need("AoAIndexer", "outline", "slowArrow", "fastArrow", "onSpeedCircle", "targetAoA", "AoARange", "hideWhenActive");
+            Need("HoverIndicator", "indicatorImage", "indicatorLine", "maxSpeed", "maxLineLength"); Need("CustomAxis1Gauge", "negativeBar", "positiveBar", "axisSplitPosition", "idleZone"); Need("Cockpit", "tacScreenUIPrefab");
+            Need("TacScreen", "cam", "screenMaterial", "timeDisplay", "timeObject", "targetCamDisplay", "landingCamDisplay", "iconLayer", "scanLine", "radarCone", "displaySize", "iconPrefab", "missilePrefab");
+            Need("BasicFlightInstruments", "airspeedDisplay", "altitudeDisplay", "climbRateDisplay", "headingDisplay", "horizonDisplay", "skyDisplay", "verticalSpeedIndicator", "AoAIndicator"); Need("EngineTelemetry", "thrustGauge", "rpmGauge", "throttleGauge", "statusDisplay");
+            Need("StatusGauges", "fuelLevelDisplay", "throttleLevelDisplay", "massValue", "twrValue", "irLevelGauge"); Need("WeaponCMStatus", "weaponName", "weaponAmmo", "weaponImage", "flaresValue", "flaresToggleLabel", "jammerValue", "jammerValueBar", "jammerToggleImage");
+            Need("SystemIcons", "flightAssistFrame", "radarFrame", "radarText", "designatorFrame"); Need("PylonIndicator", "pylonElementSets"); Need("Missile", "info");
             CanRecord = unit != null && registry != null && Member(registry, "allUnits") != null;
         }
 
@@ -242,6 +256,64 @@ namespace Debrief
             return names;
         }
 
+        // ---- the game's own instruments ----
+
+        /// <summary>The head-up display that belongs to one aircraft, apart from the compass and the ladder that all share.</summary>
+        public static GameObject HudOf(GameObject model)
+        {
+            var a = aircraft != null ? model.GetComponent(aircraft) : null; if (a == null) return null;
+            return Read(Read(Read(a, "definition"), "aircraftParameters"), "HUDExtras") as GameObject is GameObject g && g != null ? g : null;
+        }
+        /// <summary>What is on the screens in the cockpit of an aircraft.</summary>
+        public static GameObject ScreenOf(GameObject model) { foreach (var c in Find(model, "Cockpit")) if (Read(c, "tacScreenUIPrefab") is GameObject g && g != null) return g; return null; }
+        public static object FlightHud { get { var i = types.TryGetValue("FlightHud", out var t) ? Read(t, null, "i") : null; return IsGone(i) ? null : i; } }
+
+        private static Type theme;
+        /// <summary>One of the colors that the player can choose for the game's displays.</summary>
+        public static Color Theme(string name, Color otherwise)
+        {
+            if (theme == null) types.TryGetValue("ThemeManager", out theme);
+            return Read(Read(theme == null ? null : Read(theme, null, "Active"), "ColorTheme"), name) is Color c && c.r + c.g + c.b > 0.1f ? c : otherwise;
+        }
+
+        private static readonly Dictionary<string, Func<float, string>> units = new Dictionary<string, Func<float, string>>();
+        /// <summary>A number the way the game writes it, in the units that the player chose.</summary>
+        public static string UnitText(string how, float v)
+        {
+            if (!units.TryGetValue(how, out var f))
+            {
+                var m = MethodOf("UnitConverter", how); f = m != null && m.IsStatic && m.ReturnType == typeof(string) && m.GetParameters().Length == 1 ? (Func<float, string>)Delegate.CreateDelegate(typeof(Func<float, string>), m, false) : null;
+                units[how] = f ??= x => x.ToString("0");
+            }
+            return f(v);
+        }
+        public static string HourText(float hours, bool seconds) { int s = Mathf.Max(0, Mathf.FloorToInt(hours * 3600f + 0.01f)); return (s / 3600).ToString("00") + ":" + (s / 60 % 60).ToString("00") + (seconds ? ":" + (s % 60).ToString("00") : ""); }
+
+        /// <summary>The game's picture of a weapon, by its short name.</summary>
+        public static Sprite WeaponIcon(string name)
+        {
+            if (Read(encyclopedia, null, "WeaponLookup") is IDictionary known)
+                foreach (var kind in known.Values) { var info = Read(kind, "info"); if (!IsGone(info) && (Text(Read(info, "shortName")) == name || Text(Read(info, "weaponName")) == name) && Read(info, "weaponIcon") is Sprite s && s != null) return s; }
+            return null;
+        }
+
+        private static readonly Dictionary<string, bool> guns = new Dictionary<string, bool>();
+        /// <summary>Whether the weapon with this short name fires rounds, not missiles or bombs.</summary>
+        public static bool IsGun(string name)
+        {
+            if (guns.TryGetValue(name, out bool yes)) return yes;
+            if (Read(encyclopedia, null, "WeaponLookup") is IDictionary known)
+                foreach (var kind in known.Values)
+                {
+                    var info = Read(kind, "info"); if (IsGone(info) || Text(Read(info, "shortName")) != name && Text(Read(info, "weaponName")) != name) continue;
+                    yes = Read(kind, "prefab") is GameObject g && g != null && Find(g, "Gun").GetEnumerator().MoveNext(); break;
+                }
+            return guns[name] = yes;
+        }
+
+        /// <summary>The short name of the weapon that a missile or bomb is, or nothing.</summary>
+        public static string WeaponNameOf(GameObject model) { var m = missile != null && model != null ? model.GetComponent(missile) : null; var info = m == null ? null : Read(m, "info"); if (IsGone(info)) return ""; string s = Text(Read(info, "shortName")); return s != "" ? s : Text(Read(info, "weaponName")); }
+
         private static ConstructorInfo NewHost()
         {
             if (!types.TryGetValue("HostOptions", out var host) || !types.TryGetValue("SocketType", out var socket) || !types.TryGetValue("GameState", out var state) || !types.TryGetValue("MapKey", out var key)) return null;
@@ -344,6 +416,19 @@ namespace Debrief
         {
             foreach (var o in List(Read(u, "weaponManager"), "targetList")) if (o is Component c) return GameId(c);
             return 0;
+        }
+
+        /// <summary>In the order in which they sit on a unit, which is the same for the unit and for its model.</summary>
+        public static Component[] TurretsOf(GameObject from) => new List<Component>(Find(from, "Turret")).ToArray();
+
+        /// <summary>The selected weapon and what is left of it, the fuel (0 to 1), and the flares. Below zero: not known.</summary>
+        public static (string Weapon, int Rounds, float Fuel, int Flares) StatusOf(Component u)
+        {
+            string name = ""; int rounds = -1, flares = -1; float fuel = -1f; var station = Read(Read(u, "weaponManager"), "currentWeaponStation");
+            if (station != null) { var info = Read(station, "WeaponInfo"); if (!IsGone(info)) { name = Text(Read(info, "shortName")); if (name == "") name = Text(Read(info, "weaponName")); } rounds = Mathf.RoundToInt(Value(station, "Ammo")); }
+            if (Read(u, "GetFuelLevel") is float f && !float.IsNaN(f)) fuel = Mathf.Clamp01(f);
+            foreach (var e in Find(u.gameObject, "FlareEjector")) { flares = Mathf.Max(0, flares) + Mathf.RoundToInt(Value(e, "ammo")); }
+            return (name, rounds, fuel, flares);
         }
 
         public static string SideOf(Component u)
@@ -646,6 +731,22 @@ namespace Debrief
         }
 
         // ---- controls, weapons and gun rounds ----
+
+        /// <summary>Where Unity tells the shaders what time it is, or null.</summary>
+        public static MethodInfo ShaderClock
+        {
+            get
+            {
+                try
+                {
+                    var t = Type.GetType("UnityEngine.Rendering.Universal.ScriptableRenderer, Unity.RenderPipelines.Universal.Runtime");
+                    var m = t == null ? null : Array.Find(t.GetMethods(Any | BindingFlags.DeclaredOnly), x => x.Name == "SetShaderTimeValues");
+                    var ps = m?.GetParameters();
+                    return ps != null && ps.Length >= 2 && ps[1].ParameterType == typeof(float) ? m : null;
+                }
+                catch { return null; }
+            }
+        }
 
         public static MethodInfo MethodOf(string type, string method, string nested = null)
         {

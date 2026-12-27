@@ -10,12 +10,12 @@ namespace Debrief.Core
     //   "DBRF", format version (int32), header block, then any number of data blocks.
     //   Block = compressed length (int32), checksum of the compressed bytes (uint32), compressed bytes.
     // Each block stands alone, so a crash can only lose the last couple of seconds.
-    internal enum Op : byte { Track = 1, Sample = 2, Destroyed = 3, Removed = 4, Links = 5, Clock = 6, End = 7, Identity = 8, LocalPlayer = 9, Controls = 10, Loadout = 11, Spent = 12, Tracer = 13, Piece = 14, PieceState = 15, PieceSample = 16, Burning = 17, Aim = 18, Step = 19, PieceStep = 20, Sky = 21, Flare = 22 }
+    internal enum Op : byte { Track = 1, Sample = 2, Destroyed = 3, Removed = 4, Links = 5, Clock = 6, End = 7, Identity = 8, LocalPlayer = 9, Controls = 10, Loadout = 11, Spent = 12, Tracer = 13, Piece = 14, PieceState = 15, PieceSample = 16, Burning = 17, Aim = 18, Step = 19, PieceStep = 20, Sky = 21, Flare = 22, Turret = 23, Status = 24 }
 
     public static class ReplayFile
     {
         public const string Extension = ".debrief";
-        public const int FormatVersion = 7;
+        public const int FormatVersion = 8;
         internal static readonly byte[] Magic = { (byte)'D', (byte)'B', (byte)'R', (byte)'F' };
         private const int MaxBlock = 64 * 1024 * 1024;
 
@@ -159,6 +159,12 @@ namespace Debrief.Core
                         rec.Skies.Add(new Sky { T = clock, Hour = r.ReadSingle(), Clouds = r.ReadSingle(), CloudHeight = r.ReadSingle(), CloudX = r.ReadSingle(), CloudZ = r.ReadSingle(), Turbulence = r.ReadSingle(), Moon = r.ReadSingle(), Wind = ReadVec(r) });
                         break;
                     case Op.Flare: rec.Flares.Add(new Flare { T = clock, Unit = r.ReadInt32(), From = ReadVec(r), Velocity = ReadVec(r) }); break;
+                    case Op.Turret:
+                    {
+                        var k = Get(rec, Motion.Get(r)); int n = r.ReadByte(); if (!k.Turrets.TryGetValue(n, out var list)) k.Turrets[n] = list = new List<Turned>();
+                        list.Add(new Turned { T = clock, Side = r.ReadInt16() / 100f, Up = r.ReadInt16() / 100f }); break;
+                    }
+                    case Op.Status: { var k = Get(rec, Motion.Get(r)); k.States.Add(new Status { T = clock, Weapon = r.ReadString(), Rounds = r.ReadInt32(), Fuel = r.ReadSByte() / 100f, Flares = r.ReadInt16() }); break; }
                     case Op.End: rec.Complete = true; return;
                     default: throw new InvalidDataException("Unknown entry in the recording (" + (byte)op + ").");
                 }
@@ -229,7 +235,7 @@ namespace Debrief.Core
     /// <summary>Writes a recording as it happens. Not thread safe: call it from one thread.</summary>
     public sealed class ReplayWriter : IDisposable
     {
-        private sealed class State { public readonly Motion Motion = new Motion(); public Sample Last; public float LastSeen; public bool Any, Destroyed, Removed, Fine; public int Owner = -1, Target = -1, Aim = -1; public sbyte[] Controls; public string Loadout = ""; public byte[] Spent; public readonly List<State> Pieces = new List<State>(); }
+        private sealed class State { public readonly Motion Motion = new Motion(); public Sample Last; public float LastSeen; public bool Any, Destroyed, Removed, Fine; public int Owner = -1, Target = -1, Aim = -1; public sbyte[] Controls; public string Loadout = ""; public byte[] Spent; public string Status = ""; public readonly Dictionary<int, (float, float)> Turrets = new Dictionary<int, (float, float)>(); public readonly List<State> Pieces = new List<State>(); }
 
         private readonly Stream file;
         private readonly MemoryStream block = new MemoryStream();
@@ -356,6 +362,24 @@ namespace Debrief.Core
             if (s.Spent != null && s.Spent.Length == bits.Length) { bool same = true; for (int i = 0; i < bits.Length; i++) same &= bits[i] == s.Spent[i]; if (same) return; }
             s.Spent = bits;
             w.Write((byte)Op.Spent); w.Write(track); w.Write((byte)bits.Length); w.Write(bits);
+        }
+
+        /// <summary>The angles of one of its turrets, in degrees. Small movements are left out.</summary>
+        public void SetTurret(int track, int number, float side, float up)
+        {
+            var s = states[track]; if (number > 255 || float.IsNaN(side + up)) return;
+            side -= 360f * (float)Math.Round(side / 360f); up = Math.Max(-180f, Math.Min(180f, up));
+            if (s.Turrets.TryGetValue(number, out var was) && Math.Abs(was.Item1 - side) < 0.7f && Math.Abs(was.Item2 - up) < 0.7f) return;
+            // The first angle is always written, also when it is zero: that tells a turret that stands still from one that nobody recorded.
+            s.Turrets[number] = (side, up); w.Write((byte)Op.Turret); Motion.Put(w, track); w.Write((byte)number); w.Write((short)Math.Round(side * 100)); w.Write((short)Math.Round(up * 100));
+        }
+
+        /// <param name="fuel">0 to 1, or below zero when it is not known, like the numbers.</param>
+        public void SetStatus(int track, string weapon, int rounds, float fuel, int flares)
+        {
+            int full = fuel < 0f || float.IsNaN(fuel) ? -1 : (int)Math.Round(Math.Min(1f, fuel) * 100); string now = weapon + "|" + rounds + "|" + full + "|" + flares;
+            var s = states[track]; if (s.Status == now) return; s.Status = now;
+            w.Write((byte)Op.Status); Motion.Put(w, track); w.Write(weapon ?? ""); w.Write(rounds); w.Write((sbyte)full); w.Write((short)Math.Max(-1, Math.Min(30000, flares)));
         }
 
         public void AddTracer(Tracer t)

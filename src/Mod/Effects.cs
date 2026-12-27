@@ -143,6 +143,21 @@ namespace Debrief
             }
         }
 
+        /// <summary>Builds one explosion that is about to be seen, so that the picture does not stop when it goes off.</summary>
+        public bool Ahead(float t)
+        {
+            foreach (var b in blasts) if (b.Real == null && !(b.Tried && b.Effect == null) && b.T > t && b.T < t + 8f && (b.At - lastEye).sqrMagnitude * U.Closer * U.Closer < 2.25e8f) { if (Build(b)) b.Real.Show(-1f); return true; }
+            return false;
+        }
+
+        private bool Build(Blast b)
+        {
+            if (!Choose(b)) return false;
+            try { b.Real = new Explosion(b.Effect, puppets.Shelf, world, b.Spot, b.Facing, (uint)(b.T * 1000f)); if (b.Dud) b.Fall = Falling(b); if (b.Water != null) b.Spray = new Explosion(b.Water, puppets.Shelf, world, b.Surface, Quaternion.identity, (uint)(b.T * 1000f) + 77u); }
+            catch (System.Exception e) { b.Effect = null; Plugin.Log.LogWarning("Using a simple explosion: " + e.Message); return false; }
+            b.Spray?.Show(-1f); return true;
+        }
+
         /// <summary>Shows the game's own explosion. False when there is none for this one, or it is over.</summary>
         private bool Real(Blast b, float t, Vector3 eye)
         {
@@ -152,9 +167,7 @@ namespace Debrief
             if (age < 0 || age > 40f) { b.Real?.Show(-1f); b.Spray?.Show(-1f); return b.Real != null; }
             if (b.Real == null)
             {
-                if ((b.At - eye).sqrMagnitude * U.Closer * U.Closer > 2.25e8f || !Choose(b)) return false;
-                try { b.Real = new Explosion(b.Effect, puppets.Shelf, world, b.Spot, b.Facing, (uint)(b.T * 1000f)); if (b.Dud) b.Fall = Falling(b); if (b.Water != null) b.Spray = new Explosion(b.Water, puppets.Shelf, world, b.Surface, Quaternion.identity, (uint)(b.T * 1000f) + 77u); }
-                catch (System.Exception e) { b.Effect = null; Plugin.Log.LogWarning("Using a simple explosion: " + e.Message); return false; }
+                if ((b.At - eye).sqrMagnitude * U.Closer * U.Closer > 2.25e8f || !Build(b)) return false;
             }
             b.Real?.Show(age); b.Spray?.Show(age);
             return b.Real != null;
@@ -226,9 +239,6 @@ namespace Debrief
             foreach (var b in fires.Bursts()) if (b.T >= from && b.T <= to) yield return b;
             if (splashes != null) foreach (var b in splashes.Between(from, to)) yield return b;
         }
-
-        /// <summary>An explosion whose sound fits something of this size hitting the ground.</summary>
-        public GameObject CrashSound(float size) { var from = Borrowed(Mathf.Clamp(size, 6f, 40f)); return from == null ? null : GameBridge.Blast(from, "terrainEffect") ?? GameBridge.Blast(from, "airEffect"); }
 
         private GameObject Borrowed(float size)
         {

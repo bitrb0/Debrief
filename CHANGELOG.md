@@ -6,7 +6,8 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 
 | Version | Date (US Eastern) | Recording format | Main change | Result in the game |
 | --- | --- | --- | --- | --- |
-| 0.7.8 | 26 Dec 2026 | 7 | Fuller sound, working suspension, looser cameras, colored HUD markers | Not tested yet |
+| 0.7.9 | 26 Dec 2026 | 8 | The game's own HUD in the cockpit, turrets and tracks, human TV camera, new sounds | Not tested yet |
+| 0.7.8 | 26 Dec 2026 | 7 | Fuller sound, working suspension, looser cameras, colored HUD markers | Mostly passed; explosions all sounded alike, sea and wind sounded like a fan, the TV camera moved too fast and stared at wrecks, and the director showed little else |
 | 0.7.7 | 26 Dec 2026 | 7 | TV camera on the ground that follows launches to the target | Passed; TV camera "perfect", but it could film through trees, swung too fast between missiles of a salvo, and sound was too quiet |
 | 0.7.6 | 26 Dec 2026 | 7 | Cockpit and gun camera prototypes, moving wheels and nozzles, pins | Passed (tested as part of 0.7.7); haze flickered, and the director's chase view looked the wrong way |
 | 0.7.5 | 26 Dec 2026 | 7 | Flares, ejections, burning wrecks, collapsible UI panels | Passed; shot-down missile smoke fades too fast, and the director sometimes films empty sky |
@@ -27,6 +28,16 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 **Sharing recordings:** a version opens its own recording format and all older ones, but not newer ones. Everyone watching a recording should have the version that made it, or a later one.
 
 ## Versions
+
+### 0.7.9
+- **Added:** the Cockpit view shows a copy of the game's own head-up display with the selected weapon, and the cockpit screens work.
+- **Added:** turrets and tank tracks move. Turret angles, selected weapon, fuel and flares are now recorded; older recordings show an estimate or leave them out.
+- **Added:** the nose camera shows static and "DISCONNECTED" after its aircraft, vehicle or missile is destroyed.
+- **Changed:** the TV camera turns and zooms no faster than a person can, zooms out slightly before distant hits, and sweeps back to the aircraft afterwards. It follows missiles only with "Ride missiles" on.
+- **Changed:** the director mixes its cameras and follows only some missiles. Its chase shots stay level and straight.
+- **Changed:** explosions use varied sounds with distance and debris, crashes are heard at the first impact, and vehicles idle. Wind and sea sounds are new.
+- **Changed:** "Auto-delete unlocked after 7 days" is now "Keep unlocked recordings: 7 days".
+- **Fixed:** the sea stood still, and short freezes when new models, explosions or TV positions were needed.
 
 ### 0.7.8
 - **Added:** engine sounds of ground vehicles and ships, water, wind, crashes into the ground, and scraping wrecks. All sounds now arrive later the further away they are.

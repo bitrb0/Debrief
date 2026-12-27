@@ -45,9 +45,31 @@ namespace Debrief
 
         // Where the time goes, for the log.
         private readonly System.Diagnostics.Stopwatch watch = new System.Diagnostics.Stopwatch();
-        private readonly string[] jobs = { "game", "models", "effects", "sound", "screen", "map" };
-        private readonly double[,] spent = new double[2, 6]; private readonly double[] frames = new double[2], frameTime = new double[2]; private readonly float[] slowest = new float[2];
-        private void Spent(int job) { spent[Film ? 1 : 0, job] += watch.Elapsed.TotalMilliseconds; watch.Restart(); }
+        private readonly string[] jobs = { "game", "models", "effects", "sound", "screen", "map", "ahead" };
+        private readonly double[,] spent = new double[2, 7]; private readonly double[] thisFrame = new double[7]; private int slowTold; private readonly double[] frames = new double[2], frameTime = new double[2]; private readonly float[] slowest = new float[2];
+        private void Spent(int job) { double ms = watch.Elapsed.TotalMilliseconds; spent[Film ? 1 : 0, job] += ms; thisFrame[job] += ms; watch.Restart(); }
+
+        /// <summary>Writes down what a frame that took long was busy with.</summary>
+        private void Tell(float seconds)
+        {
+            if (begun && seconds > 0.12f && slowTold++ < 25)
+                Plugin.Log.LogInfo("A frame took " + (seconds * 1000f).ToString("0") + " ms at " + time.ToString("0.0") + " s. Debrief: " + string.Join(", ", jobs.Select((j, i) => (j, thisFrame[i])).Where(x => x.Item2 > 3).Select(x => x.j + " " + x.Item2.ToString("0"))) + ".");
+            Array.Clear(thisFrame, 0, thisFrame.Length);
+        }
+
+        private int turnOf;
+        /// <summary>
+        /// Gets things ready that will be needed in a few seconds, one at a time and only when there is time for it. Before the first
+        /// time it plays there is.
+        /// </summary>
+        private void Ahead()
+        {
+            bool calm = Time.unscaledDeltaTime < 0.045f; if (begun && playing && !calm && turnOf++ % 6 != 0) return;
+            float t = time; if (puppets.Ahead(rec, t) && begun) return;
+            if (effects.Ahead(t) || Fit()) return;
+            Cut? next = null; if (director) foreach (var c in cuts) if (c.End > t && c.Start < t + 10f && c.Camera == CameraKind.TV && (c.Start > t || next == null)) { next = c; if (c.Start > t) break; }
+            if (!director || next != null) rig.Scout(t, next);
+        }
 
         private void Awake() => useGUILayout = false;   // this mod places everything by hand, which saves a whole extra pass per frame
 
@@ -77,8 +99,8 @@ namespace Debrief
             try
             {
                 if (stage.Broken) { Plugin.Log.LogInfo("The map was unloaded, so the replay closed."); Close(); return; }
-                watch.Restart(); frames[Film ? 1 : 0]++; frameTime[Film ? 1 : 0] += Time.unscaledDeltaTime * 1000.0; slowest[Film ? 1 : 0] = Mathf.Max(slowest[Film ? 1 : 0], Time.unscaledDeltaTime * 1000f);
-                stage.Hold(); if (rec.Skies.Count > 0) GameBridge.SetSky(rec.SkyAt(time)); Haze();
+                Tell(Time.unscaledDeltaTime); watch.Restart(); frames[Film ? 1 : 0]++; frameTime[Film ? 1 : 0] += Time.unscaledDeltaTime * 1000.0; slowest[Film ? 1 : 0] = Mathf.Max(slowest[Film ? 1 : 0], Time.unscaledDeltaTime * 1000f);
+                Patches.Clock = time; stage.Hold(); if (rec.Skies.Count > 0) GameBridge.SetSky(rec.SkyAt(time)); Haze();
                 if (Input.mousePosition != mouseWas || Input.GetMouseButton(0)) { mouseWas = Input.mousePosition; mouseMovedAt = Time.unscaledTime; }
                 float pace = playing ? speeds[speed] * HitPace() * (reverse ? -1 : 1) : 0f;
                 if (playing)
@@ -104,7 +126,7 @@ namespace Debrief
                 U.Closer = Mathf.Clamp(Mathf.Tan(rig.Lens * 0.5f * Mathf.Deg2Rad) * 2.4f, 0.03f, 1f);
                 look.Show(Film, rig.Reach, rig.Lens, GunCamera); Spent(0);
                 // Trouble with one of these spoils part of the picture, which is no reason to end the replay.
-                if (trouble[0] < Enough) try { puppets.Show(rec, time, origin, stage.Camera.transform.position, Film); puppets.Sit(InCockpit ? rig.Subject : null); } catch (Exception e) { Trouble(0, "models", e); }
+                if (trouble[0] < Enough) try { puppets.Show(rec, time, origin, stage.Camera.transform.position, Film); puppets.Sit(InCockpit ? rig.Subject : null); Instruments(origin); } catch (Exception e) { Trouble(0, "models", e); }
                 Spent(1);
                 if (trouble[1] < Enough) try { effects.Show(rec, time, origin, stage.Camera, Film); } catch (Exception e) { Trouble(1, "effects", e); }
                 Spent(2);
@@ -116,6 +138,8 @@ namespace Debrief
                     try { chart.Work(map ? 5f : 1f, origin); }
                     catch (Exception e) { Plugin.Log.LogWarning("The map uses the game's own picture: " + e.Message); chart.Destroy(); }
                 Spent(5);
+                try { Ahead(); } catch (Exception e) { if (trouble[1]++ < 3) Plugin.Log.LogWarning("Nothing was prepared ahead: " + e.Message); }
+                Spent(6);
             }
             catch (Exception e) { Fail(e); }
         }
@@ -457,6 +481,7 @@ namespace Debrief
             // Pipelines, cranes and tunnels stand on the map already, so they need no look-alike. Older recordings do not say so.
             foreach (var k in rec.Tracks) if (k.Kind == UnitKind.Other && puppets.Models.TryGetValue(k.ModelKey, out var m) && GameBridge.KindOf(m) == UnitKind.Building) k.Kind = UnitKind.Building;
             int absent = puppets.FindAbsent(rec); if (absent > 0) Plugin.Log.LogInfo(absent + " recorded buildings are not on the map now, so they get look-alikes.");
+            var whole = rec; var about = analysis; Rig.Aims = k => new Aiming(whole, about, k); slowTold = 0;
             puppets.Prepare(rec); effects = new Effects(rec, puppets);
             look = new Look(GameBridge.LookLayer);
             try { sounds = new Sounds(rec, puppets, effects); } catch (Exception e) { Plugin.Log.LogError("This replay has no sound: " + e); }
@@ -510,6 +535,7 @@ namespace Debrief
             for (int m = 0; stage != null && m < 2; m++)
                 if (frames[m] > 0) Plugin.Log.LogInfo("Average frame in " + (m == 1 ? "Cinematic" : "Tactical") + ": " + (frameTime[m] / frames[m]).ToString("0.0") + " ms over " + frames[m] + " frames, slowest " + slowest[m].ToString("0") + " ms. Debrief's share: " + string.Join(", ", jobs.Select((j, i) => j + " " + (spent[m, i] / frames[m]).ToString("0.00"))) + ".");
             if (stage != null) try { Settings.HoldSaving(false); } catch (Exception e) { Plugin.Log.LogError(e); }
+            try { NoInstruments(); } catch (Exception e) { Plugin.Log.LogError(e); }
             try { look?.Destroy(); } catch (Exception e) { Plugin.Log.LogError(e); }
             try { sounds?.Destroy(); } catch (Exception e) { Plugin.Log.LogError(e); }
             try { effects?.Destroy(); } catch (Exception e) { Plugin.Log.LogError(e); }
@@ -518,7 +544,7 @@ namespace Debrief
             if (skyBefore is Sky sky) try { GameBridge.SetSky(sky); } catch (Exception e) { Plugin.Log.LogError(e); }
             skyBefore = null; HazeBack(); obstacles = null; rig.Obstacles = null; rig.Crew = null; U.Closer = 1f; radarAt = -1f; tracked.Clear();
             try { stage?.Close(); } catch (Exception e) { Plugin.Log.LogError(e); Time.timeScale = 1f; }
-            effects = null; look = null; sounds = null; puppets = null; stage = null; rec = null; analysis = null; cuts = null;
+            Rig.Aims = null; Patches.Clock = float.NaN; effects = null; look = null; sounds = null; puppets = null; stage = null; rec = null; analysis = null; cuts = null;
             if (Recorder != null) Recorder.Resume();
         }
 
