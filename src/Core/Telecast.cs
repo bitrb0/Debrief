@@ -474,8 +474,10 @@ namespace Debrief.Core
         private Vec3 Own(Stand s, float t)
         {
             var who = Home(s); if (downs.TryGetValue(who, out var end) && t > end.T - 0.2f) return end.Aim(t);
-            return s.Group != null && s.Group.Tight && s.Group.Lead == who && !(t >= who.DestroyedAt) ? s.Group.Centre(t) + new Vec3(0, 1.5f, 0) : Up(who, t);
+            return s.Group != null && s.Group.Lead == who && !(t >= who.DestroyedAt) ? Middle(s.Group, t) + new Vec3(0, 1.5f, 0) : Up(who, t);
         }
+
+        private static Vec3 Middle(Formation g, float t) { g.Room(t, out var at); return at; }
 
         /// <summary>How much of the way the operator has turned from a burnt-out weapon to its target, 0 to 1, to wait for it there.</summary>
         private float Waits(Stand s, float t) => s.Shot == null || !s.Hit || Ends(s.Shot) - Lost(s.Shot) < 2.5f ? 0f : Ease((t - Lost(s.Shot)) / 1.6f);
@@ -495,7 +497,8 @@ namespace Debrief.Core
         private float Tall(Stand s, float t)
         {
             var who = Home(s); float own = Math.Max(5f, Math.Min(who.Size, 150f)) * (who.IsFlyer ? 2f : 2.6f);
-            if (s.Group != null && s.Group.Tight && s.Group.Lead == who) own = Math.Max(own, s.Group.Radius(t) * 1.5f + who.Size);
+            // The picture is nearly twice as wide as it is high, and a formation is mostly wide.
+            if (s.Group != null && s.Group.Lead == who) own = Math.Max(own, s.Group.Room(t, out _) * 1.25f + who.Size * 0.3f);
             if (downs.TryGetValue(who, out var down)) own = Math.Max(own, down.Room(t));
             float swung = Swung(s, t); if (swung <= 0f || t >= s.Back) return own;
             float it = Math.Max(16f, s.Shot.Weapon.Size * 5f), end = Ends(s.Shot);

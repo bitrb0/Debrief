@@ -492,8 +492,8 @@ namespace Debrief
                 if (Downs != null && Downs.TryGetValue(Subject, out var end) && t > (float.IsNaN(end.Blow) ? end.T : end.Blow) - 1.2f) { size = Mathf.Max(size, end.Room(t) * 0.5f); return U.V(end.Aim(t)); }
                 if (t > Subject.DestroyedAt) return at;
             }
-            if (Group == null || !Group.Tight || Group.Lead != Subject || Look != null && Kind == CameraKind.Chase) return at;
-            size = Mathf.Max(size, Mathf.Min(300f, Group.Radius(t) * 1.1f + size * 0.4f)); return U.V(Group.Centre(t));
+            if (Group == null || Group.Lead != Subject || Look != null && Kind == CameraKind.Chase) return at;
+            size = Mathf.Max(size, Group.Room(t, out var middle) * 0.62f + size * 0.25f); return U.V(middle);
         }
 
         private Steady calm; private Track calmOf;

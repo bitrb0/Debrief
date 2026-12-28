@@ -134,14 +134,15 @@ namespace Debrief
                 for (int i = 0; i < Points; i++) buffer[i] = U.V(k.At(Mathf.Lerp(newest, oldest, i / (Points - 1f))).Pos) + origin;
                 line.positionCount = Points; line.SetPositions(buffer);
                 float fresh = missile ? Mathf.Clamp01(1f - (t - newest) / linger) : 1f;
-                Color c = missile ? new Color(0.92f, 0.92f, 0.92f, 0.75f * fresh) : wreck ? new Color(0.12f, 0.11f, 0.1f, 0.85f) : Palette.Of(k.Side);
-                if (!missile && !wreck) c.a = 0.55f;
-                line.startColor = c; c.a = 0; line.endColor = c;
+                Color c = missile ? film ? new Color(0.92f, 0.92f, 0.92f, 0.75f * fresh) : WithAlpha(Color.Lerp(Palette.Of(k.Side), Color.white, 0.55f), fresh) : wreck ? new Color(0.12f, 0.11f, 0.1f, 0.85f) : Palette.Of(k.Side);
+                if (!missile && !wreck) c.a = 1f;
+                // In Tactical the old end stays readable too, and a dark edge keeps the line apart from bright sky.
+                line.startColor = c; c.a *= film || wreck ? 0f : 0.3f; line.endColor = c; Edge(k, line, !film && !wreck, fresh);
                 // Thin lines vanish at a distance, so trails widen a little with it.
                 if (!film && !wreck && cam != null)
                 {
                     // The same thickness on the screen everywhere, however near the camera is or how far it is zoomed in.
-                    float dot = 2f * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad) / Mathf.Max(1, cam.pixelHeight) * (cam.pixelHeight / 1080f) * Settings.TrailWidth.Value * (missile ? 1.8f : 2.4f);
+                    float dot = 2f * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad) / Mathf.Max(1, cam.pixelHeight) * (cam.pixelHeight / 1080f) * Settings.TrailWidth.Value * (missile ? 2.2f : 3f);
                     Vector3 from = cam.transform.position; float along = 0; reach[0] = 0;
                     for (int i = 1; i < Points; i++) reach[i] = along += Vector3.Distance(buffer[i - 1], buffer[i]);
                     int used = 0;
@@ -159,7 +160,7 @@ namespace Debrief
                         if (i > 0) keys[i].inTangent = (keys[i].value - keys[i - 1].value) / (keys[i].time - keys[i - 1].time);
                         if (i < used - 1) keys[i].outTangent = (keys[i + 1].value - keys[i].value) / (keys[i + 1].time - keys[i].time);
                     }
-                    widths.keys = keys; line.widthCurve = widths; line.widthMultiplier = 1f;
+                    widths.keys = keys; line.widthCurve = widths; line.widthMultiplier = 1f; if (edges.TryGetValue(k, out var rim)) { rim.positionCount = Points; rim.SetPositions(buffer); rim.widthCurve = widths; rim.widthMultiplier = missile ? 2.1f : 1.9f; }
                     continue;
                 }
                 float far = cam != null ? Vector3.Distance(cam.transform.position, buffer[0]) * 0.0012f * U.Closer : 0f;
@@ -311,6 +312,14 @@ namespace Debrief
                 if (off < best) { best = off; found = m; }
             }
             return found;
+        }
+
+        private static Color WithAlpha(Color c, float a) { c.a = a; return c; }
+        private readonly Dictionary<Track, LineRenderer> edges = new Dictionary<Track, LineRenderer>();
+        private void Edge(Track k, LineRenderer line, bool on, float fresh)
+        {
+            if (!edges.TryGetValue(k, out var rim)) { if (!on) return; edges[k] = rim = NewLine(k); rim.transform.SetParent(line.transform, false); rim.sortingOrder = -1; }
+            if (rim.enabled != on) rim.enabled = on; if (on) { rim.startColor = new Color(0.02f, 0.04f, 0.06f, 0.6f * fresh); rim.endColor = new Color(0.02f, 0.04f, 0.06f, 0.15f * fresh); }
         }
 
         private LineRenderer NewLine(Track k)

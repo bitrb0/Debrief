@@ -9,7 +9,7 @@ namespace Debrief
     /// <summary>Watches the match and writes down where everything is. It only reads from the game, so it works as host or client.</summary>
     internal sealed class Recorder : MonoBehaviour
     {
-        private sealed class Seen { public Component Unit; public int Track; public UnitKind Kind; public bool Fast, Flies, Down, PutAway; public float Shaken = -99f; public uint Id; public Component[] Turrets; public string Side, Player, Loadout = ""; public readonly List<GameObject> Weapons = new List<GameObject>(); }
+        private sealed class Seen { public Component Unit; public int Track; public UnitKind Kind; public bool Fast, Flies, Down, PutAway; public float Shaken = -99f; public uint Id; public Component[] Turrets, Lasers = new Component[0]; public bool[] Lit; public string Side, Player, Loadout = ""; public readonly List<GameObject> Weapons = new List<GameObject>(); }
 
         private readonly Dictionary<int, Seen> units = new Dictionary<int, Seen>();
         private readonly Dictionary<uint, int> trackById = new Dictionary<uint, int>();
@@ -178,6 +178,8 @@ namespace Debrief
                 }
                 if (s.PutAway) continue;
                 if (s.Kind == UnitKind.Missile && !down) writer.SetLinks(s.Track, TrackOf(GameBridge.OwnerId(u)), TrackOf(GameBridge.TargetId(u)));
+                if (s.Kind == UnitKind.Missile && !down) writer.SetLock(s.Track, TrackOf(GameBridge.TargetId(u)));
+                if (s.Lasers.Length > 0) Beams(s, down, origin);
                 if (s.Flies && !down)
                 {
                     var c = GameBridge.InputsOf(u);
@@ -204,6 +206,18 @@ namespace Debrief
             }
         }
 
+        private void FindLasers(Seen s) { s.Lasers = new List<Component>(GameBridge.Find(s.Unit.gameObject, "Laser")).ToArray(); s.Lit = new bool[s.Lasers.Length]; }
+
+        private void Beams(Seen s, bool down, Vector3 origin)
+        {
+            for (int i = 0; i < s.Lasers.Length; i++)
+            {
+                var (power, target, end, hits) = s.Lasers[i] == null || down ? (0f, 0u, default, false) : GameBridge.BeamOf(s.Lasers[i]); if (power <= 0f && !s.Lit[i]) continue;
+                int who = TrackOf(target); if (target == 0) end -= origin; else if (who < 0) power = 0f;
+                s.Lit[i] = power > 0f; writer.AddBeam(new Beam { Unit = s.Track, Number = i, Power = power, Target = who, End = U.V(end), Hits = hits });
+            }
+        }
+
         private void Weapons(Component u, Seen s)
         {
             // The weapons are hung on a moment after the aircraft appears, so keep looking until there are some.
@@ -211,7 +225,7 @@ namespace Debrief
             {
                 s.Loadout = GameBridge.LoadoutOf(u, s.Weapons);
                 if (s.Loadout == "") return;
-                writer.SetLoadout(s.Track, s.Loadout);
+                writer.SetLoadout(s.Track, s.Loadout); FindLasers(s);
             }
             if (s.Weapons.Count == 0) return;
             var bits = new byte[(s.Weapons.Count + 7) / 8];
@@ -322,6 +336,7 @@ namespace Debrief
             s.Track = writer.AddTrack(s.Id, s.Kind, GameBridge.SizeOf(def, u), GameBridge.NameOf(u), GameBridge.TypeName(def), GameBridge.TypeCode(def),
                 GameBridge.ModelKey(def), s.Side, s.Player);
             s.Turrets = s.Kind == UnitKind.Missile || s.Kind == UnitKind.Building ? new Component[0] : GameBridge.TurretsOf(u.gameObject);
+            if (s.Kind != UnitKind.Missile) FindLasers(s);
             units[key] = s;
             if (s.Id != 0) trackById[s.Id] = s.Track;
         }

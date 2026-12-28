@@ -10,7 +10,7 @@ namespace Debrief
     /// <summary>Everything the player can change in the replay itself. Kept in the mod's settings file between games.</summary>
     internal static class Settings
     {
-        public static ConfigEntry<bool> Cinematic, SlowHits, ImpactView, RideMissiles, FollowTarget, Launches, Missiles, Kills, Flying, PlayersOnly, WholeBattle, Aims, DynamicShots, TargetCamera, ClearView, Hud, MenuButton, FoldTools, FoldUnits, FoldNumbers, FoldLists, FoldZoom, FoldBar;
+        public static ConfigEntry<bool> Cinematic, SlowHits, ImpactView, RideMissiles, FollowTarget, MuteTactical, Launches, Missiles, Kills, Flying, PlayersOnly, WholeBattle, Aims, DynamicShots, TargetCamera, ClearView, Hud, MenuButton, FoldTools, FoldUnits, FoldNumbers, FoldLists, FoldZoom, FoldBar;
         public static ConfigEntry<float> Distance, Height, Side, Lens, Delay, Shake, MotionBlur, Focus, Detail, Volume, ShotLength, TrailWidth, CabinLight, Haze;
         public static ConfigEntry<ChaseStyle> Chase; public static ConfigEntry<Corner> MenuPlace;
         public static ConfigEntry<int> KeepDays;
@@ -38,6 +38,7 @@ namespace Debrief
             Focus = Range("Look", "BackgroundBlur", 0f, 0f, 1f, "Blurs what is not at the distance of the aircraft, in Cinematic mode.");
             Detail = Range("Look", "Detail", 1.5f, 1f, 4f, "Keeps full detail on objects that are further away, in Cinematic mode. Lower this if replays stutter.");
             Volume = Range("Sound", "Volume", 0.8f, 0f, 1f, "How loud replays are.");
+            MuteTactical = f.Bind("Sound", "MuteInTactical", true, "No sound in Tactical mode.");
             TrailWidth = Range("Look", "TrailWidth", 1f, 0.3f, 4f, "How thick flight and missile trails are in Tactical mode.");
             Haze = Range("Look", "HazeAmount", 1f, 0f, 1f, "How much of the game's haze hides what is far away. 1 is as in the game, 0 is none.");
             CabinLight = Range("Look", "CabinLight", 1f, 0f, 4f, "How bright the lamp is for the Canopy camera inside the cabin of a large aircraft.");

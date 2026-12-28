@@ -64,7 +64,7 @@ namespace Debrief
                 Fill(mapArea, new Color(Mathf.LinearToGammaSpace(Chart.Sea.r), Mathf.LinearToGammaSpace(Chart.Sea.g), Mathf.LinearToGammaSpace(Chart.Sea.b), Chart.Sea.a));   // the same as the sea in the drawn map
                 if (chart != null && chart.Works) chart.Draw(mapArea, mapMiddle, mapScale, Screen.width / W); else DrawPicture();
                 Grid(out grid);
-                Trails();
+                Trails(); names.Clear();
             }
 
             Track nearest = null; float reach = 16f;
@@ -81,12 +81,13 @@ namespace Debrief
                 }
             if (paint)
             {
+                Plates(mapArea, 70);
                 if (nearest != null && !mapMoved && mapArea.Contains(ev.mousePosition)) Tip(nearest, ev.mousePosition);
                 // The scale, one square long.
                 float unit = grid * mapScale; var bar = new Rect(mapArea.x + 20, mapArea.yMax - 22, unit, 2);
                 Shape(new Rect(mapArea.x + 6, mapArea.yMax - 54, Mathf.Max(unit + 32, 420), 48), Skin.Panel);
                 Fill(bar, Color.white); Fill(new Rect(bar.x, bar.y - 5, 2, 7), Color.white); Fill(new Rect(bar.xMax - 2, bar.y - 5, 2, 7), Color.white);
-                GUI.Label(new Rect(bar.x, bar.y - 24, 90, 18), (grid / 1852f).ToString("0.##") + " nm", small);
+                GUI.Label(new Rect(bar.x, bar.y - 24, 90, 18), (grid / Measure.Long).ToString("0.##") + " " + Measure.LongName, small);
                 Write(new Rect(bar.x + 90, bar.y - 24, 340, 18), "Wheel: zoom    Drag: move    Click: follow", small, Skin.Muted);
                 MapButtons(fit, follow, less, more);
             }
@@ -148,14 +149,15 @@ namespace Debrief
 
         private void Grid(out float grid)
         {
-            grid = 92.6f; foreach (var g in new[] { 0.1f, 0.2f, 0.5f, 1f, 2f, 5f, 10f, 20f }) if (mapSpan / grid > 9f) grid = g * 1852f;
-            var c = new Color(1, 1, 1, 0.055f); float halfX = mapArea.width / 2 / mapScale, halfZ = mapSpan / 2;
+            grid = 0.05f * Measure.Long; foreach (var g in new[] { 0.1f, 0.2f, 0.5f, 1f, 2f, 5f, 10f, 20f, 50f }) if (mapSpan / grid > 9f) grid = g * Measure.Long;
+            var c = new Color(0.6f, 0.8f, 0.95f, 0.1f); float halfX = mapArea.width / 2 / mapScale, halfZ = mapSpan / 2;
             for (float g = Mathf.Ceil((mapMiddle.x - halfX) / grid) * grid; g < mapMiddle.x + halfX; g += grid) Fill(new Rect(OnMap(new Vec3(g, 0, 0)).x, mapArea.y, 1, mapArea.height), c);
             for (float g = Mathf.Ceil((mapMiddle.y - halfZ) / grid) * grid; g < mapMiddle.y + halfZ; g += grid) Fill(new Rect(mapArea.x, OnMap(new Vec3(0, 0, g)).y, mapArea.width, 1), c);
         }
 
         // ---- trails ----
 
+        private readonly Vector2[] way = new Vector2[61];
         private void Trails()
         {
             if (ink == null) ink = new Material(U.FlatShader) { hideFlags = HideFlags.HideAndDontSave };
@@ -171,13 +173,20 @@ namespace Debrief
                 if (old > (missile ? 12f : 0.5f)) continue;
                 float oldest = missile ? Mathf.Max(k.Start, newest - 180f) : Mathf.Max(k.Start, newest - 90f), fresh = missile ? 1f - old / 12f : 1f;
                 var c = missile ? Color.Lerp(Palette.Of(k.Side), Color.white, 0.45f) : Palette.Of(k.Side);
-                int n = Mathf.Clamp((int)((newest - oldest) * 1.5f), 2, 60);
-                var last = OnMap(k.At(newest).Pos);
-                for (int i = 1; i <= n; i++)
+                int n = Mathf.Clamp((int)((newest - oldest) * 1.5f), 2, 60); for (int i = 0; i <= n; i++) way[i] = OnMap(k.At(Mathf.Lerp(newest, oldest, i / (float)n)).Pos);
+                // A dark edge below, so that the line stands out on snow and sea alike, and then the line itself, which stays readable to its old end.
+                bool own = k == rig.Subject; float thick = missile ? 1.9f : own ? 3.4f : 2.7f;
+                for (int pass = 0; pass < 2; pass++)
+                    for (int i = 1; i <= n; i++)
+                    {
+                        float u = i / (float)n, solid = fresh * (missile ? 1f - 0.4f * u : 1f - 0.75f * u); var paint = pass == 0 ? new Color(0.01f, 0.02f, 0.03f, 0.65f * solid) : c; if (pass == 1) paint.a = solid;
+                        Line(way[i - 1], way[i], pass == 0 ? thick + 2.4f : thick, paint);
+                    }
+                // Where it is headed: as far as it gets in the next twenty seconds.
+                if (k.IsFlyer && old <= 0f && k.At(newest).Vel is Vec3 v && v.Length > 20f)
                 {
-                    float u = i / (float)n; var next = OnMap(k.At(Mathf.Lerp(newest, oldest, u)).Pos);
-                    c.a = fresh * (missile ? 0.95f - 0.5f * u : 0.8f * (1f - u));
-                    Line(last, next, missile ? 1.3f : 2f, c); last = next;
+                    var from = way[0]; var ahead = new Vector2(v.X, -v.Z) * (20f * mapScale); float far = ahead.magnitude; if (far < 1f) continue; ahead *= Mathf.Clamp(far, 26f, 160f) / far; from += ahead.normalized * 14f; c.a = 0.95f;
+                    Line(from, way[0] + ahead, 3.6f, new Color(0.01f, 0.02f, 0.03f, 0.6f)); Line(from, way[0] + ahead, 1.6f, c);
                 }
             }
             GL.End(); GL.PopMatrix();
@@ -227,26 +236,25 @@ namespace Debrief
             // From far away hundreds of small icons would only make a blot.
             if (!known || (house || k.Kind == UnitKind.Vehicle) && mapSpan > 45000f)
             {
-                float dot = house ? 2.5f : k.Kind == UnitKind.Vehicle ? 3.5f : 6f; c.a = house ? 0.5f : 0.85f;
-                Fill(new Rect(at.x - dot / 2, at.y - dot / 2, dot, dot), c);
+                if (house) { c.a = 0.85f; Fill(new Rect(at.x - 2.5f, at.y - 2.5f, 5f, 5f), new Color(0.02f, 0.03f, 0.05f, 0.7f)); Fill(new Rect(at.x - 1.5f, at.y - 1.5f, 3f, 3f), c); } else Mark(at, k, k.IsFlyer ? 15f : missile ? 9f : k.Kind == UnitKind.Vehicle ? 8f : 11f);
             }
             else
             {
                 float near = Mathf.Clamp(Mathf.Pow(30000f / mapSpan, 0.25f), 0.8f, 1.7f);
-                var size = Vector2.one * ((flyer ? 26f : missile ? 17f : 20f) * (icon.Size > 0.05f ? Mathf.Clamp(icon.Size, 0.5f, 2f) : 1f) * near);
+                var size = Vector2.one * ((flyer ? 30f : missile ? 18f : 22f) * (icon.Size > 0.05f ? Mathf.Clamp(icon.Size, 0.5f, 2f) : 1f) * near);
                 // Buildings have their true size on the ground, but never too small to see.
-                if (house) { size = new Vector2(icon.Width, icon.Length) * mapScale; float grow = Mathf.Max(1f, 7f / Mathf.Max(0.1f, Mathf.Max(size.x, size.y))); size *= grow; c.a = 0.8f; }
+                if (house) { size = new Vector2(icon.Width, icon.Length) * mapScale; float grow = Mathf.Max(1f, 7f / Mathf.Max(0.1f, Mathf.Max(size.x, size.y))); size *= grow; c.a = 0.95f; }
                 pose.Rot.ToAttitude(out _, out _, out float heading);
                 // A dark rim keeps icons apart from the ground and from each other.
-                if (!house) DrawSprite(icon.Picture, at, size * 1.28f, icon.Turns ? heading : 0f, new Color(0.02f, 0.04f, 0.06f, 0.75f));
-                if (chosen) { DrawSprite(icon.Picture, at, size * 1.45f, icon.Turns || house ? heading : 0f, new Color(1, 1, 1, 0.9f)); }
+                if (!house) DrawSprite(icon.Picture, at, size * 1.3f, icon.Turns ? heading : 0f, new Color(0.02f, 0.04f, 0.06f, 0.9f));
                 DrawSprite(icon.Picture, at, size, icon.Turns || house ? heading : 0f, c);
             }
-            if (chosen && !known) Fill(new Rect(at.x - 2, at.y - 2, 4, 4), Color.white);
+            // Four corners in the color of the UI around the one that is followed.
+            if (chosen) { float r = 21f, arm = 8f; foreach (int x in new[] { -1, 1 }) foreach (int y in new[] { -1, 1 }) for (int pass = 0; pass < 2; pass++) { var ink = pass == 0 ? new Color(0.02f, 0.03f, 0.05f, 0.8f) : Skin.Accent; float t = pass == 0 ? 4f : 2f; Vector2 q = at + new Vector2(x * r, y * r); Fill(new Rect(x > 0 ? q.x - arm : q.x, q.y - t / 2, arm, t), ink); Fill(new Rect(q.x - t / 2, y > 0 ? q.y - arm : q.y, t, arm), ink); } }
             c.a = 1f;
             string name = flyer ? k.Player != "" ? k.Player : k.TypeLabel : missile ? mapSpan < 50000f ? k.TypeLabel : "" : k.Kind == UnitKind.Ship ? mapSpan < 60000f ? k.TypeLabel : "" : mapSpan < (house ? 5000f : 12000f) ? k.TypeLabel : "";
             if (name == "") return;
-            Write(new Rect(at.x + 15, at.y - 9, 240, 18), name, small, new Color(0, 0, 0, 0.8f)); Write(new Rect(at.x + 14, at.y - 10, 240, 18), name, small, c);
+            names.Add(new Name { At = at, Of = k, Strong = chosen, Far = Vector2.Distance(at, mapArea.center), More = flyer && mapSpan < 90000f ? Height(pose.Pos.Y) : "" });
         }
 
         private readonly Dictionary<Sprite, Texture2D> cleaned = new Dictionary<Sprite, Texture2D>();

@@ -57,7 +57,7 @@ namespace Debrief.Core
                         float ex = east * steep, ny = north * steep, light = (0.5f * ex - 0.5f * ny + 0.7071f) / (float)Math.Sqrt(ex * ex + ny * ny + 1) / 0.7071f;
                         light = light < 1 ? Math.Max(0.35f, 1 - (1 - light) * 0.75f) : 1 + (light - 1) * 0.9f;
                         r *= light; g *= light; b *= light;
-                        Line(h, step, tilt, pixel, 0.13f, ref r, ref g, ref b); Line(h, step * 5, tilt, pixel, 0.2f, ref r, ref g, ref b);
+                        Line(h, step, tilt, pixel, 0.09f, ref r, ref g, ref b); Line(h, step * 5, tilt, pixel, 0.16f, ref r, ref g, ref b);
                     }
                     else { float u = Math.Min(1f, -h / 100f); u = (float)Math.Sqrt(u); r = 30 - 14 * u; g = 52 - 26 * u; b = 68 - 30 * u; }
                     // The coast, about a pixel and a half wide.

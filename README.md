@@ -1,8 +1,8 @@
-# Debrief 0.9.1
+# Debrief 0.9.2
 
 An in-game replay mode for Nuclear Option with two modes: **Cinematic** (a clean picture with film cameras) and **Tactical** (labels, numbers and lists).
 
-New in 0.9.1: fixes from the first multiplayer test. Recordings made as a guest open on the right map, cameras follow a player into the next aircraft, the director leaves a camera whose view is blocked, and the breathing in the Nose camera comes from a real cockpit recording.
+New in 0.9.2: gunsights and the selected weapon in Nose and Cockpit, hangar doors that move, lasers, sounds of wheels and landing gear, and a clearer Tactical mode and map in your own units. `CHANGELOG.md` has the details.
 
 ## Install
 1. You need BepInEx 5, the mod loader that Nuclear Option mods use. If other mods already work, you have it.
@@ -12,12 +12,13 @@ New in 0.9.1: fixes from the first multiplayer test. Recordings made as a guest 
 To remove it, delete `BepInEx/plugins/Debrief`. Recordings are in `Debrief Replays` in the game folder and are yours to delete.
 
 ## What to look at in this version
-1. Nose camera: the pilot's breath and the sound inside the mask, in calm flight and in hard turns.
-2. Fires and smoke in reverse, while you move the Free camera.
-3. The director takes another angle when its view is blocked for more than a second. By default it uses the Nose camera and not the Chase camera.
-4. The TV camera does not film through clouds, and hardly ever through trees.
-5. New recordings: aircraft that break up do so smoothly.
-6. Multiplayer: a guest's recording opens on the right map, and the cameras go along when a player takes another aircraft.
+1. Nose and Cockpit: the selected weapon and its sight, for guns, missiles and bombs.
+2. Hangar doors and carrier lifts, when an aircraft appears inside.
+3. Tires, landing gear and cockpit rattles during takeoff and landing.
+4. Tactical: name plates, trails, the map, and heights and speeds in the units you chose in the game.
+5. Missile alarms: only when a missile is really after that aircraft.
+6. New recordings: the lasers of the EW-25 Medusa.
+7. Multiplayer: a guest's recording opens on the right map, and the cameras go along when a player takes another aircraft.
 
 Recordings from 0.9.0 on hold every explosion and every fallen house exactly. In older ones, what a nuclear weapon knocked down is worked out by the game's own rules.
 
@@ -58,11 +59,11 @@ Current targets are only recorded from 0.5.0 on. For older files the replay goes
 
 "Lock" moves a recording to **Saved Recordings** and protects it. Recordings that are not locked are deleted when they are older than 30 days. This happens when the game starts, and the log names each file. The list says "Auto-deletes in ... days" for the last week. The button at the bottom of the list changes the number of days or turns it off. Tacview files are never deleted.
 
-The list shows which version made each recording, in red if it is not the one you have. Older recordings still open. Recordings made with 0.9.0 or later do not open in versions before 0.9.0. A file that cannot be opened says so and has no "Watch" button.
+The list shows which version made each recording, in red if it is not the one you have. Older recordings still open. Recordings made with 0.9.2 only open in 0.9.2 or later. A file that cannot be opened says so and has no "Watch" button.
 
-## Known gaps in 0.9.1
+## Known gaps in 0.9.2
 - Crashes: the game lets the middle part of a broken aircraft slide on for hundreds of metres. Debrief slows it down to match the other pieces and adds a blast at the impact. The recording and the Tacview export keep what the game did.
-- Canopy camera: its place is worked out from the size of the aircraft's parts. The first time you pause a replay, this version saves one picture per aircraft in `Debrief Replays/Canopy pictures 0.9.1`, so all of them can be checked. You can delete that folder.
+- Canopy camera: its place is worked out from the size of the aircraft's parts. The first time you pause a replay, this version saves one picture per aircraft in `Debrief Replays/Canopy pictures 0.9.2`, so all of them can be checked. You can delete that folder.
 - Cloud quality follows the game's own graphics menu.
 - What a missile's seeker had in sight is not recorded. Debrief works it out from where everything was, so a lock may come or go a little earlier than it did.
 - The brightness of the cabin lamp is `CabinLight` in the settings file.
@@ -77,8 +78,10 @@ The list shows which version made each recording, in red if it is not the one yo
 - Radar pings and alarms are worked out from the recorded positions and the game's own radar numbers, so they may not match the flight exactly.
 - At most 32 sounds play at once, the most important first. In a very large battle quiet ones are left out.
 - TV camera: when there are more than a few clouds, it does not film aircraft above them at all, because Debrief does not know where the gaps are. Flights longer than 20 seconds are shown at the launch and again for the last 5 to 8 seconds, with the aircraft in between. Inside a hangar it becomes the chase camera.
+- Hangar doors: no recording says when they moved, so it is worked out from who appeared inside. A door that opened for nobody stays shut.
+- Gunsights are worked out from the recorded flight with the game's own rules, without the drag of the rounds. The lead circle can be a little off at long range.
+- Laser beams, and the moment at which a missile loses its target, are only in recordings from 0.9.2 on.
 - Swing wings, tilting engines and weapon bay doors do not move.
-- Nuclear explosions miss their shock wave.
 - Sound: no voices. An aircraft with several kinds of guns uses the sound of the first.
 - Aircraft wear the paint of one living aircraft of the same type, or the default paint if there is none. Individual liveries are not recorded.
 - An aircraft that rearms with different weapons keeps showing the first ones.

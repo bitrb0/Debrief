@@ -534,6 +534,32 @@ static class Tests
             Check(Breath.Lengths.SelectMany((all, k) => all.Select((s, n) => { var w = WaveFile.Load(File.OpenRead("../src/Sound/" + ((Breath.Kind)k).ToString().ToLowerInvariant() + (n + 1) + ".wav"), out int r); return Math.Abs(w.Length / (float)r - s) < .02f && w.All(x => Math.Abs(x) <= 1f); })).All(x => x), "every breath recording is there, and as long as the plan says");
             Check(hard.Puffs.Count(p => p.Kind == Breath.Kind.Hard) > 10 && hard.Strain(30) > .3f && calm.Strain(30) == 0, $"strain under load ({hard.Strain(30):0.00})"); var gone = Turns(7); gone.DestroyedAt = 20; Check(new Breath(gone).Puffs.All(p => p.T < 20) && new Breath(gone).Strain(21) == 0, "and none after the end");
         }
+        // Hangar doors, laser beams, missiles that lose their target, and the gunsight (0.9.2).
+        {
+            Track Path(int n, Func<float, Vec3> at, float from = 0, float until = 60, UnitKind kind = UnitKind.Aircraft, float size = 14, string side = "A") { var k = new Track { Index = n, Kind = kind, Size = size, Side = side }; for (float t = from; t <= until; t += .1f) k.Samples.Add(new Sample { T = t, Pos = at(t), Rot = Quat.Identity }); return k; }
+            var door = new Gate(.25f); Check(door.Seconds > 3 && door.Seconds < 30, $"a hangar door takes {door.Seconds:0.0} s"); var leaves = Path(0, t => new Vec3(0, 0, t < 30 ? 0 : 5 * (t - 30)), 10); var passes = Path(1, t => new Vec3(0, 60, 100 * t - 500));
+            door.Watch(new[] { leaves, passes }, t => new Vec3(0, 0, 0), 25, false); Check(door.Visits.Count == 1 && door.At(9.9f) == 0 && door.At(10.5f) > 0 && door.At(10.5f) < .3f && door.At(10 + door.Seconds) == 1 && door.At(34) == 1 && door.At(36 + door.Seconds * .5f) < 1 && door.At(37 + door.Seconds) == 0, "it opens for whoever appears inside, closes behind them, and stays shut for others");
+            bool smooth = true; for (float t = 0; t < 60; t += .02f) smooth &= Math.Abs(door.At(t + .02f) - door.At(t)) < .02f; Check(smooth, "without a jump"); var lift = new Gate(.25f); lift.Watch(new[] { leaves }, t => new Vec3(0, 0, 0), 25, true); Check(lift.At(10 - .1f) > .9f && lift.At(10 + lift.Seconds + .1f) == 0, "a lift opens before");
+
+            var file = new MemoryStream(); using (var w = new ReplayWriter(file, "M", "X", "", "t", DateTime.UtcNow))
+            {
+                int me = w.AddTrack(1, UnitKind.Aircraft, 14, "a", "a", "a", "a", "A", ""), it = w.AddTrack(2, UnitKind.Missile, 3, "m", "m", "m", "m", "B", ""), far = w.AddTrack(3, UnitKind.Aircraft, 14, "b", "b", "b", "b", "A", "");
+                for (int i = 0; i <= 200; i++)
+                {
+                    float t = i * .05f; w.SetClock(t); w.AddSample(me, new Vec3(0, 1000, 200 * t), Quat.Identity, SampleFlags.None); w.AddSample(it, new Vec3(0, 1000, 400 * t - 3000), Quat.Identity, SampleFlags.None); w.AddSample(far, new Vec3(50, 1000, 200 * t), Quat.Identity, SampleFlags.None);
+                    w.SetLinks(it, -1, me); w.SetLock(it, t < 4 ? me : t < 7 ? -1 : far); if (i % 4 == 0 && t >= 2 && t <= 5) w.AddBeam(new Beam { Unit = me, Number = 0, Power = t < 5 ? .5f : 0, Target = it, Hits = true, End = new Vec3(0, 0, 1) });
+                }
+            }
+            var back = ReplayFile.Load(new MemoryStream(file.ToArray())); var m2 = back.Tracks[1]; Check(m2.LockedOn(0, 2) == true && m2.LockedOn(0, 5) == false && m2.LockedOn(2, 8) == true, "whom a missile is after, at every moment"); Check(Warnings.Hunts(m2, back.Tracks[0], 2) && !Warnings.Hunts(m2, back.Tracks[0], 5) && !Warnings.Hunts(m2, back.Tracks[0], 8) && Warnings.Hunts(m2, back.Tracks[2], 8), "no alarm once it has lost its target or taken another");
+            var rays = new Lasers(back); Check(rays.Has(back.Tracks[0]) && !rays.Has(back.Tracks[2]) && rays.Of(back.Tracks[0]).Count() == 1, "one laser shot"); Check(!rays.At(back.Tracks[0], 0, 1.9f, out _, out _, out _, out _) && rays.At(back.Tracks[0], 0, 3f, out float power, out var ends, out bool hits, out _) && hits && Math.Abs(power - .5f) < .02 && Vec3.Distance(ends, m2.At(3).Pos + new Vec3(0, 0, 1)) < .2 && !rays.At(back.Tracks[0], 0, 5.1f, out _, out _, out _, out _), "it burns while it was on, and ends on what it hit");
+
+            // An older recording knows only the last target. One that flies past is after nobody.
+            var old = Path(0, t => new Vec3(0, 1000, 0)); var past = Path(1, t => new Vec3(300, 1000, 500 * t - 5000), 0, 30, UnitKind.Missile, 3, "B"); past.Target = 0; Check(Warnings.Hunts(past, old, 5) && !Warnings.Hunts(past, old, 15), "a missile that went past is no threat");
+
+            Check(Aim.Lead(new Vec3(0, 0, 0), new Vec3(0, 0, 200), new Vec3(0, 0, 1), 1000, new Vec3(0, 0, 1000), new Vec3(100, 0, 200), new Vec3(0, 0, 0), out var point, out float flies) && Math.Abs(flies - 1) < .01 && Math.Abs(point.X - 100) < 1 && Math.Abs(point.Y - 4.9f) < .1 && Math.Abs(point.Z - 1000) < 1, "the gunsight leads the target and allows for the fall of the rounds");
+            Check(Aim.Impact(new Vec3(0, 490.5f, 0), new Vec3(0, 0, 200), v => 0, out var hole, out float drop) && Math.Abs(drop - 10) < .1 && Math.Abs(hole.Z - 2000) < 20 && Math.Abs(hole.Y) < 1, $"a bomb falls for {drop:0.0} s"); Check(Math.Abs(Aim.Release(new Vec3(0, 490.5f, 0), new Vec3(0, 0, 200), new Vec3(0, 0, 3000)) - 5) < .05, "and has to go in five seconds");
+            float meets = Aim.Meets(new Vec3(0, 0, 0), 1000, new Vec3(0, 0, 5000), new Vec3(0, 0, 200), new Vec3(0, 0, 0)); Check(Math.Abs(meets - 6.25f) < .05, "where a missile meets its target");
+        }
         // Skipped steps of the game's physics: smoothed. Real braking: left alone.
         {
             Track Flies(bool lag) { var k = new Track { Index = 4, Kind = UnitKind.Aircraft, Size = 14 }; float z = 0; for (int i = 0; i <= 400; i++) { float v = i < 300 ? 200 : Math.Max(60, 200 - (i - 300) * 2f); if (i > 0) z += v * .05f; k.Samples.Add(new Sample { T = i * .05f, Pos = new Vec3(0, 500, z - (lag && i >= 100 ? 2.5f : 0)), Rot = Quat.Identity }); } return k; }
@@ -556,7 +582,7 @@ static class Tests
                 }
                 return file;
             }
-            var r = ReplayFile.Load(new MemoryStream(Bomb(true).ToArray())); Check(r.Format == 9 && r.Detonations.Count == 1 && r.Razed.Count == 2 && r.Complete, "detonations and fallen houses are in the file");
+            var r = ReplayFile.Load(new MemoryStream(Bomb(true).ToArray())); Check(r.Format == 10 && r.Detonations.Count == 1 && r.Razed.Count == 2 && r.Complete, "detonations and fallen houses are in the file");
             var d = r.Detonations[0]; Check(d.Armed && d.HitGround && !d.HitArmor && Math.Abs(d.T - 60) < .06f && Vec3.Distance(d.Place, new Vec3(12000, 3, 0)) < .01f && r.Tracks[d.Missile].ModelKey == "nuke", "with everything about them"); Check(r.Razed[0].T == 0 && Math.Abs(r.Razed[1].T - 61.5f) < .06f, "and when");
             var depot = r.Tracks[1]; Check(!depot.LiesAt(61) && depot.LiesAt(63) && depot.LiesAt(90) && !depot.LiesAt(105), "a building that is repaired stands again");
             var study = Analysis.Of(r); var shot = study.Shots.Single(); shot.Burst = d.T; shot.BurstAt = d.Place; shot.Yield = 2e7f; var view = Strike.Of(shot, shot.Yield);
@@ -585,8 +611,8 @@ static class Tests
         // A small jet beside a big transport: a picture with room for both would lose the jet.
         {
             Track Beside(int n, float x, float size) { var k = new Track { Index = n, Kind = UnitKind.Aircraft, Size = size, Side = "A" }; for (float t = 0; t <= 30; t += 0.25f) k.Samples.Add(new Sample { T = t, Pos = new Vec3(x, 1000, 150 * t), Rot = Quat.Identity }); return k; }
-            var pair = new Recording { Duration = 30 }; pair.Tracks.Add(Beside(0, 0, 13)); pair.Tracks.Add(Beside(1, 111, 75)); Check(!Formation.Of(pair, pair.Tracks[0], 5, 14).Tight && Formation.Of(pair, pair.Tracks[1], 5, 14).Tight, "the picture stays with a jet beside a big transport, and has room for both the other way round");
-            pair.Tracks[1] = Beside(1, 60, 13); Check(Formation.Of(pair, pair.Tracks[0], 5, 14).Tight, "two jets close together are one picture");
+            var pair = new Recording { Duration = 30 }; pair.Tracks.Add(Beside(0, 0, 13)); pair.Tracks.Add(Beside(1, 111, 75)); var wide = Formation.Of(pair, pair.Tracks[0], 5, 14); float room = wide.Room(8, out var mid); Check(room <= 65.1f && mid.X > 25 && mid.X < room - 6, $"a jet beside a big transport: both in the picture, but close, found {room} at {mid.X}");
+            pair.Tracks[1] = Beside(1, 60, 13); room = Formation.Of(pair, pair.Tracks[0], 5, 14).Room(8, out mid); Check(Math.Abs(mid.X - 30) < .1 && room < 37, "two jets close together are one picture");
         }
         Check(!new DirectorOptions().Angles.Contains(CameraKind.Chase) && new DirectorOptions().Angles.Contains(CameraKind.Nose), "the director uses Nose and not Chase unless told otherwise");
         // Pieces of a wreck are written down more often than the snapshots, at uneven times.

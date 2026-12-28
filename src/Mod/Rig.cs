@@ -51,10 +51,15 @@ namespace Debrief
         private readonly List<Lid> lids = new List<Lid>(); private float lidShown = 0f, leaves = float.NaN;
         private readonly List<Mover> movers = new List<Mover>(); private readonly List<Tower> towers = new List<Tower>(); private Aiming aiming; private Renderer belt; private Material links; private Vector2 beltRest; private readonly List<Grip> grips = new List<Grip>();
         private readonly List<Renderer> inside = new List<Renderer>(), outside = new List<Renderer>(); private Transform eye; private Rolling rolling; private bool seated; private bool[] before; private readonly List<Renderer> alarmed = new List<Renderer>(), low = new List<Renderer>();
+        private List<Laser> lasers = new List<Laser>();
+        /// <summary>The hangars in it, if it is a building or a carrier.</summary>
+        public List<Gates.Hatch> Hatches = new List<Gates.Hatch>();
         private static MaterialPropertyBlock paint;
         public bool HasSmoke => plumes.Count > 0;
         public bool HasWheels => wheels.Count > 0 || belt != null;
         public bool HasTurrets => towers.Count > 0;
+        /// <summary>Which way the barrel of its first turret points now.</summary>
+        public Vector3? Points { get { foreach (var w in towers) { var b = w.Barrel != null ? w.Barrel : w.T; if (b != null) return b.forward; } return null; } }
         /// <summary>Where the pilot's eyes are, seen from the middle of the aircraft. Nothing for things without a cockpit.</summary>
         public Vector3? Eye { get; private set; }
 
@@ -72,7 +77,7 @@ namespace Debrief
             var rig = new Rig();
             Try(rig.ReadLimbs, model);
             if (drives) Try(rig.ReadWheels, model);
-            Try(rig.ReadTurrets, model);
+            Try(rig.ReadTurrets, model); Try(m => rig.lasers = Laser.In(m), model); if (!moves) Try(m => rig.Hatches = Gates.In(m), model);
             if (!moves) return rig;
             rig.weapons.AddRange(weapons);
             // Each group on its own: a mod aircraft built in an unusual way may lose one of them, not all.
@@ -264,8 +269,8 @@ namespace Debrief
                 }
                 if (!n.Contains("blade") && !n.Contains("segment") && !n.Contains("gear") && !n.Contains("rotor") && !n.Contains("lod")) hull.Add(b);
             }
-            // Looked at in the game: the helmets filled the picture.
-            if (root.name.StartsWith("EW1")) return new Vector3(0f, eye.y + 0.22f, eye.z - 1.0f);
+            // Looked at in the game. A metre back stands between the screens of the two rear seats, which filled both sides of the picture. Here all of those are behind it.
+            if (root.name.StartsWith("EW1")) return new Vector3(0f, eye.y + 0.22f, eye.z - 0.45f);
             // From outside, a cabin with a roof only shows its roof.
             if (room is Bounds r && Array.Exists(cabins, c => root.name.StartsWith(c))) return new Vector3(0f, Mathf.Min(r.max.y - 0.15f, eye.y + 0.22f), Mathf.Max(r.min.z + 0.12f, eye.z - 1.15f));
             Vector3 best = default; int least = int.MaxValue;
@@ -520,6 +525,15 @@ namespace Debrief
         public static Func<Track, Aiming> Aims;
 
         /// <summary>The same parts on a fresh copy of the template, ready to show one recorded unit.</summary>
+        /// <summary>The hangars of this model, found again in a copy of it.</summary>
+        public List<Gates.Hatch> HatchesIn(Transform template, Transform copy)
+        {
+            var from = template.GetComponentsInChildren<Transform>(true); var to = copy.GetComponentsInChildren<Transform>(true); var map = new Dictionary<Transform, Transform>();
+            for (int i = 0; i < from.Length && i < to.Length; i++) map[from[i]] = to[i];
+            Transform M(Transform t) => t != null && map.TryGetValue(t, out var m) ? m : null;
+            return Hatches.ConvertAll(h => h.For(M));
+        }
+
         public Rig For(Transform template, Transform copy, Transform air, Track track)
         {
             var from = template.GetComponentsInChildren<Transform>(true); var to = copy.GetComponentsInChildren<Transform>(true);
@@ -545,6 +559,7 @@ namespace Debrief
             foreach (var r in alarmed) if (C(r) is Renderer own && own != null) rig.alarmed.Add(own);
             foreach (var r in low) if (C(r) is Renderer own && own != null) rig.low.Add(own);
             foreach (var l in lids) { var c = l; c.T = M(l.T); if (c.T != null) rig.lids.Add(c); }
+            foreach (var l in lasers) if (l.For(M) is Laser own) rig.lasers.Add(own);
             rig.Perch = Perch; if (rig.lids.Count > 0 && Leaves != null) rig.leaves = Leaves(track);
             if (M(eye) is Transform seat) { rig.eye = seat; rig.Eye = copy.InverseTransformPoint(seat.position); }
             if (C(belt) is Renderer band && band != null) { rig.belt = band; rig.links = band.material; rig.beltRest = rig.links.mainTextureOffset; }
@@ -575,7 +590,7 @@ namespace Debrief
 
         public void Pose(Track track, float t, Vector3 origin)
         {
-            Break(t, origin);
+            Break(t, origin); foreach (var l in lasers) l.Show(track, t, origin);
             for (int i = 0; i < weapons.Count; i++)
                 if (weapons[i] != null) { bool there = !track.IsSpent(i, t); if (weapons[i].activeSelf != there) weapons[i].SetActive(there); }
             foreach (var s in spins) s.T.localRotation = s.Rest * Quaternion.AngleAxis(Mathf.Repeat(t * s.Speed, 360f), s.Axis);

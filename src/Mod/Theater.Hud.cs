@@ -17,7 +17,7 @@ namespace Debrief
         private Texture2D lines, noise;
         private Color hudColor; private float hudScale, glass = 1f; private bool smallPrint;
         private static readonly Color Friendly = new Color(0.45f, 0.78f, 1f, 0.95f), Hostile = new Color(1f, 0.4f, 0.32f, 0.97f);
-        private string weaponsFor; private List<string> weaponNames;
+        private int sightTrouble; private string weaponsFor; private List<string> weaponNames;
         private float radarAt = -1f, radarHeight, mostG; private Track mostGOf;
 
         /// <summary>The view from the pilot's seat. A wreck or a missile has no seat.</summary>
@@ -48,6 +48,8 @@ namespace Debrief
             if (ahead && !copy) { Ladder(middle, heading, cockpit ? 150f * glass : 420f, 5, cockpit ? middle.y - 186 * glass : viewH - 213); Heads(p.Vel, speed, middle); }
             if (copy && ahead) { } else if (cockpit) Seat(k, p, rot, middle, ahead, speed, up, load, heading);
             else Gun(k, p, middle, speed, up, load, heading, pitch);
+            // The game's own symbols do this in the copied display.
+            if (k.IsFlyer && !(copy && mirror.HasSight) && (!cockpit || ahead)) try { Aiming(k, p, middle, ahead, cockpit ? (Vector2?)null : new Vector2(W / 2 + (panels && !Film ? 380f : 530f), 96f)); } catch (System.Exception e) { if (sightTrouble++ < 3) Plugin.Log.LogWarning("The sight: " + e); }
             Marks(k, p, cockpit, middle, ahead);
             Flush();
         }
@@ -132,8 +134,8 @@ namespace Debrief
 
         // ---- the numbers ----
 
-        private static float Shown(float metres) => Plugin.Imperial.Value ? metres * 3.28084f : metres;
-        private static float Knots(float ms) => ms * 1.94384f;
+        private static float Shown(float metres) => Measure.High(metres);
+        private static float Knots(float ms) => Measure.Fast(ms);
         private static string Mach2(Core.Pose p) => Mach(p.Vel.Length, p.Pos.Y).ToString("0.00");
 
         /// <summary>The height above the ground below, in metres.</summary>
@@ -181,13 +183,13 @@ namespace Debrief
             {
                 // Looking around: the few numbers that a helmet shows.
                 float y = viewH - 220;
-                Say(W / 2, y, Knots(speed).ToString("0") + " kt     " + heading.ToString("000") + "     " + Shown(p.Pos.Y).ToString("#,0") + (Plugin.Imperial.Value ? " ft" : " m"), 1); Say(W / 2, y + 26, load.ToString("0.0") + " G", 1);
+                Say(W / 2, y, Measure.Speed(speed) + "     " + heading.ToString("000") + "     " + Measure.Height(p.Pos.Y), 1); Say(W / 2, y + 26, load.ToString("0.0") + " G", 1);
                 return;
             }
             // All of it on the glass, clear of the instrument panel and the frame of the canopy.
             float x0 = middle.x - 185 * glass, x1 = middle.x + 185 * glass, y0 = middle.y - 10 * glass;
-            Tape(x0, y0, 70 * glass, Knots(speed), 10, Knots(speed).ToString("0"), -1, 1, 0); Say(x0 - 84, y0 - 27, "KT", 0, 0.8f);
-            float high = Shown(p.Pos.Y), step = Plugin.Imperial.Value ? 100 : 20; Tape(x1, y0, 70 * glass, high, step, high.ToString("#,0"), 1, 1, 0); Say(x1 + 20, y0 - 27, Plugin.Imperial.Value ? "FT" : "M", 0, 0.8f);
+            Tape(x0, y0, 70 * glass, Knots(speed), 10, Knots(speed).ToString("0"), -1, 1, 0); Say(x0 - 84, y0 - 27, Measure.FastName, 0, 0.8f);
+            float high = Shown(p.Pos.Y), step = Measure.Imperial ? 100 : 20; Tape(x1, y0, 70 * glass, high, step, high.ToString("#,0"), 1, 1, 0); Say(x1 + 20, y0 - 27, Measure.HighName, 0, 0.8f);
             Compass(middle.x, middle.y - 175 * glass, 130 * glass, heading);
             var into = Quaternion.Inverse(rot) * U.V(p.Vel); float angle = speed > 15f ? Mathf.Atan2(-into.y, into.z) * Mathf.Rad2Deg : 0f;
             const float row = 19f; float y1 = y0 + 88 * glass; Say(x0 - 84, y1, "M  " + Mach2(p)); Say(x0 - 84, y1 + row, "G  " + load.ToString("0.0")); Say(x0 - 84, y1 + row * 2, "\u03b1  " + angle.ToString("0.0"));
@@ -213,8 +215,8 @@ namespace Debrief
             mostG = Mathf.Max(load, mostG);
             // The panels of Tactical would cover the numbers on both sides, so there they stand closer together.
             float apart = panels && !Film ? 345f : 430f, x0 = W / 2 - apart, x1 = W / 2 + apart, y = viewH / 2 - 20, high = Shown(p.Pos.Y);
-            Tape(x0, y, 180, Knots(speed), 10, Knots(speed).ToString("0"), -1, 1, 0); Say(x0 - 20 - 92, y - 28, "KT");
-            Tape(x1, y, 180, high, 20, high.ToString("#,0"), 1, 1, 0); Say(x1 + 20, y - 28, Tall.Trim());
+            Tape(x0, y, 180, Knots(speed), 10, Knots(speed).ToString("0"), -1, 1, 0); Say(x0 - 20 - 92, y - 28, Measure.FastName);
+            Tape(x1, y, 180, high, Measure.Imperial ? 100 : 20, high.ToString("#,0"), 1, 1, 0); Say(x1 + 20, y - 28, Tall.Trim());
             Say(x0 - 46, y - 214, load.ToString("0.0") + " G"); Say(x0 - 46, y + 214, "MACH " + Mach2(p)); Say(x0 - 46, y + 240, "MAX " + mostG.ToString("0.0") + " G"); Say(x0 - 46, y + 266, k.GearDown(time, out _) ? "LG" : "NAV");
             Say(x1 - 34, y + 222, "AGL"); Box(new Rect(x1 + 12, y + 206, 126, 32)); Say(x1 + 130, y + 222, Shown(up).ToString("#,0") + Tall, 2);
             var foe = analysis.TargetOf(rec, k, time); int line = 0; void Down(string s) => Say(x1 - 34, y + 262 + 26 * line++, s);
@@ -222,7 +224,7 @@ namespace Debrief
             if (foe != null && foe.ExistsAt(time))
             {
                 float far = Vec3.Distance(foe.At(time).Pos, p.Pos), closing = -Vec3.Dot(foe.At(time).Vel - p.Vel, (foe.At(time).Pos - p.Pos).Normalized), eta = closing > 5f ? far / closing : float.NaN;
-                Down("RNG " + (far / 1852f).ToString("0.0") + " NM"); Down("TIME " + (float.IsNaN(eta) || eta > 5999f ? "--:--" : ((int)eta / 60).ToString("0") + ":" + ((int)eta % 60).ToString("00")));
+                Down("RNG " + Measure.Range(far).ToUpperInvariant()); Down("TIME " + (float.IsNaN(eta) || eta > 5999f ? "--:--" : ((int)eta / 60).ToString("0") + ":" + ((int)eta % 60).ToString("00")));
             }
             Compass(W / 2, viewH - 200, 180, heading);
             // Time stamp and mark of the recorder.
@@ -257,7 +259,7 @@ namespace Debrief
             foreach (var u in rec.Tracks)
             {
                 if (u == k || !u.AliveAt(time)) continue;
-                bool threat = u.Kind == UnitKind.Missile && u.Target == k.Index; bool hostile = Against(u, k), mine = u.Kind == UnitKind.Missile && u.Owner == k.Index, ground = u.Kind == UnitKind.Vehicle || u.Kind == UnitKind.Ship;
+                bool threat = u.Kind == UnitKind.Missile && Warnings.Hunts(u, k, time); bool hostile = Against(u, k), mine = u.Kind == UnitKind.Missile && u.Owner == k.Index, ground = u.Kind == UnitKind.Vehicle || u.Kind == UnitKind.Ship;
                 if (u != target && !threat && !mine && !u.IsFlyer && !(ground && hostile)) continue;
                 var q = u.At(time); var way = U.V(q.Pos - p.Pos); float far = way.magnitude; if (far < 5f) continue;
                 if (threat) { coming++; float close = -Vec3.Dot(q.Vel - p.Vel, (q.Pos - p.Pos).Normalized); if (close > 1f) soonest = Mathf.Min(soonest, far / close); }

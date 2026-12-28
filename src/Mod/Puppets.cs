@@ -158,6 +158,7 @@ namespace Debrief
             seat = rig; seat?.Sit(true); seat?.Light(lights.Missile, lights.Terrain);
         }
 
+        public Rig RigOf(Track k) => k != null && moving.TryGetValue(k, out var r) ? r : null;
         private Rig cabin;
         /// <summary>Shows the inside of a cabin in full while a camera stands in it behind the pilots, who stay where they are.</summary>
         /// <returns>Whether that aircraft can be shown.</returns>
@@ -171,6 +172,8 @@ namespace Debrief
         private readonly Dictionary<Track, bool> fell = new Dictionary<Track, bool>();
         private bool Fell(Track k) => fell.TryGetValue(k, out bool yes) ? yes : fell[k] = k.FellUnexploded;
 
+        /// <summary>Told about every hangar that is not one of the map's own.</summary>
+        public Gates Gates;
         /// <summary>Whether the game's own model of it is known, and with that whether it smokes. A bomb does not.</summary>
         public bool Knows(Track track) => Models.ContainsKey(track.ModelKey);
 
@@ -185,6 +188,7 @@ namespace Debrief
             }
             else { g = StandIn(track); StandIns++; }
             g.name = "Replay " + track.Label;
+            if (Gates != null && template != null && rigs.TryGetValue(key, out var whole) && whole.Hatches.Count > 0) Gates.Add(track, whole.HatchesIn(template.transform, g.transform));
             return g;
         }
 

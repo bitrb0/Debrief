@@ -142,14 +142,12 @@ namespace Debrief
         private static void Caption(float x, float y, string s) => GUI.Label(new Rect(x, y, 430, 18), s.ToUpperInvariant(), Skin.Caption);
 
         private static string Clock(float t) => (int)t / 60 + ":" + ((int)t % 60).ToString("00");
-        private static string Speed(float ms) => float.IsNaN(ms) ? "?" : (ms * 1.94384f).ToString("0") + " kt";
+        private static string Speed(float ms) => Measure.Speed(ms);
         /// <summary>By the game's own speed of sound, which falls with height.</summary>
         private static float Mach(float ms, float height) => ms / Mathf.Max(340f - 0.005f * height, 290f);
-        private static string Height(float m) => float.IsNaN(m) ? "?" : Plugin.Imperial.Value ? (m * 3.28084f).ToString("#,0") + " ft" : m.ToString("#,0") + " m";
-        private static string Range(float m) => float.IsNaN(m) ? "?" : Plugin.Imperial.Value ? (m / 1852f).ToString("0.0") + " nm" : m < 1000 ? m.ToString("0") + " m" : (m / 1000).ToString("0.0") + " km";
-
-        /// <summary>For enemies and other things to fly to: nautical miles, and metres when it is close.</summary>
-        private static string Far(float m) => m < 500f ? m.ToString("0") + " m" : (m / 1852f).ToString("0.0") + " nm";
+        private static string Height(float m) => Measure.Height(m);
+        private static string Range(float m) => Measure.Range(m);
+        private static string Far(float m) => Measure.Range(m);
 
         private int menuSeen = -1; private bool atMenu;
         /// <summary>Whether the game's main menu is on the screen. Looked up once for each frame.</summary>
@@ -269,7 +267,7 @@ namespace Debrief
 
         /// <summary>Distances in the lists are from the followed unit, or from the camera when that flies free.</summary>
         private Vec3 MeasuredFrom => rig.Kind != CameraKind.Free && rig.Subject != null && rig.Subject.Samples.Count > 0 ? rig.Subject.At(time).Pos : U.V(rig.Position);
-        private string Miles(Track k) => k == rig.Subject && rig.Kind != CameraKind.Free || !k.ExistsAt(time) ? "" : (Vec3.Distance(k.At(time).Pos, MeasuredFrom) / 1852f).ToString("0.0") + " nm";
+        private string Miles(Track k) => k == rig.Subject && rig.Kind != CameraKind.Free || !k.ExistsAt(time) ? "" : Measure.Range(Vec3.Distance(k.At(time).Pos, MeasuredFrom));
 
         private void DrawSetup()
         {
@@ -304,7 +302,7 @@ namespace Debrief
             Slide("Motion blur", Settings.MotionBlur, 0f, 1f, Percent(Settings.MotionBlur.Value));
             Slide("Background blur", Settings.Focus, 0f, 1f, Percent(Settings.Focus.Value));
             Slide("Far detail", Settings.Detail, 1f, 4f, Settings.Detail.Value.ToString("0.0") + "x");
-            Slide("Sound volume", Settings.Volume, 0f, 1f, Percent(Settings.Volume.Value));
+            Slide("Sound volume", Settings.Volume, 0f, 1f, Percent(Settings.Volume.Value)); if (Check(new Rect(x, y, 436, 32), "No sound in Tactical mode", Settings.MuteTactical.Value)) Settings.MuteTactical.Value = !Settings.MuteTactical.Value; y += 40;
             Slide("Distant haze", Settings.Haze, 0f, 1f, Settings.Haze.Value < 0.005f ? "off" : Percent(Settings.Haze.Value));
             Slide("Trail width", Settings.TrailWidth, 0.3f, 4f, Settings.TrailWidth.Value.ToString("0.0") + "x");
             y += 4; if (Check(new Rect(x, y, 436, 32), "Clear view in Tactical (no clouds, haze or heat blur)", Settings.ClearView.Value)) Settings.ClearView.Value = !Settings.ClearView.Value;
@@ -649,7 +647,7 @@ namespace Debrief
             }
             void Next(float h) { x = r.x + 14; y += h + 8; }
             float mach = Mach(p.Vel.Length, p.Pos.Y); float left = x; Number(half, 58, "Speed", Speed(p.Vel.Length), Skin.Big); Write(new Rect(left, y + 26, half - 10, 22), "M " + mach.ToString("0.00"), right, mach >= 1f ? Skin.Amber : Skin.Muted);  Number(half, 58, "Altitude", Height(p.Pos.Y), Skin.Big); Next(58);
-            Number(third, 48, "Climb", (p.Vel.Y >= 0 ? "+" : "") + p.Vel.Y.ToString("0") + " m/s", text); Number(third, 48, "Heading", heading.ToString("000") + "\u00b0", text); Number(third, 48, "Load (est.)", k.IsFlyer ? k.LoadFactor(time).ToString("0.0") + " G" : "\u2013", text); Next(48);
+            Number(third, 48, "Climb", Measure.Climb(p.Vel.Y), text); Number(third, 48, "Heading", heading.ToString("000") + "\u00b0", text); Number(third, 48, "Load (est.)", k.IsFlyer ? k.LoadFactor(time).ToString("0.0") + " G" : "\u2013", text); Next(48);
             Number(third, 48, "Pitch", pitch.ToString("0") + "\u00b0", text); Number(third, 48, "Roll", roll.ToString("0") + "\u00b0", text); Number(third, 48, "Gear", !k.IsFlyer ? "\u2013" : k.Flags(time).HasFlag(SampleFlags.GearDown) ? "down" : "up", text); Next(48);
             var foe = k.Kind == UnitKind.Missile && k.Target >= 0 ? rec.Tracks[k.Target] : NearestFoe(k, p.Pos); bool there = foe != null && foe.ExistsAt(time);
             var strip = new Rect(r.x + 14, y, r.width - 28, r.yMax - 14 - y); Shape(strip, Skin.Tile, Skin.Card); Caption(strip.x + 10, strip.y + 6, k.Kind == UnitKind.Missile ? "Target" : "Nearest enemy aircraft");
@@ -721,13 +719,54 @@ namespace Debrief
             GUI.EndScrollView();
         }
 
-        // ---- names in the world ----
+        // ---- names in the world and on the map ----
+
+        private struct Name { public Vector2 At; public Track Of; public string More; public float Far; public bool Strong; }
+        private readonly List<Name> names = new List<Name>(); private readonly List<Rect> plates = new List<Rect>(); private readonly Dictionary<string, float> tagWide = new Dictionary<string, float>();
+        private static readonly Color Plate = new Color(0.035f, 0.05f, 0.07f, 0.84f);
+
+        private float Wide(string s, GUIStyle style)
+        {
+            // The name stays, the number behind it changes all the time: digits are all equally wide, so only the pattern counts.
+            var key = style == Skin.Tag ? s : "#" + System.Text.RegularExpressions.Regex.Replace(s, "[0-9]", "0"); if (tagWide.TryGetValue(key, out float w)) return w;
+            if (tagWide.Count > 600) tagWide.Clear(); return tagWide[key] = style.CalcSize(new GUIContent(style == Skin.Tag ? s : key.Substring(1))).x;
+        }
+
+        /// <summary>
+        /// Name plates in the style of the panels: a dark plate with the color of the side at its edge, the name in white, and a number behind it. The
+        /// important ones choose their place first, and whoever finds none keeps only the mark.
+        /// </summary>
+        private void Plates(Rect area, int most)
+        {
+            names.Sort((a, b) => a.Strong != b.Strong ? (a.Strong ? -1 : 1) : a.Of.IsFlyer != b.Of.IsFlyer ? (a.Of.IsFlyer ? -1 : 1) : a.Far.CompareTo(b.Far)); plates.Clear();
+            foreach (var n in names)
+            {
+                if (plates.Count >= most) break; string name = n.Of.Kind == UnitKind.Missile ? n.Of.TypeLabel : n.Of.Label; float own = Wide(name, Skin.Tag), more = n.More == "" ? 0f : Wide(n.More, Skin.TagSmall) + 9f, w = own + more + 20f; const float h = 22f, off = 15f;
+                Rect r = default; bool fits = false;
+                for (int i = 0; i < 6 && !fits; i++)
+                {
+                    r = new Rect(i % 2 == 0 ? n.At.x + off : n.At.x - off - w, n.At.y - h / 2 + (i / 2 == 0 ? 0f : i / 2 == 1 ? -h : h), w, h);
+                    fits = r.x >= area.x && r.xMax <= area.xMax && r.y >= area.y && r.yMax <= area.yMax; if (fits) foreach (var p in plates) if (p.Overlaps(r)) { fits = false; break; }
+                }
+                if (!fits) continue; plates.Add(new Rect(r.x - 2, r.y - 1, r.width + 4, r.height + 2)); var c = Palette.Of(n.Of.Side);
+                Shape(r, Skin.Tile, n.Strong ? new Color(0.08f, 0.2f, 0.28f, 0.95f) : Plate); Shape(new Rect(r.x + 4, r.y + 4, 3, h - 8), Skin.Track, c);
+                Write(new Rect(r.x + 12, r.y - 1, own + 6, h), name, Skin.Tag, Color.Lerp(c, Color.white, 0.72f)); if (n.More != "") Write(new Rect(r.x + 12 + own + 9f, r.y - 1, more + 6, h), n.More, Skin.TagSmall, new Color(0.74f, 0.82f, 0.88f, 1f));
+            }
+        }
+
+        /// <summary>A mark for a thing: a diamond for aircraft, a small one for missiles, a square for what is on the ground, each with a dark rim.</summary>
+        private static void Mark(Vector2 at, Track u, float size)
+        {
+            var c = Palette.Of(u.Side); if (u.Kind == UnitKind.Missile) c = Color.Lerp(c, Color.white, 0.4f); var rim = new Color(0.02f, 0.03f, 0.05f, 0.85f);
+            if (u.IsFlyer || u.Kind == UnitKind.Missile) { Sign(new Rect(at.x - size, at.y - size, size * 2, size * 2), "diamond", size + 5f, rim); Sign(new Rect(at.x - size, at.y - size, size * 2, size * 2), "diamond", size, c); }
+            else { float s = Mathf.Round(size * 0.62f); Fill(new Rect(at.x - s / 2 - 1.5f, at.y - s / 2 - 1.5f, s + 3f, s + 3f), rim); Fill(new Rect(at.x - s / 2, at.y - s / 2, s, s), c); }
+        }
 
         private void DrawLabels()
         {
             if (Event.current.type != EventType.Repaint || stage.Camera == null) return;
-            var origin = GameBridge.Origin; float k = W / Screen.width;
-            onGround.Clear();
+            var origin = GameBridge.Origin; float k = W / Screen.width; names.Clear(); onGround.Clear();
+            void Add(Track u, Vector3 s) { var at = new Vector2(s.x * k, (Screen.height - s.y) * k); Mark(at, u, u.IsFlyer ? 13f : u.Kind == UnitKind.Missile ? 9f : 11f); names.Add(new Name { At = at, Of = u, More = Far(s.z), Far = s.z, Strong = u == rig.Subject }); }
             foreach (var u in rec.Tracks)
             {
                 bool vehicle = u.Kind == UnitKind.Vehicle;
@@ -736,30 +775,14 @@ namespace Debrief
                 if (s.z < 1 || s.x < 0 || s.y < 0 || s.x > Screen.width || s.y > Screen.height) continue;
                 if (vehicle) { if (s.z < 25000f) onGround.Add(new KeyValuePair<float, (Track, Vector3)>(s.z, (u, s))); continue; }
                 if (u.Kind == UnitKind.Missile && s.z > 20000 || u == rig.Subject && s.z < 200) continue;
-                Label(u, s, k, true);
+                Add(u, s);
             }
-            // The closest vehicles get their names, the rest of a big convoy only a dot.
-            onGround.Sort((a, b) => a.Key.CompareTo(b.Key)); taken.Clear();
-            for (int i = 0; i < onGround.Count && i < 150; i++)
-            {
-                var (u, s) = onGround[i].Value; var at = new Vector2(s.x * k, s.y * k);
-                bool room = taken.Count < 40 && !taken.Exists(o => Mathf.Abs(o.x - at.x) < 170f && Mathf.Abs(o.y - at.y) < 17f);
-                if (room) taken.Add(at);
-                Label(u, s, k, room);
-            }
+            // The closest vehicles get their names, the rest of a big convoy only a mark.
+            onGround.Sort((a, b) => a.Key.CompareTo(b.Key)); for (int i = 0; i < onGround.Count && i < 150; i++) Add(onGround[i].Value.Item1, onGround[i].Value.Item2);
+            Plates(new Rect(0, 0, W, viewH), 60);
         }
 
-        private readonly List<KeyValuePair<float, (Track, Vector3)>> onGround = new List<KeyValuePair<float, (Track, Vector3)>>(); private readonly List<Vector2> taken = new List<Vector2>();
-
-        private void Label(Track u, Vector3 s, float k, bool named)
-        {
-            float x = s.x * k, y = (Screen.height - s.y) * k; var c = Palette.Of(u.Side); c.a = Mathf.Lerp(1f, 0.45f, s.z / 40000f);
-            Sign(new Rect(x - 5, y - 5, 10, 10), "diamond", 10, c);
-            if (!named) return;
-            // A dark shadow keeps the name readable in front of clouds.
-            string name = (u.Kind == UnitKind.Missile ? u.TypeLabel : u.Label) + "  " + Far(s.z);
-            Write(new Rect(x + 11, y - 9, 340, 20), name, small, new Color(0, 0, 0, 0.75f * c.a)); Write(new Rect(x + 10, y - 10, 340, 20), name, small, c);
-        }
+        private readonly List<KeyValuePair<float, (Track, Vector3)>> onGround = new List<KeyValuePair<float, (Track, Vector3)>>();
     }
 
     internal static class TrackExtras

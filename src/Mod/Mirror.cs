@@ -17,7 +17,7 @@ namespace Debrief
         public bool GearDown;
         /// <summary>Whether <see cref="Push"/> is power for each kilogram, as for propellers, and not thrust against weight.</summary>
         public bool Shaft;
-        public string Weapon; public int Rounds, Flares;
+        public string Weapon; public int Rounds, Flares; public Sight Sight;
         /// <summary>For each weapon set: 0 nothing there, 1 used up, 2 ready.</summary>
         public Dictionary<int, int> Sets;
         /// <summary>What the radar shows: to the right and ahead in metres, and whether it is a missile.</summary>
@@ -34,7 +34,7 @@ namespace Debrief
         private GameObject glass, panel; private Canvas canvas; private Transform center, pitchCenter; private Component compass, pitch, flightPath;
         private readonly List<Action<Reading, float>> hud = new List<Action<Reading, float>>(), screen = new List<Action<Reading, float>>();
         private readonly List<Transform> upright = new List<Transform>();
-        private bool renew = true; private int lastTenth = int.MinValue;
+        private float lensNow = 60f; private bool renew = true; private int lastTenth = int.MinValue;
         private Camera lens; private Material surface; private Color surfaceBefore;
         private readonly Dictionary<Component, string> written = new Dictionary<Component, string>();
         private readonly Dictionary<string, Sprite> icons = new Dictionary<string, Sprite>();
@@ -93,7 +93,7 @@ namespace Debrief
             if (glass == null) return;
             bool on = withHud && middle != null; if (glass.activeSelf != on) glass.SetActive(on);
             if (!on) return;
-            canvas.scaleFactor = Screen.width / 1920f;
+            lensNow = lensAngle; canvas.scaleFactor = Screen.width / 1920f;
             center.position = middle.Value; center.eulerAngles = new Vector3(0, 0, lean);
             foreach (var u in upright) u.eulerAngles = center.eulerAngles;
             if (compass != null) Set(compass, "uvRect", new Rect((r.Heading + 135f) / 360f, 0f, 0.25f, 1f));
@@ -104,6 +104,7 @@ namespace Debrief
             }
             if (flightPath != null) { bool moving = path != null && r.Speed > 10f; flightPath.gameObject.SetActive(moving); if (moving) flightPath.transform.position = path.Value; }
             foreach (var a in hud) a(r, t);
+            if (HasSight) try { Symbols(r, t); } catch (Exception e) { HasSight = false; Drop(ref symbols); if (waterline != null) waterline.SetActive(true); Plugin.Log.LogWarning("The drawn gunsight is used: " + e); }
         }
 
         // ---- making the copies ----
@@ -145,7 +146,7 @@ namespace Debrief
             if (Part("pitchCompassCenter") is GameObject b) { var g = Copy(b, center); pitchCenter = g.transform; pitch = Graphic(g, "RawImage"); 
                 // The game keeps an old ladder without an end switched off below this one. Only the one it really shows is wanted.
                 if (pitch != null) pitch.gameObject.SetActive(true); }
-            if (Part("waterline") is GameObject w) Copy(w, center);
+            if (Part("waterline") is GameObject w) waterline = Copy(w, center);
             if (Part("velocityVector") is GameObject v) flightPath = Graphic(Copy(v, glass.transform), "Image");
             // The scripts tell which part is which, so they are read before they go.
             var all = Object.Instantiate(extras, off.transform, false); Read(all); Strip(all); Tint(all); all.transform.SetParent(center, false); all.transform.localPosition = Vector3.zero; all.SetActive(true);
@@ -246,6 +247,95 @@ namespace Debrief
             var color = r.Rounds == 0 ? empty : ready; Say(name, r.Weapon); Say(ammo, r.Rounds.ToString()); Paint(name, color); Paint(ammo, color);
             if (!icons.TryGetValue(r.Weapon, out var icon)) icons[r.Weapon] = icon = GameBridge.WeaponIcon(r.Weapon);
             On(image, icon != null); if (icon != null && !ReferenceEquals(Get(image, "sprite"), icon)) Set(image, "sprite", icon); Paint(image, color);
+        }
+
+        // ---- the sight of the selected weapon ----
+
+        /// <summary>Whether the game's own symbols for aiming can be shown. Otherwise drawn ones are.</summary>
+        public bool HasSight { get; private set; } = true;
+        private GameObject symbols, waterline; private GameBridge.ArmKind symbolsFor; private Action<Reading, float> aims;
+
+        private void Symbols(Reading r, float t)
+        {
+            var s = r.Sight; var kind = s.Arm?.Kind ?? GameBridge.ArmKind.Other;
+            if (kind != symbolsFor)
+            {
+                symbolsFor = kind; aims = null; Drop(ref symbols); var like = GameBridge.SymbolsOf(kind);
+                if (like != null)
+                {
+                    symbols = Object.Instantiate(like, off.transform, false); aims = Reads(kind, symbols); Strip(symbols); Tint(symbols); symbols.transform.SetParent(center, false); symbols.transform.localPosition = Vector3.zero; symbols.SetActive(true);
+                }
+                else if (kind != GameBridge.ArmKind.Other) throw new InvalidOperationException("the game has no symbols for " + kind);
+            }
+            bool gun = kind == GameBridge.ArmKind.Gun && !r.GearDown; if (waterline != null && waterline.activeSelf == gun) waterline.SetActive(!gun);
+            aims?.Invoke(r, t);
+        }
+
+        private static float Turn(Vector2 v) => Mathf.Atan2(v.y, v.x) * Mathf.Rad2Deg;
+
+        /// <summary>Finds out which part is which, and says what each of them does. The rules are those of the game.</summary>
+        private Action<Reading, float> Reads(GameBridge.ArmKind kind, GameObject g)
+        {
+            string type = kind == GameBridge.ArmKind.Gun ? "HUDBoresightState" : kind == GameBridge.ArmKind.Turret ? "HUDTurretState" : kind == GameBridge.ArmKind.Bomb ? "HUDBombingState" : kind == GameBridge.ArmKind.Lased ? "HUDLaserGuidedState" : "HUDMissileState";
+            var s = GameBridge.Find(g, type).FirstOrDefault(); if (s == null) throw new InvalidOperationException("no " + type); Component P(string n) => Must(s, n); Transform T(string n) => GameBridge.Place(s, n) ?? throw new InvalidOperationException("no " + n);
+            Vector3 At(Vector2 v) => new Vector3(v.x, v.y, 0f); var hint = P(kind == GameBridge.ArmKind.Bomb ? "dropCountdown" : "hint");
+            switch (kind)
+            {
+                case GameBridge.ArmKind.Gun:
+                {
+                    Component bore = P("boresight"), lead = P("projectedPosition"), line = P("line"), foe = Of(s, "targetPosition");
+                    return (r, t) =>
+                    {
+                        var a = r.Sight; bool on = a.BoreAt != null && !r.GearDown, leads = on && a.HasLead && a.LeadAt != null; On(bore, on); if (on) bore.transform.position = At(a.BoreAt.Value); Paint(bore, !leads ? Color.grey : a.Good ? clear : warning);
+                        Say(hint, r.GearDown ? "" : a.Hint); On(lead, leads); if (!leads) { On(line, false); return; } lead.transform.position = At(a.LeadAt.Value); if (foe != null && a.FoeAt != null) foe.transform.position = At(a.FoeAt.Value);
+                        // The line runs from the target to the place to aim at, and stops at the edge of the circle there.
+                        if (a.FoeAt == null || foe == null) { On(line, false); return; } Vector2 from = foe.transform.localPosition, to = lead.transform.localPosition; float far = (from - to).magnitude; On(line, far > 14f); if (far <= 14f) return;
+                        line.transform.localPosition = (from + to) / 2f; line.transform.localRotation = Quaternion.Euler(0f, 0f, Turn(from - to)); line.transform.localScale = new Vector3(far - 14f, 1f, 1f);
+                    };
+                }
+                case GameBridge.ArmKind.Turret:
+                {
+                    if (!(GameBridge.Read(s, "turretCrosshairPrefab") is GameObject like) || like == null) throw new InvalidOperationException("no crosshair"); var cross = Object.Instantiate(like, s.transform, false); var c = GameBridge.Find(cross, "HUDTurretCrosshair").FirstOrDefault() ?? throw new InvalidOperationException("no crosshair");
+                    Component mark = Must(c, "crosshair"), ring = Must(c, "circle"), ready = Of(c, "readinessCircle"); On(ready, false); var place = cross.transform;
+                    return (r, t) => { var a = r.Sight; bool on = a.BoreAt != null && r.Rounds != 0; On(mark, on); if (on) place.position = At(a.BoreAt.Value); On(ring, on && a.FoeAt != null && (a.FoeAt.Value - a.BoreAt.Value).magnitude < Screen.height * 0.02f); Say(hint, a.Hint); };
+                }
+                case GameBridge.ArmKind.Bomb:
+                {
+                    Component bar = P("alignmentBar"), fall = P("ccipFallTime"), flies = P("ccrpFallTime"), up = P("upperMarker"), down = P("lowerMarker"), pip = P("ccipPipper"), line = P("ccipLine"), circle = P("ccrpCircle");
+                    return (r, t) =>
+                    {
+                        var a = r.Sight; bool drops = a.Release > -10f && a.Release < 100f && a.FoeAt != null, falls = !drops && a.HasImpact && a.ImpactAt != null; if (bar.gameObject.activeSelf != drops) bar.gameObject.SetActive(drops); On(hint, drops); On(flies, drops); On(circle, drops); On(pip, falls); On(fall, falls); On(line, falls);
+                        if (drops)
+                        {
+                            float left = Mathf.Clamp(a.Release, -10f, 10f); bar.transform.position = At(a.FoeAt.Value); var color = Mathf.Abs(a.Release) < 2f ? clear : a.Release < 0f ? alert : warning; Say(hint, "REL " + N(a.Release, "F1")); hint.transform.localPosition = Vector3.right * (a.Release < 0f ? -30f : 30f); Say(flies, "ToF " + N(a.Fall, "F1"));
+                            up.transform.localPosition = new Vector3(0f, left * 15f, 0f); down.transform.localPosition = new Vector3(0f, left * -15f, 0f); Set(circle, "fillAmount", Mathf.Clamp01(1f - Mathf.Abs(left / 10f))); foreach (var p in new[] { hint, flies, circle }) Paint(p, color);
+                        }
+                        if (!falls) return; pip.transform.position = At(a.ImpactAt.Value); Say(fall, "ToF " + N(a.Fall, "F1")); if (flightPath == null) { On(line, false); return; }
+                        Vector2 path = flightPath.transform.position, run = path - a.ImpactAt.Value; float num = 1080f / Screen.height, far = run.magnitude - 30f / num; On(line, far > 0f); if (far <= 0f) return;
+                        line.transform.position = At(a.ImpactAt.Value + run.normalized * 22f / num); line.transform.eulerAngles = new Vector3(0f, 0f, -Mathf.Atan2(run.x, run.y) * Mathf.Rad2Deg); line.transform.localScale = new Vector3(1f, far * num, 1f);
+                    };
+                }
+                case GameBridge.ArmKind.Lased:
+                {
+                    Component outer = P("outerCircle"), inner = P("innerCircle"), no = P("noShoot"), most = P("maxRangeText"); var anchor = T("textAnchor");
+                    return (r, t) =>
+                    {
+                        var a = r.Sight; bool on = a.Aimed && r.Rounds != 0; foreach (var c in new[] { outer, inner, hint, most }) On(c, on); On(no, on && !a.Good); if (!on) return; float arc = Mathf.Min(a.Arm.Align, Mathf.Max(a.Far, a.Arm.Min) * 0.002f);
+                        outer.transform.localScale = 50f / Mathf.Max(1f, lensNow) * (arc / 8f) * Vector3.one; Set(inner, "fillAmount", Mathf.Clamp01(a.Max / Mathf.Max(1f, a.Far))); hint.transform.position = most.transform.position = anchor.position; Say(hint, a.Hint); Say(most, a.Max < a.Far * 2f ? "MAX " + GameBridge.UnitText("DistanceReading", a.Max) : "");
+                    };
+                }
+                default:
+                {
+                    Component no = P("noShoot"), sureMark = P("noEscapeMark"), farMark = P("maxDistImage"), nearMark = P("minDistImage"), span = P("distSpanImage"), most = P("maxRangeText"), least = P("minRangeText"), sure = P("noEscapeRangeText"), target = P("targetText");
+                    Transform top = T("rMaxTransform"), low = T("rMinTransform"), mid = T("rNETransform"), a1 = T("maxTargetDistTransform"), a2 = T("minTargetDistTransform"), stretch = T("targetDistSpan"), middle = T("avgDistTransform"), over = T("outRangeTransform"); var ladder = GameBridge.List(s, "ladderImages").OfType<Component>().ToList();
+                    return (r, t) =>
+                    {
+                        var a = r.Sight; bool on = a.Aimed && r.Rounds != 0; foreach (var c in new[] { farMark, nearMark, span, most, least, target }) On(c, on); foreach (var c in ladder) On(c, on); On(no, on && !a.Good); bool safe = on && a.Sure < a.Max * 0.9f; On(sureMark, safe); On(sure, safe); On(hint, on && a.Hint != "IN RANGE"); if (!on) return;
+                        float min = a.Arm.Min, max = Mathf.Max(min + 1f, a.Max); mid.position = Vector3.Lerp(low.position, top.position, Mathf.Max((a.Sure - min) / (max - min), 0.1f)); a1.position = a2.position = middle.position = a.Far < max ? Vector3.Lerp(low.position, top.position, (a.Far - min) / (max - min)) : Vector3.Lerp(top.position, over.position, (a.Far - max) / max);
+                        stretch.localScale = new Vector3(stretch.localScale.x, 0f, 1f); Say(most, "MAX \n" + GameBridge.UnitText("DistanceReading", max)); Say(least, "MIN \n" + GameBridge.UnitText("DistanceReading", min)); Say(sure, "NEZ \n" + GameBridge.UnitText("DistanceReading", a.Sure)); Say(hint, a.Hint);
+                    };
+                }
+            }
         }
 
         // ---- the screen in front of the pilot ----

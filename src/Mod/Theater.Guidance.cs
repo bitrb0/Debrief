@@ -101,13 +101,13 @@ namespace Debrief
             // The numbers of its own computer: what it is and how it flies on the left, what it is after on the right.
             float apart = panels && !Film ? 380f : 530f, x0 = W / 2 - apart, x1 = W / 2 + apart, y = 96f;
             Say(x0, y, k.TypeLabel.ToUpperInvariant()); Say(x0, y + 26, name); if (state != "NO TARGET" && state != "BEAM LOST" && state != "NO SIGNAL" || lit) Say(x0, y + 52, state);
-            y = viewH - 330; Say(x0, y, "SPD  " + Knots(speed).ToString("0") + " KT"); Say(x0, y + 26, "MACH " + Mach2(p)); Say(x0, y + 52, "ALT  " + Shown(p.Pos.Y).ToString("#,0") + Tall); Say(x0, y + 78, "AGL  " + Shown(up).ToString("#,0") + Tall);
+            y = viewH - 330; Say(x0, y, "SPD  " + Measure.Speed(speed).ToUpperInvariant()); Say(x0, y + 26, "MACH " + Mach2(p)); Say(x0, y + 52, "ALT  " + Shown(p.Pos.Y).ToString("#,0") + Tall); Say(x0, y + 78, "AGL  " + Shown(up).ToString("#,0") + Tall);
             Say(x1, 96, "REC " + Clock(time) + "." + (int)(time * 10f) % 10, 2); if (foe == null) return;
-            Say(x1, y, "RNG " + (far / 1852f).ToString("0.0") + " NM", 2); Say(x1, y + 26, "CLOSING " + Knots(closing).ToString("0") + " KT", 2); Say(x1, y + 52, closing > 5f && far / closing < 600f ? "IMPACT " + (far / closing).ToString("0.0") + " S" : "IMPACT --", 2); Say(x1, y + 78, "OFF " + off.ToString("0") + "\u00b0", 2);
+            Say(x1, y, "RNG " + Measure.Range(far).ToUpperInvariant(), 2); Say(x1, y + 26, "CLOSING " + Measure.Speed(closing).ToUpperInvariant(), 2); Say(x1, y + 52, closing > 5f && far / closing < 600f ? "IMPACT " + (far / closing).ToString("0.0") + " S" : "IMPACT --", 2); Say(x1, y + 78, "OFF " + off.ToString("0") + "\u00b0", 2);
             if (kind != Guide.Radar && kind != Guide.Beam || holds) Say(x1, 122, foe.TypeLabel.ToUpperInvariant(), 2);
         }
 
-        private static string Tall => Plugin.Imperial.Value ? " FT" : " M";
+        private static string Tall => " " + Measure.HighName;
 
         /// <summary>A television camera: two long lines that cross at its target, and a gate that holds on to it.</summary>
         private void Television(Vector2 nose, Vector2 at, bool holds, Track foe, float far, bool lit)
@@ -154,7 +154,7 @@ namespace Debrief
             if (!holds) { float over = Mathf.PingPong(time * 1.6f, 1f), down = Mathf.Repeat(Mathf.Floor(time * 1.6f) / 6f, 1f); float x = field.x + over * field.width, y = field.y + (down + 0.08f) * field.height; Stroked(new Vector2(x, y - 26), new Vector2(x, y + 26), 5f, 0.55f); Stroked(new Vector2(field.x, y), new Vector2(field.xMax, y), 1f, 0.3f); }
             // Specks that are nothing.
             int n = (int)(time * 12f); for (int i = 0; i < 34; i++) { var q = new Vector2(field.x + Scatter(n * 3 + i * 17) * field.width, field.y + Scatter(n * 5 + i * 29) * field.height); Stroked(q, q + new Vector2(3, 0), 2f, 0.12f + 0.25f * Scatter(i + n)); }
-            const float deep = 20000f; var small = new Rect(field.xMax + 34, field.y + 44, 170, 230); Box(small, 1.4f); for (int i = 1; i < 4; i++) { float y = small.yMax - small.height * i / 4f; Stroked(new Vector2(small.x, y), new Vector2(small.xMax, y), 1f, 0.2f); } Say(small.center.x, small.y - 14, (deep / 1852f).ToString("0") + " NM", 1, 0.8f);
+            const float deep = 20000f; var small = new Rect(field.xMax + 34, field.y + 44, 170, 230); Box(small, 1.4f); for (int i = 1; i < 4; i++) { float y = small.yMax - small.height * i / 4f; Stroked(new Vector2(small.x, y), new Vector2(small.xMax, y), 1f, 0.2f); } Say(small.center.x, small.y - 14, (deep / Measure.Long).ToString("0") + " " + Measure.LongName.ToUpperInvariant(), 1, 0.8f);
             foreach (var u in rec.Tracks)
             {
                 if (u == k || !u.ExistsAt(time) || !u.IsFlyer && !(u == foe) && u.Kind != UnitKind.Ship) continue; var way = u.At(time).Pos - p.Pos; float d = way.Length; if (d < 5f || d > deep) continue;
@@ -166,9 +166,27 @@ namespace Debrief
                 float side = Mathf.InverseLerp(field.x, field.xMax, at.x), high = small.yMax - d / deep * small.height; var there = new Vector2(small.x + side * small.width, high); Stroked(there + new Vector2(-7, 0), there + new Vector2(7, 0), 5f, back * flicker);
                 if (u != foe) continue;
                 if (holds) { Gate(at, wide + 18f); Stroked(new Vector2(at.x, field.y), new Vector2(at.x, at.y - wide - 18f), 1.4f, 0.5f); Stroked(new Vector2(at.x, at.y + wide + 18f), new Vector2(at.x, field.yMax), 1.4f, 0.5f); Box(new Rect(there.x - 11, there.y - 8, 22, 16), 1.6f); }
+                if (holds) Expected(p, u, at, field);
                 // On the way it only knows from whoever fired it where the target should be.
                 else if (own && lit) { Stroked(at + new Vector2(0, -20), at + new Vector2(20, 0)); Stroked(at + new Vector2(20, 0), at + new Vector2(0, 20)); Stroked(at + new Vector2(0, 20), at + new Vector2(-20, 0)); Stroked(at + new Vector2(-20, 0), at + new Vector2(0, -20)); }
             }
+        }
+
+        /// <summary>
+        /// Once the radar has the target, its computer works out where that will be: a dotted line along the way it is flying, turn included, with a
+        /// mark for every second, and a cross in a diamond where both meet. That place is what the missile steers for.
+        /// </summary>
+        private void Expected(Core.Pose p, Track u, Vector2 echo, Rect field)
+        {
+            var q = u.At(time); var push = Push(u, time); float meets = Aim.Meets(p.Pos, p.Vel.Length, q.Pos, q.Vel, push); if (meets < 0.15f || q.Vel.Length < 3f) return;
+            bool At(float s, out Vector2 at) => Seen(U.V(Aim.Ahead(q.Pos, q.Vel, push, s) - p.Pos), out at) && field.Contains(at);
+            // The far half fades, because the further ahead, the less anyone can know.
+            var last = echo; const int parts = 36; float ends = meets * 1.35f;
+            for (int i = 1; i <= parts; i++) { float s = ends * i / parts; if (!At(s, out var next)) break; if (i % 3 != 0) Stroked(last, next, 2.4f, s <= meets ? 0.95f : 0.4f); last = next; }
+            int step = meets > 24f ? 5 : meets > 8f ? 2 : 1; for (int s = step; s < meets; s += step) if (At(s, out var tick) && At(s + 0.05f, out var on) && (on - tick).sqrMagnitude > 1e-4f) { var d = (on - tick).normalized; var side = new Vector2(-d.y, d.x) * 6f; Stroked(tick - side, tick + side, 2f, 0.9f); }
+            if (!At(meets, out var there)) return; const float r = 15f;
+            Stroked(there + new Vector2(0, -r), there + new Vector2(r, 0), 2.6f); Stroked(there + new Vector2(r, 0), there + new Vector2(0, r), 2.6f); Stroked(there + new Vector2(0, r), there + new Vector2(-r, 0), 2.6f); Stroked(there + new Vector2(-r, 0), there + new Vector2(0, -r), 2.6f); Stroked(there + new Vector2(-6, 0), there + new Vector2(6, 0), 2f); Stroked(there + new Vector2(0, -6), there + new Vector2(0, 6), 2f);
+            if ((there - echo).magnitude > 46f) Say(there.x + r + 10f, there.y, "INTERCEPT " + meets.ToString("0.0") + " S", 0, 0.9f);
         }
 
         /// <summary>It hears the radars of others and nothing else: from where, how strong, and which one it goes for.</summary>

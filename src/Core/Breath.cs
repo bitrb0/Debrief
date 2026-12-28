@@ -18,7 +18,7 @@ namespace Debrief.Core
         /// <summary>How long the recordings in src/Sound last, "calm1.wav" and so on.</summary>
         public static readonly float[][] Lengths =
         {
-            new[] { 2.55f, 2.7f, 2.45f, 3.5f, 1.95f, 1.85f, 1.65f, 2.05f },
+            new[] { 2.55f, 2.7f, 2.45f, 3.5f, 1.95f, 2.05f },
             new[] { 1.28f, 1.38f, 1.48f, 1.48f, 1.38f, 1.28f, 1.88f, 1.68f, 1.68f, 1.38f },
             new[] { 2.88f, 1.78f, 2.58f, 2.28f, 1.48f, 1.78f, 1.68f, 2.48f, 1.78f, 1.48f },
             new[] { 1.38f, 1.58f, 1.48f, 3.08f, 2.18f, 1.28f, 1.38f, 1.58f }
@@ -35,7 +35,9 @@ namespace Debrief.Core
             {
                 float load = Load(t + 0.3f), dice = Chance(Puffs.Count * 3 + k.Index * 31);
                 // Whoever holds on for long gets worse at it, and is out of breath for half a minute afterwards.
-                var kind = load > 6.6f - tired * 1.2f ? Kind.Hard : load > 4.2f ? Kind.Strain : load > 2.4f || tired > 0.22f ? Kind.Work : Kind.Calm;
+                var kind = load > 6.6f - tired * 1.2f ? Kind.Hard : load > 4.2f ? Kind.Strain : load > 2.9f || tired > 0.34f ? Kind.Work : Kind.Calm;
+                // Nobody pants on the ground or on the way home, whatever a bump in the runway does to the numbers.
+                if (kind == Kind.Work && k.At(t).Vel.Length < 45f) kind = Kind.Calm;
                 // Nobody does the same thing ten times in a row: a hard one slips in between, or an easier one.
                 if (kind == Kind.Strain && dice < 0.15f + tired * 0.3f) kind = Kind.Hard; else if (kind == Kind.Hard && dice > 0.8f) kind = Kind.Strain;
                 int n = Lengths[(int)kind].Length, clip = (int)(Chance(Puffs.Count * 7 + k.Index * 13 + 5) * n) % n; if (clip == last[(int)kind]) clip = (clip + 1) % n; last[(int)kind] = clip;
@@ -43,7 +45,7 @@ namespace Debrief.Core
                 // A turn that begins in the middle of an easy breath does not wait for the end of it.
                 if (kind < Kind.Strain) for (float u = 0.5f; u < whole; u += 0.1f) if (Load(t + u + 0.3f) > 4.2f) { lasts = u; break; }
                 lasts = Math.Min(lasts, end - t);
-                float force = kind == Kind.Calm ? 0.8f + 0.2f * dice : kind == Kind.Work ? 0.72f + 0.28f * Math.Max(tired, Share(load, 2f, 4.2f)) : kind == Kind.Strain ? 0.75f + 0.25f * Share(load, 4.2f, 6.6f) : 0.85f + 0.15f * Share(load, 6f, 9f);
+                float force = kind == Kind.Calm ? 0.66f + 0.16f * dice : kind == Kind.Work ? 0.66f + 0.34f * Math.Max(tired, Share(load, 2.4f, 4.2f)) : kind == Kind.Strain ? 0.75f + 0.25f * Share(load, 4.2f, 6.6f) : 0.85f + 0.15f * Share(load, 6f, 9f);
                 Puffs.Add(new Puff { T = t, Length = lasts, Force = force, Kind = kind, Clip = clip });
                 tired = kind >= Kind.Strain ? Math.Min(1f, tired + whole * (kind == Kind.Hard ? 0.09f : 0.05f)) : tired * (float)Math.Exp(-whole / 14f);
                 t += lasts + (lasts < whole || kind >= Kind.Strain ? 0.02f : kind == Kind.Work ? 0.25f * (1f - tired) * dice : 0.7f + 0.9f * dice);

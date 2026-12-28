@@ -83,6 +83,12 @@ namespace Debrief.Core
     public struct Detonation { public float T; /// <summary>The track of the missile or bomb, or -1.</summary>
         public int Missile; public Vec3 Place, Normal; public bool Armed, HitArmor, HitGround; }
 
+    /// <summary>
+    /// A laser weapon at one moment: whose, which of them, how strong (0 when it goes off), whom it is aimed at, and where the beam ends. That place is
+    /// seen from the middle of the target, turned with it, or on the map when there is no target. Hits: whether it touches something there.
+    /// </summary>
+    public struct Beam { public float T, Power; public int Unit, Number, Target; public bool Hits; public Vec3 End; }
+
     /// <summary>One of the houses that belong to the map and to nobody, and when it came down.</summary>
     public struct Razed { public float T; public Vec3 Place; }
 
@@ -144,6 +150,16 @@ namespace Debrief.Core
             int lo = 0, hi = Aims.Count;
             while (lo < hi) { int mid = (lo + hi) / 2; if (Aims[mid].Key <= t) lo = mid + 1; else hi = mid; }
             return lo == 0 ? -1 : Aims[lo - 1].Value;
+        }
+
+        /// <summary>For missiles: whom they really steered at from each moment on, -1 for nobody. Empty for recordings from before 0.9.2, which only know the last one.</summary>
+        public readonly List<KeyValuePair<float, int>> Locks = new List<KeyValuePair<float, int>>();
+        /// <summary>Whether this missile steers at somebody at this moment. Nothing when the recording does not say.</summary>
+        public bool? LockedOn(int target, float t)
+        {
+            if (Locks.Count == 0) return null;
+            int now = -1; foreach (var l in Locks) { if (l.Key > t) break; now = l.Value; }
+            return now == target;
         }
 
         internal Motion Motion;   // only while a file is being read
@@ -345,6 +361,8 @@ namespace Debrief.Core
         /// <summary>In order of time. From format 9 on every explosion of a warhead is in here, and before that none.</summary>
         public readonly List<Detonation> Detonations = new List<Detonation>();
         public readonly List<Razed> Razed = new List<Razed>();
+        /// <summary>Every moment of every laser weapon, in order of time. Empty for recordings from before 0.9.2.</summary>
+        public readonly List<Beam> Beams = new List<Beam>();
         /// <summary>In order of time. Empty for recordings from before 0.7.5.</summary>
         public readonly List<Flare> Flares = new List<Flare>();
         /// <summary>In order of time. Empty for recordings from before 0.7.4.</summary>

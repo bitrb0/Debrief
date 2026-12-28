@@ -137,7 +137,7 @@ namespace Debrief
                 if (settling > 0) { settling--; try { GameBridge.SettleExposure(); } catch { } }
                 settledAt = time;
                 if (sounds != null)
-                    try { sounds.Show(time, pace, origin, stage.Camera.transform.position, InCockpit ? rig.Subject : null, rig.Subject, Attached, Lost(out float dead) ? dead : -1f, pilot, rig.Kind == CameraKind.Nose && rig.Strike == null, Crewed, Crewed != null ? AboveGround(rig.Subject.At(time)) : 0f); }
+                    try { sounds.Show(time, pace, origin, stage.Camera.transform.position, InCockpit ? rig.Subject : null, rig.Subject, Attached, Lost(out float dead) ? dead : -1f, pilot, rig.Kind == CameraKind.Nose && rig.Strike == null, Crewed, Crewed != null ? AboveGround(rig.Subject.At(time)) : 0f, !Film && Settings.MuteTactical.Value); }
                     catch (Exception e) { Plugin.Log.LogError("Sound is off for this replay: " + e); sounds.Destroy(); sounds = null; }
                 Spent(3);
                 if (chart != null)
@@ -197,6 +197,7 @@ namespace Debrief
         }
         private void HazeBack() { if (haze >= 0f && RenderSettings.fogDensity == haze) RenderSettings.fogDensity = hazeBefore; haze = -1f; }
 
+        private Gates gates;
         private const int Enough = 200;
         private readonly int[] trouble = new int[2];
         private void Trouble(int job, string what, Exception e)
@@ -579,9 +580,10 @@ namespace Debrief
             foreach (var k in rec.Tracks) if (k.Kind == UnitKind.Other && puppets.Models.TryGetValue(k.ModelKey, out var m) && GameBridge.KindOf(m) == UnitKind.Building) k.Kind = UnitKind.Building;
             int absent = puppets.FindAbsent(rec); if (absent > 0) Plugin.Log.LogInfo(absent + " recorded buildings are not on the map now, so they get look-alikes.");
             var whole = rec; var about = analysis; Rig.Aims = k => new Aiming(whole, about, k); Rig.Leaves = k => Descent.LeavesOnGround(whole, k); slowTold = 0;
+            try { gates = new Gates(rec, GameBridge.Origin); puppets.Gates = gates; Laser.Fired = new Lasers(rec); Plugin.Log.LogInfo("Hangar doors that open: " + gates.Count + ". Laser beams: " + (rec.Format < 10 ? "not in this recording (made before 0.9.2)" : rec.Beams.Count + " moments") + "."); } catch (Exception e) { gates = null; Plugin.Log.LogWarning("Hangar doors stay as they are: " + e); }
             puppets.Prepare(rec); effects = new Effects(rec, puppets); effects.Tell(analysis); rig.Quakes = analysis.Shots.Where(s => s.Nuclear).Select(s => Strike.Of(s, s.Yield)).ToList(); settledAt = float.NaN;
             look = new Look(GameBridge.LookLayer);
-            try { sounds = new Sounds(rec, puppets, effects); } catch (Exception e) { Plugin.Log.LogError("This replay has no sound: " + e); }
+            try { sounds = new Sounds(rec, puppets, effects, gates); } catch (Exception e) { Plugin.Log.LogError("This replay has no sound: " + e); }
             proof = new Proof(puppets, home);
             Array.Clear(spent, 0, spent.Length); Array.Clear(frames, 0, 2); Array.Clear(frameTime, 0, 2); Array.Clear(slowest, 0, 2); Array.Clear(trouble, 0, 2); looking = 0; chosen = null; strikes.Clear(); chosenPlaces.Clear(); showing = lastShot = null; anchor = ridesFor = null; livesOf = null; blockedAt = float.NaN; lookOpen = false; PrepareMap(); opened.Clear(); rowsAt = -1f; following = false;
             Settings.HoldSaving(true); reflectionsAt = 0; mouseMovedAt = Time.unscaledTime; setup = false;
@@ -589,6 +591,8 @@ namespace Debrief
             rig.Subject = rec.Tracks.Where(k => k.IsFlyer && k.Samples.Count > 1).OrderByDescending(k => k.Player != "" && k.Player == rec.LocalPlayer).ThenByDescending(k => k.Player != "").FirstOrDefault()
                 ?? rec.Tracks.FirstOrDefault(k => k.Samples.Count > 0);
             rig.Kind = CameraKind.Chase; rig.ResetView();
+            // A replay begins with the aircraft and not with its missiles, whatever was switched on in the last one.
+            Settings.RideMissiles.Value = Settings.FollowTarget.Value = false;
             star = rig.Subject; Replan(); director = false;
             lives = rec.Tracks.Where(k => k.IsFlyer && k.Samples.Count > 0 && k.Player != "" && k.Player == rec.LocalPlayer).OrderBy(k => k.Start).ToList(); if (lives.Count == 0 && rig.Subject != null) lives.Add(rig.Subject); pinned.Clear();
             rig.EyeLens = GameBridge.CockpitLens; haze = -1f;
@@ -640,6 +644,7 @@ namespace Debrief
             try { sounds?.Destroy(); } catch (Exception e) { Plugin.Log.LogError(e); }
             try { effects?.Destroy(); } catch (Exception e) { Plugin.Log.LogError(e); }
             try { if (stage != null) GameBridge.SettleExposure(); } catch (Exception e) { Plugin.Log.LogError(e); }
+            try { gates?.Destroy(); } catch (Exception e) { Plugin.Log.LogError(e); } gates = null; Laser.Fired = null;
             try { puppets?.Destroy(); } catch (Exception e) { Plugin.Log.LogError(e); }
             try { chart?.Destroy(); chart = null; } catch (Exception e) { Plugin.Log.LogError(e); }
             if (skyBefore is Sky sky) try { GameBridge.SetSky(sky); } catch (Exception e) { Plugin.Log.LogError(e); }

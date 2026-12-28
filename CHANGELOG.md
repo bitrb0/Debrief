@@ -6,7 +6,8 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 
 | Version | Date (US Eastern) | Recording format | Main change | Result in the game |
 | --- | --- | --- | --- | --- |
-| 0.9.1 | 28 Dec 2026 | 9 | Fixes from the first multiplayer match, real breathing, a director that notices when its view is blocked | Not yet tested in the game |
+| 0.9.2 | 28 Dec 2026 | 10 | Gunsights and selected weapon in Nose and Cockpit, hangar doors, lasers, sounds of wheels and gear, clearer Tactical markers and map | Not yet tested in the game |
+| 0.9.1 | 28 Dec 2026 | 9 | Fixes from the first multiplayer match, real breathing, a director that notices when its view is blocked | Passed almost everything, breathing included; false missile alarms, silence behind supersonic jets, hangar doors stood still, no lasers, dark cockpit screens in some Canopy cameras. The multiplayer fixes are still to be tested |
 | 0.9.0 | 28 Dec 2026 | 9 | Nuclear explosions with mushroom cloud, shock wave, burnt land and collapsing buildings, forward and in reverse | Mostly passed, also in a first multiplayer match; a guest's recording opened on the wrong map, cameras stayed at the hangar after a respawn, smoke froze in reverse, breathing not good enough, some shots too wide |
 | 0.8.4 | 27 Dec 2026 | 8 | Missiles show what their seeker sees, crackling afterburner, new film moves, clear sky in Tactical | Mostly passed; launch smoke still striped, breathing not realistic enough, the Canopy camera trembled and its lamp was too bright, dark corners in the cockpit popped in and out, missile launches louder than jets |
 | 0.8.3 | 27 Dec 2026 | 8 | Cockpit warnings, violent afterburner, formations, wide crash views, no more empty sky | Mostly passed; missile smoke still drawn as thin lines, crash view opened too late and ended on an empty field, afterburner too loud and like wind, breath like surf, film moves mostly looked like the chase camera |
@@ -35,6 +36,23 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 **Sharing recordings:** a version opens its own recording format and all older ones, but not newer ones. Everyone watching a recording should have the version that made it, or a later one.
 
 ## Versions
+
+### 0.9.2
+- **Added:** the Nose camera shows the selected weapon and its sight: a lead circle for guns, a crosshair for turrets, a range scale with "SHOOT" and "OUT OF RANGE" for missiles, and the point of impact with a countdown for bombs. The Cockpit camera shows the game's own symbols for the same.
+- **Added:** hangar doors and carrier lifts move, with their sound. No recording says when, so it follows from who appears inside. This also works for older recordings.
+- **Added:** high-energy lasers with beam, sparks and sound. New recordings only (format 10).
+- **Added:** tires that roll, chirp and scrub, landing gear that folds and locks, and the rattle of the cockpit. Outside they are heard from close by, in Cockpit and Nose always.
+- **Added:** once a radar missile has its target, its screen shows where that is expected to go and where both will meet.
+- **Added:** "No sound in Tactical mode" under "Camera & director", on by default.
+- **Changed:** all heights, speeds and distances follow the units in the game's own settings. The `Imperial` line in the settings file is gone.
+- **Changed:** Tactical has name plates in the style of the panels, brighter trails with a dark edge, and marks with a dark rim. Plates no longer cover each other. The map has the same, plus a line for where each aircraft is headed.
+- **Changed:** formation shots hold both aircraft and stay much closer. When there is not enough room, the picture moves towards the one it follows.
+- **Changed:** calmer breaths in easy flight and while taxiing, no engine whine between them, and a little more volume.
+- **Changed:** much less Doppler effect on guns.
+- **Changed:** "Ride missiles" and "Follow target" are off whenever a replay opens.
+- **Fixed:** missile alarms without a missile. The recording only kept the last target of a missile, so one that had lost its target or flew past still counted. Now it keeps every change. In older recordings, the way the missile flies decides.
+- **Fixed:** silence behind a supersonic jet in cameras that fly along. They now hear the jet, with the boom, as soon as they fall behind its wings.
+- **Fixed:** cockpit screens were dark in Canopy cameras that stand outside the glass, and the one of the EW-25 Medusa stood too far back.
 
 ### 0.9.1
 - **Added:** the pilot's breath and the noise inside the mask in the Nose camera come from a real cockpit recording. 36 single breaths were cut out of it, from calm to straining, and are chosen by how hard and how long the aircraft turns. A tired pilot breathes harder for a while. The noise between the breaths is remade from the background of the same recording and grows with speed.

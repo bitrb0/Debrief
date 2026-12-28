@@ -15,7 +15,7 @@ namespace Debrief
             CardLit = Hex(0x1E2A35), Amber = Hex(0xFFC861), Red = Hex(0xF0806A), Chosen = Hex(0x17394B), ChosenEdge = Hex(0x3289B2);
 
         public static GUISkin Own;
-        public static GUIStyle Text, Small, Right, SmallRight, SmallMiddle, Middle, Title, Big, Caption, Button, Lit, Primary, Danger, Tab, TabLit, Row, Field, Wrap, WrapSmall, Panel, Sheet, Inset, Tile, Track, Thumb, Knob, None, Hud, HudRight, HudMiddle;
+        public static GUIStyle Tag, TagSmall, Text, Small, Right, SmallRight, SmallMiddle, Middle, Title, Big, Caption, Button, Lit, Primary, Danger, Tab, TabLit, Row, Field, Wrap, WrapSmall, Panel, Sheet, Inset, Tile, Track, Thumb, Knob, None, Hud, HudRight, HudMiddle;
         private static readonly Dictionary<string, Texture2D> signs = new Dictionary<string, Texture2D>();
         public static Texture2D White;
 
@@ -36,7 +36,7 @@ namespace Debrief
             Font plain = Letters("Segoe UI", "Arial"), strong = Letters("Segoe UI Semibold", "Segoe UI", "Arial");
             GUIStyle Words(int size, Color c, Font f, TextAnchor at) { var s = new GUIStyle { fontSize = size, font = f, alignment = at, wordWrap = false, clipping = TextClipping.Clip }; s.normal.textColor = c; return s; }
             Text = Words(16, Ink, plain, TextAnchor.UpperLeft); Right = Words(16, Ink, plain, TextAnchor.UpperRight); Middle = Words(15, Ink, plain, TextAnchor.MiddleCenter);
-            Small = Words(13, Ink, plain, TextAnchor.UpperLeft); SmallRight = Words(13, Ink, plain, TextAnchor.UpperRight); SmallMiddle = Words(13, Ink, plain, TextAnchor.MiddleCenter);
+            Small = Words(13, Ink, plain, TextAnchor.UpperLeft); Tag = Words(14, Color.white, strong, TextAnchor.MiddleLeft); TagSmall = Words(13, Color.white, plain, TextAnchor.MiddleLeft); SmallRight = Words(13, Ink, plain, TextAnchor.UpperRight); SmallMiddle = Words(13, Ink, plain, TextAnchor.MiddleCenter);
             Title = Words(19, Ink, strong, TextAnchor.UpperLeft); Big = Words(24, Ink, strong, TextAnchor.UpperLeft); Caption = Words(12, Muted, strong, TextAnchor.UpperLeft);
             Wrap = new GUIStyle(Text) { wordWrap = true }; WrapSmall = new GUIStyle(Small) { wordWrap = true };
             None = new GUIStyle();

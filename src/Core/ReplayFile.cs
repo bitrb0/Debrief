@@ -10,12 +10,12 @@ namespace Debrief.Core
     //   "DBRF", format version (int32), header block, then any number of data blocks.
     //   Block = compressed length (int32), checksum of the compressed bytes (uint32), compressed bytes.
     // Each block stands alone, so a crash can only lose the last couple of seconds.
-    internal enum Op : byte { Track = 1, Sample = 2, Destroyed = 3, Removed = 4, Links = 5, Clock = 6, End = 7, Identity = 8, LocalPlayer = 9, Controls = 10, Loadout = 11, Spent = 12, Tracer = 13, Piece = 14, PieceState = 15, PieceSample = 16, Burning = 17, Aim = 18, Step = 19, PieceStep = 20, Sky = 21, Flare = 22, Turret = 23, Status = 24, Detonation = 25, Razed = 26 }
+    internal enum Op : byte { Track = 1, Sample = 2, Destroyed = 3, Removed = 4, Links = 5, Clock = 6, End = 7, Identity = 8, LocalPlayer = 9, Controls = 10, Loadout = 11, Spent = 12, Tracer = 13, Piece = 14, PieceState = 15, PieceSample = 16, Burning = 17, Aim = 18, Step = 19, PieceStep = 20, Sky = 21, Flare = 22, Turret = 23, Status = 24, Detonation = 25, Razed = 26, Lock = 27, Beam = 28 }
 
     public static class ReplayFile
     {
         public const string Extension = ".debrief";
-        public const int FormatVersion = 9;
+        public const int FormatVersion = 10;
         internal static readonly byte[] Magic = { (byte)'D', (byte)'B', (byte)'R', (byte)'F' };
         private const int MaxBlock = 64 * 1024 * 1024;
 
@@ -170,6 +170,8 @@ namespace Debrief.Core
                         var d = new Detonation { T = clock, Missile = r.ReadInt32(), Place = ReadVec(r), Normal = ReadVec(r) }; byte bits = r.ReadByte();
                         d.Armed = (bits & 1) != 0; d.HitArmor = (bits & 2) != 0; d.HitGround = (bits & 4) != 0; rec.Detonations.Add(d); break;
                     }
+                    case Op.Lock: { var k = Get(rec, Motion.Get(r)); k.Locks.Add(new KeyValuePair<float, int>(clock, r.ReadInt32())); break; }
+                    case Op.Beam: rec.Beams.Add(new Beam { T = clock, Unit = Motion.Get(r), Number = r.ReadByte(), Power = r.ReadByte() / 100f, Target = r.ReadInt32(), Hits = r.ReadBoolean(), End = ReadVec(r) }); break;
                     case Op.Razed: rec.Razed.Add(new Razed { T = clock, Place = ReadVec(r) }); break;
                     case Op.End: rec.Complete = true; return;
                     default: throw new InvalidDataException("Unknown entry in the recording (" + (byte)op + ").");
@@ -241,7 +243,7 @@ namespace Debrief.Core
     /// <summary>Writes a recording as it happens. Not thread safe: call it from one thread.</summary>
     public sealed class ReplayWriter : IDisposable
     {
-        private sealed class State { public readonly Motion Motion = new Motion(); public Sample Last; public float LastSeen; public bool Any, Destroyed, Removed, Fine; public int Owner = -1, Target = -1, Aim = -1; public sbyte[] Controls; public string Loadout = ""; public byte[] Spent; public string Status = ""; public readonly Dictionary<int, (float, float)> Turrets = new Dictionary<int, (float, float)>(); public readonly List<State> Pieces = new List<State>(); }
+        private sealed class State { public readonly Motion Motion = new Motion(); public Sample Last; public float LastSeen; public bool Any, Destroyed, Removed, Fine; public int Owner = -1, Target = -1, Aim = -1, Lock = -2; public sbyte[] Controls; public string Loadout = ""; public byte[] Spent; public string Status = ""; public readonly Dictionary<int, (float, float)> Turrets = new Dictionary<int, (float, float)>(); public readonly List<State> Pieces = new List<State>(); }
 
         private readonly Stream file;
         private readonly MemoryStream block = new MemoryStream();
@@ -413,6 +415,17 @@ namespace Debrief.Core
             if (!d.Place.IsFinite) return; if (!d.Normal.IsFinite) d.Normal = new Vec3(0, 1, 0);
             w.Write((byte)Op.Detonation); w.Write(d.Missile); foreach (var v in new[] { d.Place, d.Normal }) { w.Write(v.X); w.Write(v.Y); w.Write(v.Z); }
             w.Write((byte)((d.Armed ? 1 : 0) | (d.HitArmor ? 2 : 0) | (d.HitGround ? 4 : 0)));
+        }
+
+        /// <summary>Whom a missile steers at right now, -1 for nobody. Unlike its target, this is forgotten when it loses its lock.</summary>
+        public void SetLock(int track, int target)
+        { var s = states[track]; if (s.Lock == target) return; s.Lock = target; w.Write((byte)Op.Lock); Motion.Put(w, track); w.Write(target); }
+
+        /// <summary>One moment of a laser weapon. A power of 0 says that it went off.</summary>
+        public void AddBeam(Beam b)
+        {
+            if (!b.End.IsFinite || b.Number > 255) return;
+            w.Write((byte)Op.Beam); Motion.Put(w, b.Unit); w.Write((byte)b.Number); w.Write((byte)Math.Round(Math.Max(0f, Math.Min(1f, b.Power)) * 100)); w.Write(b.Target); w.Write(b.Hits); w.Write(b.End.X); w.Write(b.End.Y); w.Write(b.End.Z);
         }
 
         /// <summary>A house of the map itself came down.</summary>

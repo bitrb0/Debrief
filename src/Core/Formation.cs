@@ -14,13 +14,19 @@ namespace Debrief.Core
         private const float Close = 320f, Alike = 22f;
         private const int Most = 6;
         public readonly Track Lead; public readonly List<Track> Members;
+        /// <summary>How much room they get at most, in lengths of the one the picture is about. With more of it nobody would see that one any more.</summary>
+        private const float Widest = 5f;
+        private Formation(Track lead, List<Track> members) { Lead = lead; Members = members; }
+
         /// <summary>
-        /// Whether a picture that holds all of them still shows more than dots. A small aircraft beside a big one, or two that are far apart, need so
-        /// much room that the one it is about would be lost in it. Decided once for a whole shot, so that the picture never jumps.
+        /// The room for all of them, from its middle to its edge. If they need too much, the picture stays as close as it may and moves towards the
+        /// leader, so that the leader is always in it and the others are as far as they fit. Nothing of this ever jumps.
         /// </summary>
-        public readonly bool Tight;
-        private const float Widest = 4f;
-        private Formation(Track lead, List<Track> members, float[] times) { Lead = lead; Members = members; Tight = times.All(t => Radius(t) <= Widest * Math.Max(8f, lead.Size)); }
+        public float Room(float t, out Vec3 middle)
+        {
+            var c = Centre(t); float need = 0f; foreach (var m in Members) need = Math.Max(need, Vec3.Distance(Place(m, t), c) + m.Size * 0.42f);
+            float most = Widest * Math.Max(8f, Lead.Size), part = need > most ? most / need : 1f; var own = Place(Lead, t); middle = own + (c - own) * part; return Math.Min(need, most);
+        }
 
         /// <summary>Who flies with this aircraft during the whole of a shot. Nothing when it is alone.</summary>
         public static Formation Of(Recording rec, Track k, float from, float to)
@@ -42,7 +48,7 @@ namespace Debrief.Core
                 if (with) found.Add((far, o));
             }
             if (found.Count == 0) return null;
-            var all = new List<Track> { k }; all.AddRange(found.OrderBy(f => f.Far).Take(Most - 1).Select(f => f.Other)); return new Formation(k, all, times);
+            var all = new List<Track> { k }; all.AddRange(found.OrderBy(f => f.Far).Take(Most - 1).Select(f => f.Other)); return new Formation(k, all);
         }
 
         // Two that are parked or roll beside each other are no formation, only neighbors.

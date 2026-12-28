@@ -114,6 +114,14 @@ namespace Debrief
             Need("MapBuilding", "destroyedPrefab", "dependentObjects", "armorProperties", "radius"); Note("MapBuilding.Destruct", MethodOf("MapBuilding", "Destruct") != null); Need("ArmorProperties", "blastArmor", "blastTolerance"); Note("Warhead.Detonate", MethodOf("Missile", "Detonate", "Warhead") != null);
             if (building != null) foreach (var n in new[] { "wreckage", "wreckageSpawn" }) Note("Building." + n, Member(building, n) != null); if (scenery != null) Note("Scenery.destroyedPrefab", Member(scenery, "destroyedPrefab") != null);
             Need("FragmentManager", "ejectionSpeed", "mainDebris", "castPoint", "mainCollapser", "fragments", "collapseDust", "mainDebrisAppearanceTime", "mainDebrisVerticalOffset", "mainDebrisRiseAmount", "toppleSpeed"); Need("ParticleEffectManager", "i", "globalParticleSystems");
+            // Hangar doors, laser weapons, tires and the numbers of the guns (0.9.2).
+            Need("Hangar", "doors", "doorSpeed", "waitForOpenBeforeSpawn", "clearDistance", "spawnTransform", "lights", "movingSound", "movingVolume", "pitchMin", "pitchMax", "speedPitch", "doorState"); Need("HangarDoor", "transform", "openAngle", "openPos"); Need("HangarLighting", "lightRenderer", "light", "onlyAtNight");
+            Need("Laser", "beamRenderer", "color", "muzzleParticles", "hitEffectPrefab", "hitOffset", "hitTransform", "currentTargetTransform", "powerRatio", "fireStart", "fireSustained", "fireEnd", "volume", "pitch", "startPitchMultiplier", "pitchFallRate"); Need("Weapon", "currentTarget", "info");
+            Need("LandingGear", "foldSound", "foldVolume", "latchSound", "latchVolume", "skidVolumeFloor", "skidPitchMult"); Need("GameAssets", "wheelRollingRoad", "wheelSlidingRoad", "wheelRollingDirt", "wheelSlidingDirt"); Need("CameraStateManager", "cockpitRattle");
+            Need("WeaponInfo", "muzzleVelocity", "targetRequirements", "weaponPrefab", "airburstHeight", "boresight", "laserGuided", "missile", "bomb", "cargo", "troops", "sling"); Need("TargetRequirements", "maxRange", "minRange", "minAlignment", "minOwnerSpeed"); Need("PlayerSettings", "unitSystem"); Note("Missile.CalcRange", MethodOf("Missile", "CalcRange") != null);
+            Need("CombatHUD", "MissileUI", "BoresightUI", "BombingUI", "TurretUI", "LaserGuidedUI"); Need("HUDBoresightState", "projectedPosition", "targetPosition", "boresight", "line", "hint"); Need("HUDTurretState", "hint", "boresight", "turretCrosshairPrefab"); Need("HUDTurretCrosshair", "circle", "readinessCircle", "crosshair");
+            Need("HUDMissileState", "noShoot", "noEscapeMark", "maxDistImage", "minDistImage", "distSpanImage", "ladderImages", "maxRangeText", "minRangeText", "noEscapeRangeText", "targetText", "hint", "rMaxTransform", "rMinTransform", "rNETransform", "maxTargetDistTransform", "minTargetDistTransform", "targetDistSpan", "avgDistTransform", "outRangeTransform");
+            Need("HUDBombingState", "alignmentBar", "dropCountdown", "ccipFallTime", "ccrpFallTime", "upperMarker", "lowerMarker", "ccipPipper", "ccipLine", "ccrpCircle"); Need("HUDLaserGuidedState", "outerCircle", "innerCircle", "noShoot", "maxRangeText", "hint", "textAnchor");
             CanRecord = unit != null && registry != null && Member(registry, "allUnits") != null;
         }
 
@@ -335,6 +343,42 @@ namespace Debrief
                 if (own.Count == 0) m.Empty += all; else foreach (var w in own) m.Weapons.Add(all / own.Count);
             }
             return m;
+        }
+
+        /// <summary>Whether the player chose feet and knots. Nothing: the game does not say.</summary>
+        public static bool? ImperialUnits { get { var v = types.TryGetValue("PlayerSettings", out var t) ? Read(t, null, "unitSystem") : null; return v == null ? (bool?)null : Convert.ToInt32(v) == 1; } }
+
+        internal enum ArmKind { Other, Gun, Turret, Missile, Lased, Bomb }
+        /// <summary>What the sight of a weapon needs to know.</summary>
+        internal sealed class Weaponry
+        {
+            public ArmKind Kind; public float Max, Min, Align, Slowest, Muzzle, Burst; private readonly Component missile; private readonly MethodInfo reach; private readonly object[] asks = new object[6];
+            public Weaponry(Component missile) { this.missile = missile; reach = missile == null ? null : missile.GetType().GetMethod("CalcRange", Any); if (reach != null && reach.GetParameters().Length != 6) reach = null; }
+            /// <summary>How far it would fly if it were fired now, and from how far nobody could outrun it. The game works that out itself.</summary>
+            public float Reach(float speed, float from, float to, float far, float targetSpeed, out float sure)
+            {
+                sure = Max; if (reach == null) return Max;
+                try { asks[0] = speed; asks[1] = from; asks[2] = to; asks[3] = far; asks[4] = targetSpeed; asks[5] = 0f; float r = (float)reach.Invoke(missile, asks); sure = (float)asks[5]; return float.IsNaN(r) || r < 1f ? Max : r; }
+                catch (TargetInvocationException) { return Max; }
+            }
+        }
+        public static Weaponry ArmOf(string name)
+        {
+            if (Read(encyclopedia, null, "WeaponLookup") is IDictionary known)
+                foreach (var kind in known.Values)
+                {
+                    var info = Read(kind, "info"); if (IsGone(info) || Text(Read(info, "shortName")) != name && Text(Read(info, "weaponName")) != name) continue; bool Is(string what) => Read(info, what) is bool b && b;
+                    var need = Read(info, "targetRequirements"); var shot = Read(info, "weaponPrefab") as GameObject; var own = shot != null && missile != null ? shot.GetComponent(missile) : null; bool turns = Read(kind, "prefab") is GameObject g && g != null && Find(g, "Turret").GetEnumerator().MoveNext();
+                    return new Weaponry(own) { Kind = turns ? ArmKind.Turret : Is("boresight") ? ArmKind.Gun : Is("bomb") ? ArmKind.Bomb : Is("cargo") || Is("troops") || Is("sling") ? ArmKind.Other : Is("laserGuided") ? ArmKind.Lased : Is("missile") ? ArmKind.Missile : ArmKind.Other,
+                        Max = Value(need, "maxRange"), Min = Value(need, "minRange"), Align = Value(need, "minAlignment"), Slowest = Value(need, "minOwnerSpeed"), Muzzle = Value(info, "muzzleVelocity"), Burst = Value(info, "airburstHeight") };
+                }
+            return null;
+        }
+        /// <summary>The symbols that the game shows for a kind of weapon.</summary>
+        public static GameObject SymbolsOf(ArmKind kind)
+        {
+            var hud = types.TryGetValue("CombatHUD", out var t) ? Read(t, null, "i") : null; if (IsGone(hud)) return null; string name = kind == ArmKind.Gun ? "BoresightUI" : kind == ArmKind.Turret ? "TurretUI" : kind == ArmKind.Bomb ? "BombingUI" : kind == ArmKind.Lased ? "LaserGuidedUI" : kind == ArmKind.Missile ? "MissileUI" : "";
+            return name != "" && Read(hud, name) is GameObject g && g != null ? g : null;
         }
 
         private static readonly Dictionary<string, Func<float, string>> units = new Dictionary<string, Func<float, string>>();
@@ -614,6 +658,20 @@ namespace Debrief
             foreach (var c in list) if (c != null && Read(c, "enabled") is bool b && b) { Write(c.GetType(), c, "enabled", false); silenced.Add(c); }
         }
 
+        /// <summary>The hangars of the map. Those on ships belong to the match behind the replay, whose ships are hidden.</summary>
+        public static IEnumerable<Component> HangarsOnMap()
+        {
+            if (types.TryGetValue("Hangar", out var t)) foreach (var o in UnityEngine.Object.FindObjectsOfType(t)) if (o is Component c && (ship == null || c.GetComponentInParent(ship) == null)) yield return c;
+        }
+
+        /// <summary>What a laser weapon does right now: how strong it is (0 when it is off), whom it is aimed at, and where its beam ends, seen from there or in the world.</summary>
+        public static (float Power, uint Target, Vector3 End, bool Hits) BeamOf(Component laser)
+        {
+            if (!(Read(laser, "beamRenderer") is Renderer r) || r == null || !r.enabled) return (0f, 0, default, false);
+            var target = Read(laser, "currentTarget") as Component; bool aimed = target != null && Read(laser, "currentTargetTransform") is Transform own && own != null; var end = Vector(laser, "hitOffset");
+            return (Mathf.Clamp(Value(laser, "powerRatio"), 0.02f, 1f), aimed ? GameId(target) : 0, end, Read(laser, "hitTransform") is Transform h && h != null);
+        }
+
         /// <summary>Everything still standing in the scene, wrecks included.</summary>
         public static IEnumerable<Component> UnitsInScene()
         {
@@ -793,6 +851,18 @@ namespace Debrief
             {
                 var f = line.Split('\t');
                 if (f.Length == 3 && known.Contains(f[2]) && Read(known[f[2]], "prefab") is GameObject prefab && prefab != null) foreach (var g in Find(prefab, "Gun")) yield return g;
+            }
+        }
+
+        /// <summary>The laser weapons, in the same way.</summary>
+        public static IEnumerable<Component> LasersOf(GameObject model, string loadout)
+        {
+            foreach (var g in Find(model, "Laser")) yield return g;
+            if (loadout == "" || !(Read(encyclopedia, null, "WeaponLookup") is IDictionary known)) yield break;
+            foreach (var line in loadout.Split('\n'))
+            {
+                var f = line.Split('\t');
+                if (f.Length == 3 && known.Contains(f[2]) && Read(known[f[2]], "prefab") is GameObject prefab && prefab != null) foreach (var g in Find(prefab, "Laser")) yield return g;
             }
         }
 

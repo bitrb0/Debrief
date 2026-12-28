@@ -51,8 +51,9 @@ namespace Debrief
         /// </summary>
         private void Cabin(Vector3 origin)
         {
-            var k = rig.Subject; var perch = rig.Kind == CameraKind.Canopy && rig.Strike == null && k != null && k.AliveAt(time) ? rig.Perch : null; bool there = perch != null && perch.Value.At.x == 0f;
-            there = puppets.Look(there ? k : null); cabinOf = there ? k : null;
+            var k = rig.Subject; var perch = rig.Kind == CameraKind.Canopy && rig.Strike == null && k != null && k.AliveAt(time) ? rig.Perch : null; bool inside = perch != null && perch.Value.At.x == 0f;
+            // A camera on the outside looks in through the glass, and from there the game only draws a black shell with dead screens. So it gets the real cockpit as well.
+            bool there = puppets.Look(perch != null ? k : null); cabinOf = there ? k : null; there &= inside;
             if (lamp == null && there) { Light Lamp(string name, Color c, float range) { var l = new GameObject("Debrief " + name).AddComponent<Light>(); l.type = LightType.Point; l.color = c; l.range = range; l.shadows = LightShadows.None; return l; } lamp = Lamp("cabin lamp", new Color(1f, 0.1f, 0.05f), 3.5f); shine = Lamp("cabin screens", new Color(0.55f, 0.9f, 1f), 2.2f); }
             if (lamp == null) return; if (lamp.gameObject.activeSelf != there) { lamp.gameObject.SetActive(there); shine.gameObject.SetActive(there); } if (!there) return;
             var p = k.At(time); var rot = U.Q(p.Rot); var (at, eye) = perch.Value; float hour = rec.Skies.Count > 0 ? rec.SkyAt(time).Hour : 12f, day = Mathf.Clamp01(Mathf.Min(hour - 5f, 19f - hour) / 2f);
@@ -62,14 +63,20 @@ namespace Debrief
         }
         private void NoCabin() { if (puppets != null) puppets.Look(null); cabinOf = null; if (lamp != null) UnityEngine.Object.Destroy(lamp.gameObject); if (shine != null) UnityEngine.Object.Destroy(shine.gameObject); lamp = shine = null; }
 
-        private void NoInstruments() { NoCabin(); mirror?.Destroy(); mirror = null; noMirror = null; carried.Clear(); machines.Clear(); NoSeeker(); hudMostOf = null; }
+        private void NoInstruments() { bores.Clear(); arms.Clear(); rangeOf = null; NoCabin(); mirror?.Destroy(); mirror = null; noMirror = null; carried.Clear(); machines.Clear(); NoSeeker(); hudMostOf = null; }
 
         private Reading Read(Track k, Core.Pose p, Quaternion rot)
         {
             var turn = rot.eulerAngles; var into = Quaternion.Inverse(rot) * U.V(p.Vel); float speed = p.Vel.Length, load = 0f; for (int i = -2; i <= 2; i++) load += k.LoadFactor(time + i * 0.05f) * 0.2f;
             if (hudMostOf != k || time < hudMostAt) { hudMostOf = k; hudMost = 1f; for (float t = k.Start + 1f; t < time; t += 0.5f) hudMost = Mathf.Max(hudMost, k.LoadFactor(t)); }
             hudMost = Mathf.Max(hudMost, load); hudMostAt = time;
-            k.ControlsAt(time, out var c); bool gear = k.GearDown(time, out float since); var now = k.StatusAt(time); var (weapon, rounds) = now is Status w && w.Weapon != "" ? (w.Weapon, w.Rounds) : Guessed(k);
+            k.ControlsAt(time, out var c); bool gear = k.GearDown(time, out float since); var now = k.StatusAt(time); var (weapon, rounds) = Selected(k); Sight sight = default;
+            if (InCockpit) try
+                {
+                    sight = SightOf(k, p, weapon, rounds); float s = Screen.width / W; Vector2? Dot(bool there, Vector3 way) => there && Seen(way, out var at) ? new Vector2(at.x * s, Screen.height - at.y * s) : (Vector2?)null;
+                    sight.BoreAt = Dot(sight.Arm != null, sight.Bore); sight.LeadAt = Dot(sight.HasLead, sight.Lead); sight.FoeAt = Dot(sight.Aimed, sight.Foe); sight.ImpactAt = Dot(sight.HasImpact, sight.Impact);
+                }
+                catch (Exception e) { sight = default; if (sightTrouble++ < 3) Plugin.Log.LogWarning("The sight: " + e); }
             // The engine answers late to the throttle, and its heat with it.
             var m = MachineOf(k); float open = 0f; for (int i = 0; i < 12; i++) open += (k.ControlsAt(time - i * 0.12f, out var had) ? had.Throttle : c.Throttle) / 12f;
             float mass = m.Empty > 0f ? m.Empty + m.Fuel * (now != null && now.Value.Fuel >= 0f ? now.Value.Fuel : 1f) : 0f; if (mass > 0f) for (int i = 0; i < m.Weapons.Count; i++) if (!k.IsSpent(i, time)) mass += m.Weapons[i];
@@ -79,7 +86,7 @@ namespace Debrief
                 Heat = heat, Mass = mass, Shaft = m.Power > 0f, Push = mass <= 0f ? 0f : m.Power > 0f ? m.Power * 0.001f / mass : m.Thrust / (mass * 9.81f),
                 Speed = speed, Height = p.Pos.Y, OverGround = AboveGround(p), Climb = p.Vel.Y, Heading = turn.y, Pitch = -Mathf.DeltaAngle(0f, turn.x), Roll = turn.z, Angle = speed > 1f ? Mathf.Atan2(-into.y, into.z) * Mathf.Rad2Deg : 0f,
                 Load = load, MostLoad = hudMost, Mach = Mach(speed, p.Pos.Y), Throttle = c.Throttle, Brake = c.Brake, Axis = c.Axis, Fuel = now?.Fuel ?? -1f, Flares = now?.Flares ?? -1, Hour = rec.Skies.Count > 0 ? rec.SkyAt(time).Hour : float.NaN, Clock = time,
-                GearDown = gear, SinceGear = since, Drift = into, Weapon = weapon, Rounds = rounds, Sets = Sets(k), Contacts = Contacts(k, p, turn.y)
+                GearDown = gear, SinceGear = since, Drift = into, Weapon = weapon, Rounds = rounds, Sight = sight, Sets = Sets(k), Contacts = Contacts(k, p, turn.y)
             };
         }
 
@@ -139,7 +146,7 @@ namespace Debrief
             foreach (var u in rec.Tracks)
             {
                 if (u == k || !u.AliveAt(time)) continue;
-                bool threat = u.Kind == UnitKind.Missile && u.Target == k.Index; if (!threat && (u.Kind == UnitKind.Missile || u.Kind == UnitKind.Building || !Against(u, k))) continue;
+                bool threat = u.Kind == UnitKind.Missile && Warnings.Hunts(u, k, time); if (!threat && (u.Kind == UnitKind.Missile || u.Kind == UnitKind.Building || !Against(u, k))) continue;
                 var way = u.At(time).Pos - p.Pos; if (way.X * way.X + way.Z * way.Z > 1.6e9f || !threat && !Tracked(k, u)) continue;
                 contacts.Add((new Vector2(way.X * cos - way.Z * sin, way.X * sin + way.Z * cos), threat));
             }

@@ -28,17 +28,18 @@ namespace Debrief.Core
             float end = Math.Min(k.LastSample, float.IsNaN(k.DestroyedAt) ? k.LastSample : k.DestroyedAt);
             foreach (var m in rec.Tracks)
             {
-                if (m.Kind != UnitKind.Missile || m.Target != k.Index || m.Samples.Count < 2 || m.Side != "" && m.Side == k.Side) continue;
+                if (m.Kind != UnitKind.Missile || m.Target != k.Index && !m.Locks.Exists(l => l.Value == k.Index) || m.Samples.Count < 2 || m.Side != "" && m.Side == k.Side) continue;
                 string by = seeker(m); if (string.IsNullOrEmpty(by)) continue;
-                float until = Math.Min(end, Math.Min(m.LastSample, float.IsNaN(m.DestroyedAt) ? m.LastSample : m.DestroyedAt)), from = float.NaN, nearest = float.PositiveInfinity, nearestAt = 0f;
+                float until = Math.Min(end, Math.Min(m.LastSample, float.IsNaN(m.DestroyedAt) ? m.LastSample : m.DestroyedAt)), from = float.NaN, lost = 0f;
                 // One with a radar gives itself away as soon as that is on. The others have to be seen.
                 float seen = by == "SARH" ? float.PositiveInfinity : by == "ARH" ? 12000f : 5000f;
                 for (float t = m.Start; t <= until; t += 0.1f)
                 {
-                    float far = Vec3.Distance(m.At(t).Pos, k.At(t).Pos); if (float.IsNaN(from) && far < seen) from = t;
-                    if (far < nearest) { nearest = far; nearestAt = t; }
-                    // It went past and has lost its target.
-                    else if (!float.IsNaN(from) && t > nearestAt + 1.5f && far > nearest + 250f) { until = t; break; }
+                    bool after = Hunts(m, k, t); lost = after ? 0f : lost + 0.1f;
+                    if (float.IsNaN(from)) { if (after && Vec3.Distance(m.At(t).Pos, k.At(t).Pos) < seen) from = t; continue; }
+                    // It went past, a flare took it away, or it goes for somebody else now. It can come back only when the recording says so.
+                    if (lost < (m.Locks.Count > 0 ? 0.05f : 0.55f)) continue;
+                    if (t > from + 0.05f) Threats.Add(new Threat { From = from, To = t, Missile = m, Seeker = by }); from = float.NaN; if (m.Locks.Count == 0) { until = float.NaN; break; }
                 }
                 if (!float.IsNaN(from) && until > from + 0.05f) Threats.Add(new Threat { From = from, To = until, Missile = m, Seeker = by });
             }
@@ -58,6 +59,17 @@ namespace Debrief.Core
                 }
             }
             Pings.Sort((a, b) => a.T.CompareTo(b.T)); Threats.Sort((a, b) => a.From.CompareTo(b.From));
+        }
+
+        /// <summary>
+        /// Whether a missile is really after somebody at this moment. Since 0.9.2 the recording says so. Before, it only named the last target, so then the
+        /// way the missile flies has to tell: one that goes past, or away from them, is after nobody.
+        /// </summary>
+        public static bool Hunts(Track m, Track k, float t)
+        {
+            if (!m.AliveAt(t) || !k.ExistsAt(t)) return false; if (m.LockedOn(k.Index, t) is bool known) return known; if (m.Target != k.Index) return false;
+            var a = m.At(t); var b = k.At(t); var way = b.Pos - a.Pos; float far = way.Length; if (far < 5f || t < m.Start + 1.2f) return true;
+            return Vec3.Dot(a.Vel - b.Vel, way) > 0f && Vec3.Dot(a.Vel.Normalized, way * (1f / far)) > (far < 400f ? 0.1f : 0.35f);
         }
 
         /// <summary>The pings after one moment and up to another.</summary>
