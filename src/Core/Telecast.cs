@@ -311,7 +311,9 @@ namespace Debrief.Core
             if (!k.IsFlyer) return null;
             foreach (var ship in rec.Tracks)
             {
-                if (ship.Kind != UnitKind.Ship || ship.Size < 60f || ship.Samples.Count == 0 || !ship.ExistsAt(from) || !(Vec3.Distance(ship.At(from).Pos, k.At(from).Pos) < 3000f || Vec3.Distance(ship.At(to).Pos, k.At(to).Pos) < 3000f)) continue;
+                if (ship.Kind != UnitKind.Ship || ship.Size < 60f || ship.Samples.Count == 0) continue;
+                // The first snapshot is a moment after the recording begins, and a shot that starts with the recording starts before it.
+                float begin = Math.Max(from, Math.Max(ship.Start, k.Start)); if (begin > from + 1f && k.Start <= from || !ship.ExistsAt(begin) || !(Vec3.Distance(ship.At(begin).Pos, k.At(begin).Pos) < 3000f || Vec3.Distance(ship.At(to).Pos, k.At(to).Pos) < 3000f)) continue;
                 bool Over(Vec3 p) => Math.Abs(p.Z) < ship.Size * 0.55f && Math.Abs(p.X) < ship.Size * 0.2f && p.Y > 1f && p.Y < 70f;
                 // Somewhere around this time it stands there, or rolls so slowly that it cannot be flying.
                 float deck = float.NaN;
@@ -319,7 +321,7 @@ namespace Debrief.Core
                 if (float.IsNaN(deck)) continue;
                 var way = new List<Vec3>(); int steps = 0; for (float t = from; t <= to; t += 0.25f) { steps++; var p = On(ship, k, t); if (Over(p) && Math.Abs(p.Y - deck) < 1.5f) way.Add(p); }
                 if (way.Count < 6 || way.Count < steps * 0.12f) continue;
-                var others = rec.Tracks.Where(o => o != k && o != ship && (o.IsFlyer || o.Kind == UnitKind.Vehicle) && o.ExistsAt(from) && Over(On(ship, o, from))).Select(o => (On(ship, o, from), o.Size)).ToList();
+                var others = rec.Tracks.Where(o => o != k && o != ship && (o.IsFlyer || o.Kind == UnitKind.Vehicle) && o.ExistsAt(begin) && Over(On(ship, o, begin))).Select(o => (On(ship, o, begin), o.Size)).ToList();
                 float best = float.MinValue; var found = default(Vec3); int look = (int)(from * 7f) + k.Index * 13, n = 0;
                 foreach (float u in new[] { 0f, 0.25f, 0.5f, 0.75f, 1f })
                     foreach (float ahead in new[] { 0f, 14f, 28f })

@@ -206,7 +206,12 @@ namespace Debrief
             }
         }
 
-        private void FindLasers(Seen s) { s.Lasers = new List<Component>(GameBridge.Find(s.Unit.gameObject, "Laser")).ToArray(); s.Lit = new bool[s.Lasers.Length]; }
+        private int watched;
+        private void FindLasers(Seen s)
+        {
+            s.Lasers = GameBridge.LasersOf(s.Unit).ToArray(); s.Lit = new bool[s.Lasers.Length];
+            if (s.Lasers.Length > 0 && s.Flies && watched++ < 20) Plugin.Log.LogInfo("Watching " + s.Lasers.Length + " laser" + (s.Lasers.Length == 1 ? "" : "s") + " on " + GameBridge.NameOf(s.Unit) + ".");
+        }
 
         private void Beams(Seen s, bool down, Vector3 origin)
         {
@@ -227,6 +232,8 @@ namespace Debrief
                 if (s.Loadout == "") return;
                 writer.SetLoadout(s.Track, s.Loadout); FindLasers(s);
             }
+            // After a landing the game may hang on new ones.
+            if (Array.Exists(s.Lasers, l => l == null) && !Array.Exists(s.Lit, l => l)) FindLasers(s);
             if (s.Weapons.Count == 0) return;
             var bits = new byte[(s.Weapons.Count + 7) / 8];
             for (int i = 0; i < s.Weapons.Count; i++) if (s.Weapons[i] == null || !s.Weapons[i].activeSelf) bits[i / 8] |= (byte)(1 << i % 8);

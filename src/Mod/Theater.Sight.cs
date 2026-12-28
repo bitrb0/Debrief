@@ -85,9 +85,10 @@ namespace Debrief
 
         /// <summary>The selected weapon and how to aim it, in the style of the gun camera.</summary>
         /// <param name="corner">Where the name of the weapon goes: its right end, or nothing if the display has it already.</param>
+        private Sight aimedNow;
         private void Aiming(Track k, Core.Pose p, Vector2 nose, bool ahead, Vector2? corner)
         {
-            var (name, rounds) = Selected(k); if (name == "") return; var s = SightOf(k, p, name, rounds); float big = smallPrint ? 0.62f : 1f; var plain = hudColor; var good = new Color(0.45f, 1f, 0.55f, plain.a); var warn = new Color(1f, 0.72f, 0.3f, plain.a);
+            var (name, rounds) = Selected(k); aimedNow = default; if (name == "") return; var s = aimedNow = SightOf(k, p, name, rounds); float big = smallPrint ? 0.62f : 1f; var plain = hudColor; var good = new Color(0.45f, 1f, 0.55f, plain.a); var warn = new Color(1f, 0.72f, 0.3f, plain.a);
             if (corner is Vector2 c)
             {
                 bool empty = rounds == 0; hudColor = empty ? Hostile : plain; Say(c.x, c.y, name.ToUpperInvariant() + (rounds >= 0 ? "  " + rounds : ""), 2);
@@ -145,9 +146,27 @@ namespace Debrief
                     Say(x + 15f, high, "MAX " + Measure.Range(s.Max).ToUpperInvariant(), 0, 0.85f); if (s.Arm.Min > 1f) Say(x + 15f, low, "MIN " + Measure.Range(s.Arm.Min).ToUpperInvariant(), 0, 0.85f);
                     if (s.Sure > s.Arm.Min && s.Sure < s.Max * 0.9f) { float y = At(s.Sure); Stroked(new Vector2(x, y), new Vector2(x, low), 4.5f, 0.75f); Stroked(new Vector2(x - 7f, y), new Vector2(x + 7f, y), 2f); if (y - high > 22f && low - y > 22f) Say(x + 15f, y, "NEZ", 0, 0.85f); }
                     float now = At(s.Far); hudColor = s.Good ? good : warn; Stroked(new Vector2(x - 4f, now), new Vector2(x - 17f, now - 8f), 2.6f); Stroked(new Vector2(x - 4f, now), new Vector2(x - 17f, now + 8f), 2.6f); Say(x - 23f, now, Measure.Range(s.Far).ToUpperInvariant(), 2); hudColor = plain;
-                    if (ahead) Hint(nose + new Vector2(0, (smallPrint ? 78f * glass : 120f))); break;
+                    // In Nose this stands at the target itself, as long as that is in the picture.
+                    if (ahead && (smallPrint || !Seen(s.Foe, out var foe) || foe.x < 40 || foe.x > W - 40 || foe.y < 40 || foe.y > viewH - 40)) Hint(nose + new Vector2(0, (smallPrint ? 78f * glass : 120f))); break;
                 }
             }
+        }
+
+        /// <summary>What stands at the target itself in the Nose camera: that it is the target, whether a missile would reach it, and when those that are on their way get there.</summary>
+        private void Targeted(Track k, Track foe, Vector2 at, float r)
+        {
+            // Corners outside of the box, so that it can't be mistaken for one of the others.
+            float o = r + 7f; foreach (int x in new[] { -1, 1 }) foreach (int y in new[] { -1, 1 }) { var c = at + new Vector2(x * o, y * o); Stroked(c, c - new Vector2(x * 11f, 0), 2.8f); Stroked(c, c - new Vector2(0, y * 11f), 2.8f); }
+            Say(at.x, at.y - r - 47f, "TGT", 1); var was = hudColor; float line = at.y + r + 47f; var s = aimedNow;
+            if (s.Arm != null && s.Aimed && !s.GearDown && (s.Arm.Kind == GameBridge.ArmKind.Missile || s.Arm.Kind == GameBridge.ArmKind.Lased) && s.Hint != "") { hudColor = s.Good ? new Color(0.45f, 1f, 0.55f, was.a) : new Color(1f, 0.72f, 0.3f, was.a); Say(at.x, line, s.Hint, 1); line += 26f; }
+            float soonest = float.MaxValue; int flying = 0; var there = foe.At(time);
+            foreach (var m in rec.Tracks)
+            {
+                if (m.Kind != UnitKind.Missile || m.Owner != k.Index || !m.AliveAt(time) || !(m.LockedOn(foe.Index, time) ?? m.Target == foe.Index)) continue;
+                var q = m.At(time); var way = there.Pos - q.Pos; float far = way.Length, close = Vec3.Dot(q.Vel - there.Vel, way.Normalized); if (close < 20f) continue; flying++; soonest = Mathf.Min(soonest, far / close);
+            }
+            if (flying > 0 && soonest < 200f) { hudColor = new Color(0.88f, 1f, 0.88f, was.a); Say(at.x, line, "MSL" + (flying > 1 ? " x" + flying : "") + "  " + soonest.ToString("0") + " s", 1); }
+            hudColor = was;
         }
     }
 }

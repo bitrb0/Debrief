@@ -626,6 +626,28 @@ static class Tests
             for (float t = 3.05f; t < 4.9f; t += 0.007f) { var at = piece.Path.At(t); off = Math.Max(off, Vec3.Distance(at.Pos, new Vec3(0, 500 - 4.9f * (t - 3) * (t - 3), 600 + 180 * (t - 3)))); turned = Math.Max(turned, Quat.AngleDegrees(at.Rot, Euler(0, 0, 500 * (t - 3)))); }
             Check(off < .1f && turned < 2f, $"and tumbles smoothly ({off:0.00} m, {turned:0.0} degrees off)");
         }
+        // A friend's missile is shown sixty metres late, and the game says exactly where it went off.
+        {
+            var late = new Recording { Duration = 20 }; var m = new Track { Index = 0, Kind = UnitKind.Missile, DestroyedAt = 10.1f, RemovedAt = 10.2f }; late.Tracks.Add(m);
+            for (float t = 0; t < 10.15f; t += 0.05f) m.Samples.Add(new Sample { T = t, Pos = new Vec3(0, 5000, 1000 * t - 60), Rot = Quat.Identity });
+            late.Detonations.Add(new Detonation { T = 10.03f, Missile = 0, Place = new Vec3(5, 5000, 10030) }); int moved = Arrival.Fit(late); float most = 0, least = 9999; for (float t = 1; t < 10; t += 0.05f) { float v = Vec3.Distance(m.At(t + 0.05f).Pos, m.At(t).Pos) / 0.05f; most = Math.Max(most, v); least = Math.Min(least, v); }
+            Check(moved == 1 && Vec3.Distance(m.At(10.03f).Pos, new Vec3(5, 5000, 10030)) < .1f && Math.Abs(m.DestroyedAt - 10.03f) < 1e-3 && m.LastSample <= 10.031f, "a missile ends where it went off");
+            Check(most < 1130 && least > 990 && Vec3.Distance(m.At(2).Pos, new Vec3(0, 5000, 1940)) < .1f, $"without a jump ({least:0} to {most:0} m/s)");
+            var wild = new Recording(); var w = new Track { Kind = UnitKind.Missile }; for (float t = 0; t < 5; t += 0.05f) w.Samples.Add(new Sample { T = t, Pos = new Vec3(0, 0, 300 * t), Rot = Quat.Identity }); wild.Tracks.Add(w); wild.Detonations.Add(new Detonation { T = 4.97f, Missile = 0, Place = new Vec3(0, 0, 9000) }); Arrival.Fit(wild); Near(w.At(4.9f).Pos.Z, 1470, 1, "one that is far off for another reason stays where it was");
+        }
+        // The voice in the cockpit.
+        {
+            var k = new Track { Index = 0, Kind = UnitKind.Aircraft }; float z = 0;
+            for (float t = 0; t <= 60; t += 0.05f) { float v = t < 20 ? 100 : t < 40 ? 200 : 350; z += v * 0.05f; k.Samples.Add(new Sample { T = t, Pos = new Vec3(0, 1000, z), Rot = Euler(t > 10 && t < 12 || t > 13 && t < 14 ? 20 : 3, 0, 0), Flags = t < 30 ? SampleFlags.GearDown : 0 }); }
+            k.States.Add(new Status { T = 1, Fuel = .5f }); k.States.Add(new Status { T = 50, Fuel = .09f }); k.States.Add(new Status { T = 51, Fuel = .08f });
+            var piece = new Piece { Name = "engine_L#0" }; piece.States.Add(new Piece.State { T = 52, Health = 60 }); piece.States.Add(new Piece.State { T = 55, Health = 10 }); k.Pieces.Add(piece);
+            var limits = new Callouts.Limits { StallAngle = 15, Overspeed = 340, GearSpeed = 139, Fuel = 10, Fold = 3 }; var e = new Callouts.Engine(); e.Needs.Add(("engine_L#0", 1, 30)); limits.Engines.Add(e); var other = new Callouts.Engine { Sums = true }; other.Needs.Add(("engine_L#0", 1.5f, 80)); limits.Engines.Add(other); var fine = new Callouts.Engine(); fine.Needs.Add(("engine_R#0", 1, 30)); limits.Engines.Add(fine);
+            var c = new Callouts(k, limits); string said = string.Join(" ", c.Calls.Select(x => x.Voice + "@" + x.T.ToString("0"))); Check(said == "Stall@10 RaiseGear@20 Overspeed@40 LowFuel@50 Engine@55 Engine@55", "the voice speaks when the game's would: " + said);
+            Check(c.Horn.Count == 2 && c.Sounds(11) && !c.Sounds(12.5f) && c.Sounds(13.5f), "and the horn sounds for as long as the wing stalls"); Check(new Callouts(k, new Callouts.Limits()).Calls.Count == 0, "without limits it says nothing");
+            Near(Callouts.Attack(k.At(5)), 3, .1, "angle of attack");
+            float Loud(float hertz, int from) { var d = new float[48000]; for (int i = 0; i < d.Length; i++) d[i] = .3f * (float)Math.Sin(i * hertz * 2 * Math.PI / 48000); new Radio().Work(d, 1, 48000, 1f); Check(d.All(x => Math.Abs(x) < 1.6f), "no blast"); return (float)Math.Sqrt(d.Skip(from).Average(x => (double)x * x)); }
+            float mid = Loud(1200, 9000), low = Loud(90, 9000), high = Loud(12000, 9000); Check(mid > .15f && mid < .45f && low < mid * .5f && high < mid * .35f, $"an intercom has no lows and no highs ({low:0.00} {mid:0.00} {high:0.00})"); var quiet = new float[4800]; new Radio().Work(quiet, 2, 48000, 1f); Check(quiet.All(x => x == 0), "and is silent when nobody speaks");
+        }
         // A sound file of the player's own.
         {
             string path = Path.GetTempFileName(); using (var o = new BinaryWriter(File.Create(path))) { void W(string t) => o.Write(System.Text.Encoding.ASCII.GetBytes(t)); W("RIFF"); o.Write(36 + 8); W("WAVE"); W("LIST"); o.Write(2); o.Write((short)0); W("fmt "); o.Write(16); o.Write((short)1); o.Write((short)2); o.Write(44100); o.Write(176400); o.Write((short)4); o.Write((short)16); W("data"); o.Write(8); foreach (short v in new short[] { 16384, 16384, -32768, 0 }) o.Write(v); }

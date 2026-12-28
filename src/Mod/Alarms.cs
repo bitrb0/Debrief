@@ -7,7 +7,8 @@ namespace Debrief
 {
     /// <summary>
     /// The warnings a pilot hears and sees: radars that sweep over the aircraft, the alarm for each kind of missile, and the voice that
-    /// warns of the ground. The sounds are the game's own. They play inside the cockpit, so nothing from outside muffles them.
+    /// warns of the ground, a stall, too much speed, the gear, little fuel and a dead engine. The sounds are the game's own. They play inside the
+    /// cockpit, so nothing from outside muffles them. The Nose camera hears them through the intercom.
     /// </summary>
     internal sealed class Alarms
     {
@@ -18,6 +19,9 @@ namespace Debrief
         private readonly Recording rec; private readonly Puppets puppets; private readonly Func<string, AudioClip> clip;
         private readonly Dictionary<Track, Warnings> known = new Dictionary<Track, Warnings>(); private readonly Dictionary<string, Warnings.Radar> radars = new Dictionary<string, Warnings.Radar>(); private readonly Dictionary<string, string> steers = new Dictionary<string, string>();
         private readonly Dictionary<string, AudioSource> loops = new Dictionary<string, AudioSource>(); private readonly AudioSource beeps, voice, calls; private readonly Func<string, AudioSource> speaker;
+        private readonly List<Tape> tapes = new List<Tape>(); private AudioSource horn; private readonly Queue<AudioClip> waiting = new Queue<AudioClip>(); private float lowered = -99f;
+        private sealed class Talk { public Callouts When; public Callouts.Limits Limits; public readonly Dictionary<string, AudioClip> Sounds = new Dictionary<string, AudioClip>(); public readonly List<AudioClip> Engines = new List<AudioClip>(); }
+        private readonly Dictionary<Track, Talk> talks = new Dictionary<Track, Talk>();
         private float told = -99f, spoken = -99f, looked = -99f, urgent; private Track lookedFor; private readonly HashSet<Track> announced = new HashSet<Track>();
 
         /// <summary>What the lights in the cockpit show now.</summary>
@@ -27,10 +31,42 @@ namespace Debrief
         public Alarms(Recording rec, Puppets puppets, Func<string, AudioSource> speaker, Func<string, AudioClip> clip)
         {
             this.rec = rec; this.puppets = puppets; this.clip = clip; this.speaker = speaker;
-            AudioSource Own(string name, string group) { var s = speaker(name); s.spatialBlend = 0f; s.bypassListenerEffects = true; s.outputAudioMixerGroup = GameBridge.MixerNamed(group); return s; }
+            AudioSource Own(string name, string group) { var s = speaker(name); s.spatialBlend = 0f; s.bypassListenerEffects = true; s.outputAudioMixerGroup = GameBridge.MixerNamed(group); Taped(s); return s; }
             beeps = Own("Radar warning", "RadarWarningMixer"); voice = Own("Warning voice", "InterfaceMixer"); calls = Own("Missile alert", "MissileAlertMixer");
             int found = 0; foreach (var n in names.Values) if (clip(n.Alarm) != null) found++; bool pings = clip("radarblip2") != null && clip("radarblip_detected") != null;
             Plugin.Log.LogInfo("Warnings in the Nose and Cockpit cameras: radar " + (pings ? "yes" : "MISSING") + ", missile alarms " + found + " of " + names.Count + ", voice " + (clip("terrain") != null ? "yes" : "MISSING") + ".");
+        }
+
+        private AudioSource Taped(AudioSource s) { var t = s.gameObject.AddComponent<Tape>(); t.enabled = false; tapes.Add(t); return s; }
+
+        private Talk TalkOf(Track k)
+        {
+            if (talks.TryGetValue(k, out var x)) return x; x = talks[k] = new Talk { Limits = new Callouts.Limits() };
+            if (Model(k) is GameObject m && m != null) try { x.Limits = GameBridge.LimitsOf(m, x.Sounds, x.Engines); } catch (Exception e) { Plugin.Log.LogWarning("The cockpit voice of " + k.TypeLabel + " says less: " + e.Message); }
+            x.When = new Callouts(k, x.Limits); var l = x.Limits;
+            Plugin.Log.LogInfo("Cockpit voice of " + k.TypeLabel + ": stall above " + l.StallAngle.ToString("0") + " degrees, overspeed above " + l.Overspeed.ToString("0") + " m/s, gear up above " + l.GearSpeed.ToString("0") + " m/s, fuel below " + l.Fuel.ToString("0") + "%, " + l.Engines.Count + " engines, sounds: " + string.Join(" ", x.Sounds.Keys) + ". In this flight it speaks " + x.When.Calls.Count + " times.");
+            return x;
+        }
+
+        /// <summary>The voice and the stall horn.</summary>
+        private void Speak(Track k, float t, float dt, bool jumped, float volume, float tempo, float over)
+        {
+            var x = TalkOf(k); AudioClip Of(string key) => x.Sounds.TryGetValue(key, out var c) ? c : null;
+            bool stalls = x.When.Sounds(t) && Of("horn") != null;
+            if (stalls && horn == null) { horn = Taped(speaker("Stall horn")); horn.spatialBlend = 0f; horn.loop = true; horn.bypassListenerEffects = true; horn.outputAudioMixerGroup = voice.outputAudioMixerGroup; }
+            if (stalls) { if (horn.clip != Of("horn")) horn.clip = Of("horn"); horn.volume = 0.5f * volume; horn.pitch = tempo; if (!horn.isPlaying) horn.Play(); } else if (horn != null && horn.isPlaying) horn.Stop();
+            if (jumped || dt <= 0f) { if (jumped) { waiting.Clear(); lowered = -99f; } return; }
+            foreach (var c in x.When.Between(t - dt, t))
+            {
+                var words = c.Voice == Callouts.Voice.Engine ? c.Number < x.Engines.Count ? x.Engines[c.Number] : null : Of(c.Voice == Callouts.Voice.Stall ? "stall" : c.Voice == Callouts.Voice.Overspeed ? "overspeed" : c.Voice == Callouts.Voice.RaiseGear ? "raise" : "fuel");
+                if (words != null && waiting.Count < 4) waiting.Enqueue(words);
+            }
+            // Low, slow, sinking and without power, but the wheels are still up.
+            if (t < lowered) lowered = -99f;
+            if (t - lowered > 60f && over < 30f && Of("lower") is AudioClip gear && !k.GearDown(t, out float since) && since > x.Limits.Fold)
+            { var v = k.At(t).Vel; if (v.Y < -0.5f && v.Length < x.Limits.Takeoff * 1.5f && k.ControlsAt(t, out var hand) && hand.Throttle < 0.5f) { lowered = t; waiting.Enqueue(gear); } }
+            // One after the other, as in the game. Two voices at once can't be understood.
+            if (waiting.Count > 0 && !voice.isPlaying) { voice.pitch = tempo; voice.PlayOneShot(waiting.Dequeue(), volume); }
         }
 
         private GameObject Model(Track k) => puppets.Models.TryGetValue(k.ModelKey, out var m) ? m : null;
@@ -63,8 +99,10 @@ namespace Debrief
 
         /// <param name="k">The aircraft that the camera sits in, or nothing.</param>
         /// <param name="over">How high it is above the ground.</param>
-        public void Show(Track k, float t, float dt, bool jumped, float pace, float volume, float over, Vector3 origin)
+        /// <param name="nose">In the Nose camera, which hears it all through the intercom.</param>
+        public void Show(Track k, float t, float dt, bool jumped, float pace, float volume, float over, Vector3 origin, bool nose)
         {
+            foreach (var x in tapes) if (x != null && x.enabled != nose) x.enabled = nose;
             Missile = Terrain = false; if (k == null || !k.AliveAt(t)) { Quiet(); return; }
             var w = Of(k); bool heard = volume > 0.01f && pace > 0f && pace < 4.1f;
             Missile = w.Incoming(t) && Warnings.Lit(t);
@@ -83,9 +121,10 @@ namespace Debrief
                 }
                 loops.TryGetValue(n.Key, out var loop);
                 if (!on) { if (loop != null && loop.isPlaying) loop.Stop(); continue; }
-                if (loop == null) { if (!(clip(n.Value.Alarm) is AudioClip sound)) continue; loops[n.Key] = loop = speaker("Alarm " + n.Key); loop.spatialBlend = 0f; loop.loop = true; loop.clip = sound; loop.bypassListenerEffects = true; loop.outputAudioMixerGroup = calls.outputAudioMixerGroup; }
+                if (loop == null) { if (!(clip(n.Value.Alarm) is AudioClip sound)) continue; loops[n.Key] = loop = Taped(speaker("Alarm " + n.Key)); loop.spatialBlend = 0f; loop.loop = true; loop.clip = sound; loop.bypassListenerEffects = true; loop.outputAudioMixerGroup = calls.outputAudioMixerGroup; }
                 loop.volume = 0.8f * volume; loop.pitch = tempo; if (!loop.isPlaying) { loop.time = 0f; loop.Play(); }
             }
+            Speak(k, t, dt, jumped, volume, tempo, over);
             if (jumped || dt <= 0f) return;
             foreach (var p in w.Between(t - dt, t))
             {
@@ -94,7 +133,7 @@ namespace Debrief
                 told = Time.unscaledTime; string name = p.Tone == Warnings.Tone.New ? "radarblip2" : p.Tone == Warnings.Tone.Aimed ? "radarblip_targeted" : p.Tone == Warnings.Tone.Seen ? "radarblip_detected" : "radarblip_undectected";
                 if (clip(name) is AudioClip blip) { beeps.pitch = tempo; beeps.PlayOneShot(blip, volume); }
             }
-            if (Terrain && urgent > 2f && (Time.unscaledTime - spoken > 15f) && clip("terrain") is AudioClip words) { spoken = Time.unscaledTime; voice.PlayOneShot(words, volume); }
+            if (Terrain && urgent > 2f && (Time.unscaledTime - spoken > 15f) && clip("terrain") is AudioClip words) { spoken = Time.unscaledTime; waiting.Enqueue(words); }
         }
 
         private static bool Hidden(Track from, Track to, float t, Vector3 origin) =>
@@ -116,7 +155,15 @@ namespace Debrief
             }
         }
 
-        private void Quiet() { foreach (var l in loops.Values) if (l.isPlaying) l.Stop(); if (beeps.isPlaying) beeps.Stop(); if (calls.isPlaying) calls.Stop(); if (voice.isPlaying) voice.Stop(); announced.Clear(); }
+        private void Quiet() { foreach (var l in loops.Values) if (l.isPlaying) l.Stop(); if (beeps.isPlaying) beeps.Stop(); if (calls.isPlaying) calls.Stop(); if (voice.isPlaying) voice.Stop(); if (horn != null && horn.isPlaying) horn.Stop(); waiting.Clear(); announced.Clear(); }
         public void Mute() { Missile = Terrain = false; Quiet(); }
+    }
+
+    /// <summary>Makes a sound come out of an intercom.</summary>
+    internal sealed class Tape : MonoBehaviour
+    {
+        private readonly Radio radio = new Radio(); private volatile int rate = 48000;
+        private void Awake() { rate = Mathf.Max(8000, AudioSettings.outputSampleRate); }
+        private void OnAudioFilterRead(float[] data, int channels) => radio.Work(data, channels, rate, 0.7f);
     }
 }

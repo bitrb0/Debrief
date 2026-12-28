@@ -91,6 +91,7 @@ namespace Debrief.Core
             while (!rec.Complete && (b = ReadBlock(file)) != null) ReadOps(b, rec);
             foreach (var t in rec.Tracks) if (t.Samples.Count > 0) rec.Duration = Math.Max(rec.Duration, t.LastSample);
             rec.Tracers.Sort((x, y) => x.Start.CompareTo(y.Start));
+            Arrival.Fit(rec);
             return rec;
         }
 

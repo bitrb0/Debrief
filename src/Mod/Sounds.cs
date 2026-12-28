@@ -98,7 +98,7 @@ namespace Debrief
         /// <summary>What the warning lights of the cockpit show now.</summary>
         public (bool Missile, bool Terrain) Lights => alarms != null ? (alarms.Missile, alarms.Terrain) : (false, false);
 
-        // ---- the pilot, in the nose camera ----
+        // ---- the pilot, in the nose and cockpit cameras ----
 
         private Breath breath; private AudioSource mask, bedCalm, bedFast; private AudioClip[][] rounds; private int playing = -1; private float ease;
         private int muffled = -1;
@@ -114,8 +114,10 @@ namespace Debrief
         /// What the recorder in the nose hears: the pilot in the mask, and the noise of the cockpit around them, both from a real recording.
         /// The noise grows with the speed and the load. A jump into the middle of a breath begins in the middle of it.
         /// </summary>
-        private void Breathe(Breath of, float speed, float t, bool on, float pace, float volume)
+        private void Breathe(Breath of, float speed, float t, bool on, float pace, float volume, bool seated)
         {
+            // In the seat the engines and the wind are there already, so the breath steps back a little and the noise of the recording a lot.
+            float bed = seated ? 0.35f : 0.85f; if (seated) volume *= 0.8f;
             if (of != breath) { breath = of; playing = -1; if (mask != null) mask.Stop(); }
             bool hear = of != null && on && pace <= 2.1f;
             if (mask == null)
@@ -127,7 +129,7 @@ namespace Debrief
                 bedCalm.clip = Recorded("bed calm"); bedFast.clip = Recorded("bed fast"); bedCalm.loop = bedFast.loop = true;
             }
             float load = hear ? of.Load(t) : 1f, hard = Mathf.Clamp01(Mathf.InverseLerp(110f, 330f, speed) * 0.8f + Mathf.InverseLerp(2f, 7f, load) * 0.5f);
-            Bed(bedCalm, hear ? Mathf.Sqrt(1f - hard) * 0.85f * volume : 0f); Bed(bedFast, hear ? Mathf.Sqrt(hard) * 0.85f * volume : 0f);
+            Bed(bedCalm, hear ? Mathf.Sqrt(1f - hard) * bed * volume : 0f); Bed(bedFast, hear ? Mathf.Sqrt(hard) * bed * volume : 0f);
             int now = hear ? of.At(t) : -1; var p = now >= 0 ? of.Puffs[now] : default;
             if (now < 0) { if (mask.isPlaying) { mask.volume = Mathf.MoveTowards(mask.volume, 0f, Time.unscaledDeltaTime * 12f); if (mask.volume <= 0f || !hear) mask.Stop(); } playing = -1; return; }
             var clip = rounds[(int)p.Kind][p.Clip]; float into = t - p.T;
@@ -157,7 +159,7 @@ namespace Debrief
         /// <param name="seat">The aircraft in whose cockpit the listener sits, if any.</param>
         /// <param name="shown">Whoever the camera follows. What hits this one is heard.</param>
         /// <param name="attached">Whether the camera is fixed to it, so that a hit is felt through the metal.</param>
-        /// <param name="pilot">Whose breath is heard, in the nose camera of an aircraft.</param>
+        /// <param name="pilot">Whose breath is heard, in the nose and cockpit cameras of an aircraft.</param>
         /// <param name="nose">In the nose camera, where everything outside is a little muffled.</param>
         /// <param name="warned">Whose warnings are heard: the aircraft that the camera is in.</param>
         /// <param name="over">How high that one is above the ground.</param>
@@ -201,8 +203,8 @@ namespace Debrief
                 if (!quiet && v.Out.isPlaying && v.Out.volume > 0.01f) { v.Out.volume = Mathf.MoveTowards(v.Out.volume, 0f, Time.unscaledDeltaTime * 20f); if (v.Out.volume > 0.01f) continue; }
                 v.Out.Stop(); v.Track = null; v.Loop = null;
             }
-            Breathe(pilot, shown != null ? U.V(shown.At(t).Vel).magnitude : 0f, t, !quiet, pace, volume);
-            try { alarms?.Show(warned, t, dt, jumped, pace, volume, over, origin); }
+            Breathe(pilot, shown != null ? U.V(shown.At(t).Vel).magnitude : 0f, t, !quiet, pace, volume, seat != null);
+            try { alarms?.Show(warned, t, dt, jumped, pace, volume, over, origin, nose); }
             catch (Exception e) { Plugin.Log.LogWarning("The warnings in the cockpit are off: " + e); alarms.Mute(); alarms = null; }
             try { wheels?.Show(near, warned, t, dt, jumped, pace, volume, origin); }
             catch (Exception e) { Plugin.Log.LogWarning("The wheels are silent: " + e); wheels.Mute(); wheels = null; }

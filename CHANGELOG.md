@@ -6,7 +6,8 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 
 | Version | Date (US Eastern) | Recording format | Main change | Result in the game |
 | --- | --- | --- | --- | --- |
-| 0.9.2 | 28 Dec 2026 | 10 | Gunsights and selected weapon in Nose and Cockpit, hangar doors, lasers, sounds of wheels and gear, clearer Tactical markers and map | Not yet tested in the game |
+| 0.9.3 | 28 Dec 2026 | 10 | Cockpit voice, missiles that end where they hit, breathing in Cockpit, marked target in Nose, lasers recorded | Not yet tested in the game |
+| 0.9.2 | 28 Dec 2026 | 10 | Gunsights and selected weapon in Nose and Cockpit, hangar doors, lasers, sounds of wheels and gear, clearer Tactical markers and map | Mostly passed, 15 of 17 checks; Medusa's laser was not recorded, no screen in the VT-7, helmets and roof cut open in the Medusa's cabin, a friend's missile ended behind the aircraft it hit, TV camera in the water at the start of Dustbowl |
 | 0.9.1 | 28 Dec 2026 | 9 | Fixes from the first multiplayer match, real breathing, a director that notices when its view is blocked | Passed almost everything, breathing included; false missile alarms, silence behind supersonic jets, hangar doors stood still, no lasers, dark cockpit screens in some Canopy cameras. The multiplayer fixes are still to be tested |
 | 0.9.0 | 28 Dec 2026 | 9 | Nuclear explosions with mushroom cloud, shock wave, burnt land and collapsing buildings, forward and in reverse | Mostly passed, also in a first multiplayer match; a guest's recording opened on the wrong map, cameras stayed at the hangar after a respawn, smoke froze in reverse, breathing not good enough, some shots too wide |
 | 0.8.4 | 27 Dec 2026 | 8 | Missiles show what their seeker sees, crackling afterburner, new film moves, clear sky in Tactical | Mostly passed; launch smoke still striped, breathing not realistic enough, the Canopy camera trembled and its lamp was too bright, dark corners in the cockpit popped in and out, missile launches louder than jets |
@@ -36,6 +37,20 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 **Sharing recordings:** a version opens its own recording format and all older ones, but not newer ones. Everyone watching a recording should have the version that made it, or a later one.
 
 ## Versions
+
+### 0.9.3
+- **Added:** the cockpit voice in Nose and Cockpit, for every aircraft and also in older recordings: stall with its horn, overspeed, raise and lower the gear, low fuel, engine fire and failure. The sounds and limits are the game's own. In Nose all warnings sound as if they come over an intercom.
+- **Added:** "TGT" and corner marks at the target in Nose. Below it stands whether a missile would reach it, and how many seconds the missiles on their way still need.
+- **Added:** the pilot's breath in the Cockpit camera, quieter than in Nose.
+- **Added:** a screen for the back seat of the T/A-30 and the VT-7 in the Canopy camera. The game has none there.
+- **Changed:** aircraft flown by players stand at the top of the unit list, right below your own and pinned ones, and first under "Look at".
+- **Changed:** tires, landing gear and rattles are louder and duller in Nose and Cockpit.
+- **Fixed:** missiles that ended behind the aircraft they hit. A friend's missile is shown late in a match, by up to a hundred metres. The game does tell the exact place of the explosion, so the last seconds of the flight are now moved to end there. This also works for older recordings, from 0.9.0 on.
+- **Fixed:** the laser of the EW-25 Medusa was never recorded. In flight the game takes an aircraft apart into loose pieces, and Debrief looked for the laser in the wrong one. New recordings only.
+- **Fixed:** the VT-7 had a hole in place of its screen in the Canopy camera.
+- **Fixed:** the Canopy camera in the EW-25 cut open helmets, seats and the roof. It now draws things as close as five centimetres and stands a little lower and further back.
+- **Fixed:** the TV camera stood in the water at the start of a recording on a ship. The ship was only known a fraction of a second later.
+- **Fixed:** the director looks ahead for cameras that stand still, and takes another angle before a hill gets in the way instead of a second after.
 
 ### 0.9.2
 - **Added:** the Nose camera shows the selected weapon and its sight: a lead circle for guns, a crosshair for turrets, a range scale with "SHOOT" and "OUT OF RANGE" for missiles, and the point of impact with a countdown for bombs. The Cockpit camera shows the game's own symbols for the same.

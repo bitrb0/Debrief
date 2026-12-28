@@ -86,6 +86,9 @@ namespace Debrief
             Need("GameAssets", "targetCam", "targetScreenCanvas"); Need("TargetCam", "camMountForward", "camMountRear"); Need("TargetScreenUI", "typeText", "pilotText", "distance", "heading", "altitude", "rel_altitude", "speed", "rel_speed", "noLock", "magText", "modeText", "bearingText", "gridText", "bearingImg", "targetLockBox", "bottomLeft", "targetBoxSprite", "friendlyBoxSprite", "gunCCIPDisplay", "aimingBoxBgd", "aimingBoxImg", "aimingDotImg");
             Need("Canopy", "canopyHinges", "openSpeed"); Need("DynamicMap", "i", "gridLabels"); Need("GridLabels"); Note("GridLabels.GetGridPosition", MethodOf("GridLabels", "GetGridPosition") != null); Need("ColorTheme", "HudUnitFriendly", "HudUnitHostile");
             foreach (var n in new[] { "DistanceReading", "WeightReading", "PowerToWeightReading" }) Note("UnitConverter." + n, MethodOf("UnitConverter", n) != null); if (level != null) Note("LevelInfo.GetAmbientLight", Member(level, "GetAmbientLight") != null);
+            // What the voice in the cockpit goes by (0.9.3).
+            Need("AoADisplay", "hornThreshold", "velocityThreshold", "stallHorn", "stallVoice"); Need("SpeedGauge", "overspeedVoice"); Need("GearIndicator", "raiseGearVoice", "lowerGearVoice"); Need("PhysicalFuelGauge", "warnThreshold", "lowFuelClip"); Need("AircraftParameters", "physicalHUDExtras", "takeoffSpeed", "aircraftName");
+            Need("Turbojet", "criticalParts", "damageThreshold", "failureMessageAudio"); Need("TurbineEngine", "criticalParts", "criticalDamageThreshold", "failureMessageAudio"); Need("DuctedFan", "criticalParts", "criticalDamageThreshold", "failureMessageAudio"); Need("Turbofan", "criticalParts", "failureMessageAudio"); Need("PropFan", "part", "failureMessageAudio"); Need("RotorShaft", "failureMessageAudio");
             Need("UnitPart", "mass"); Need("FuelTank", "fuelCapacity"); Need("Turbojet", "maxThrust"); Need("Turbofan", "staticThrust"); Need("JetNozzle", "IRMin", "IRMax", "afterburners"); Need("TurbineEngine", "maxPower", "IRMin", "IRMax"); Need("WeaponMount", "mass"); Need("StatusGauges", "irLevelGauge", "massValue", "twrValue");
             // Turrets, tracks, water that moves, and the game's own instruments (0.7.9).
             Need("Turret", "traverseAngle", "elevationAngle", "elevationTransform", "alignmentType", "traverseRate", "traverseRange", "elevationRate", "minElevation", "maxElevation"); Need("GroundVehicle", "tracks");
@@ -291,6 +294,38 @@ namespace Debrief
         {
             var a = aircraft != null ? model.GetComponent(aircraft) : null; if (a == null) return null;
             return Read(Read(Read(a, "definition"), "aircraftParameters"), "HUDExtras") as GameObject is GameObject g && g != null ? g : null;
+        }
+        /// <summary>
+        /// From when on the game warns the pilot of this aircraft, and with which sound: for the horn, the voices, and one for each engine. The limits
+        /// sit in its head-up display. There are two of those, one that floats in the cockpit and a flat one, and the first one has the most of them.
+        /// </summary>
+        public static Callouts.Limits LimitsOf(GameObject model, Dictionary<string, AudioClip> sounds, List<AudioClip> engines)
+        {
+            var l = new Callouts.Limits(); var a = aircraft != null ? model.GetComponent(aircraft) : null; if (a == null) return l;
+            var all = Read(Read(a, "definition"), "aircraftParameters"); if (Value(all, "takeoffSpeed") > 1f) l.Takeoff = Value(all, "takeoffSpeed");
+            var solid = Read(all, "physicalHUDExtras") as GameObject; string name = Text(Read(all, "aircraftName"));
+            if (solid == null && name != "") { solid = Resources.Load<GameObject>(name + "_PhysicalHUDExtras"); if (solid == null) solid = Resources.Load<GameObject>("PhysicalHUDExtras/" + name + "_PhysicalHUDExtras"); }
+            void Take(object from, string field, string key) { if (!sounds.ContainsKey(key) && Clip(from, field) is AudioClip c) sounds[key] = c; }
+            foreach (var hud in new[] { solid, Read(all, "HUDExtras") as GameObject })
+            {
+                if (hud == null) continue;
+                foreach (string kind in new[] { "PhysicalAoADisplay", "AoADisplay" }) foreach (var c in Find(hud, kind)) { if (float.IsNaN(l.StallAngle)) { l.StallAngle = Value(c, "hornThreshold"); l.StallSpeed = Value(c, "velocityThreshold"); } Take(c, "stallHorn", "horn"); Take(c, "stallVoice", "stall"); }
+                foreach (string kind in new[] { "PhysicalSpeedGauge", "SpeedGauge" }) foreach (var c in Find(hud, kind)) { if (float.IsNaN(l.Overspeed) && Value(c, "overspeedThreshold") > 1f) l.Overspeed = Value(c, "overspeedThreshold"); Take(c, "overspeedVoice", "overspeed"); }
+                foreach (string kind in new[] { "PhysicalGearIndicator", "GearIndicator" }) foreach (var c in Find(hud, kind)) { if (float.IsNaN(l.GearSpeed) && Value(c, "speedLimit") > 1f) l.GearSpeed = Value(c, "speedLimit") / 3.6f; Take(c, "raiseGearVoice", "raise"); if (Read(c, "lowerGearWarning") is bool b && b) Take(c, "lowerGearVoice", "lower"); }
+                foreach (var c in Find(hud, "PhysicalFuelGauge")) { if (float.IsNaN(l.Fuel)) l.Fuel = Value(c, "warnThreshold"); Take(c, "lowFuelClip", "fuel"); }
+            }
+            foreach (var g in Find(model, "LandingGear")) if (Value(g, "foldSpeed") > 0f) l.Fold = Mathf.Max(1f, Mathf.Abs(Value(g, "foldDegrees")) / Value(g, "foldSpeed") + 1f);
+            var names = new Dictionary<Component, string>(); foreach (var (p, n) in PartsIn(model)) names[p] = n;
+            foreach (string kind in new[] { "Turbojet", "Turbofan", "TurbineEngine", "DuctedFan", "PropFan", "RotorShaft" })
+                foreach (var e in Find(model, kind))
+                {
+                    if (!(Clip(e, "failureMessageAudio") is AudioClip says)) continue; var own = new Callouts.Engine { Sums = kind == "Turbofan" };
+                    void Part(object p, float weight, float least) { if (p is Component c && c != null && names.TryGetValue(c, out var n)) own.Needs.Add((n, weight, least)); }
+                    float limit = kind == "Turbojet" ? Value(e, "damageThreshold") : Value(e, "criticalDamageThreshold");
+                    foreach (var p in List(e, "criticalParts")) if (kind == "Turbofan") Part(Read(p, "part"), Value(p, "weight"), Value(p, "threshold")); else Part(p, 1f, limit);
+                    if (own.Needs.Count == 0) Part(PartAbove(e), 1f, 0f); if (own.Needs.Count == 0) continue; l.Engines.Add(own); engines.Add(says);
+                }
+            return l;
         }
         /// <summary>What is on the screens in the cockpit of an aircraft.</summary>
         public static GameObject ScreenOf(GameObject model) { foreach (var c in Find(model, "Cockpit")) if (Read(c, "tacScreenUIPrefab") is GameObject g && g != null) return g; return null; }
@@ -922,6 +957,17 @@ namespace Debrief
                 foreach (var w in WeaponsIn(hanging)) weapons.Add(w);
             }
             return text.ToString();
+        }
+
+        /// <summary>
+        /// The laser weapons of a unit: those that are built in, and then those that hang under it. In flight the game takes an aircraft apart into
+        /// loose pieces, so what hangs under a wing is no longer below the aircraft's own object.
+        /// </summary>
+        public static List<Component> LasersOf(Component u)
+        {
+            var found = new List<Component>(Find(u.gameObject, "Laser"));
+            foreach (var (_, _, h) in Hardpoints(u)) if (Read(h, "spawnedPrefab") is GameObject hanging && hanging != null) foreach (var l in Find(hanging, "Laser")) if (!found.Contains(l)) found.Add(l);
+            return found;
         }
 
         private static IEnumerable<GameObject> WeaponsIn(GameObject hanging)

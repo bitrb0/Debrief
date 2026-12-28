@@ -245,7 +245,7 @@ namespace Debrief
             if (filter != lookFilter || Time.unscaledTime - lookAtRows > 1f)
             {
                 lookFilter = filter; lookAtRows = Time.unscaledTime; lookRows.Clear(); var from = MeasuredFrom;
-                lookRows.AddRange(rec.Tracks.Where(k => k != rig.Subject && k.AliveAt(time) && k.Kind != UnitKind.Building && k.Kind != UnitKind.Other && (filter == 0 ? Enemy(k) && k.Kind != UnitKind.Missile : filter == 1 ? k.IsFlyer : filter == 2 ? k.Kind == UnitKind.Missile : filter == 3 ? k.Kind == UnitKind.Ship || k.Kind == UnitKind.Vehicle : true)).OrderBy(k => Vec3.Distance(k.At(time).Pos, from)));
+                lookRows.AddRange(rec.Tracks.Where(k => k != rig.Subject && k.AliveAt(time) && k.Kind != UnitKind.Building && k.Kind != UnitKind.Other && (filter == 0 ? Enemy(k) && k.Kind != UnitKind.Missile : filter == 1 ? k.IsFlyer : filter == 2 ? k.Kind == UnitKind.Missile : filter == 3 ? k.Kind == UnitKind.Ship || k.Kind == UnitKind.Vehicle : true)).OrderBy(k => !Played(k)).ThenBy(k => Vec3.Distance(k.At(time).Pos, from)));
                 // The player's own aircraft and the pinned units come first, whatever the filter says.
                 var top = pinned.Where(k => k != rig.Subject && k.AliveAt(time)).ToList(); if (Own is Track own && own != rig.Subject && own.AliveAt(time) && !top.Contains(own)) top.Insert(0, own);
                 lookRows.RemoveAll(top.Contains); lookRows.InsertRange(0, top);
@@ -530,6 +530,8 @@ namespace Debrief
 
         // ---- left: units ----
 
+        /// <summary>An aircraft with a person in it. Those come before everything that the computer flies or drives.</summary>
+        private bool Played(Track k) => k.IsFlyer && k.Player != "" && k.ExistsAt(time);
         private bool Wanted(Track k)
         {
             if (k.Kind == UnitKind.Building || k.Kind == UnitKind.Other) return false;
@@ -618,7 +620,7 @@ namespace Debrief
             var fired = analysis.Shots.Where(s => s.Shooter != null).ToLookup(s => s.Shooter);
             var own = Own;
             foreach (var k in rec.Tracks.Where(k => k == own || pinned.Contains(k) && k.Samples.Count > 0 || Wanted(k) && k.ExistsAt(time) && !(k.Kind == UnitKind.Missile && k.Owner >= 0))
-                         .OrderBy(k => k != own).ThenBy(k => pinned.Contains(k) ? pinned.IndexOf(k) : int.MaxValue).ThenBy(k => k != (anchor ?? rig.Subject)).ThenBy(k => !k.AliveAt(time)).ThenBy(k => !k.IsFlyer).ThenBy(k => Vec3.Distance(k.At(time).Pos, here)))
+                         .OrderBy(k => k != own).ThenBy(k => pinned.Contains(k) ? pinned.IndexOf(k) : int.MaxValue).ThenBy(k => !Played(k)).ThenBy(k => k != (anchor ?? rig.Subject)).ThenBy(k => !k.AliveAt(time)).ThenBy(k => !k.IsFlyer).ThenBy(k => Vec3.Distance(k.At(time).Pos, here)))
             {
                 int n = fired[k].Count();
                 rows.Add((k, null, n));

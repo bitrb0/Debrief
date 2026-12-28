@@ -162,8 +162,8 @@ namespace Debrief
                 return k != null && k.IsFlyer && k.ExistsAt(time) && !(time >= k.DestroyedAt) && puppets.EyeOf(k) != null ? k : null;
             }
         }
-        /// <summary>Whoever sits behind the nose camera is heard. The picture stays clear however hard they pull, because it comes from a recorder and not from their eyes.</summary>
-        private Breath Pilot() => InCockpit || !(Crewed is Track k) ? null : BreathOf(k);
+        /// <summary>The pilot is heard in the Nose and in the Cockpit camera. In Nose the picture stays clear however hard they pull, because it comes from a recorder and not from their eyes.</summary>
+        private Breath Pilot() => Crewed is Track k ? BreathOf(k) : null;
         /// <summary>How much of the sight is gone, for the camera that shows what the pilot sees.</summary>
         private float Faint() => InCockpit ? BreathOf(rig.Subject).Strain(time) : 0f;
 
@@ -171,7 +171,7 @@ namespace Debrief
         private void BeforeDrawing(ScriptableRenderContext context, List<Camera> cameras)
         {
             if (!Active || stage.Broken) return;
-            stage.Aim(rig.World(GameBridge.Origin), rig.Rotation, rig.Lens); stage.Inside(InCockpit); Haze();
+            stage.Aim(rig.World(GameBridge.Origin), rig.Rotation, rig.Lens); stage.Inside(InCockpit, rig.Kind == CameraKind.Canopy && rig.Strike == null); Haze();
         }
 
         /// <summary>
@@ -335,7 +335,7 @@ namespace Debrief
 
         private Track cutLook;
         private Track star;   // the unit the director stays with
-        private void Replan() { swaps.Clear(); blockedAt = float.NaN; cuts = Director.Plan(rec, analysis, Settings.ForDirector(star)); }
+        private void Replan() { swaps.Clear(); foreseen.Clear(); blockedAt = float.NaN; cuts = Director.Plan(rec, analysis, Settings.ForDirector(star)); }
 
         private void Choose(Track k)
         {
@@ -358,6 +358,7 @@ namespace Debrief
                     cutNow = i; var c = Swapped(cuts[i]); Show(c);
                     // Nowhere for the crew to stand from where it can be seen: then another camera has this shot from the beginning.
                     if (c.Camera == CameraKind.TV && c.Shot == null && !rig.Televises(time) && Swap(i, c.Start)) Show(Swapped(cuts[i]));
+                    else if (Foresee(i)) Show(Swapped(cuts[i]));
                     return;
                 }
             cutNow = -1;
@@ -372,7 +373,7 @@ namespace Debrief
         // ---- when something is in the way ----
 
         /// <summary>How long the director puts up with a hill, a house, trees or clouds in front of what it films, in seconds.</summary>
-        private const float Patience = 1f;
+        private const float Patience = 0.6f;
         private readonly Dictionary<float, (float At, CameraKind To)> swaps = new Dictionary<float, (float, CameraKind)>();   // by the start of the planned shot
         private int cutNow = -1; private float blockedAt = float.NaN, checkedAt = float.NaN; private int blockedCut = -1;
 
@@ -397,7 +398,29 @@ namespace Debrief
             swaps[c.Start] = (at, to); return true;
         }
 
-        /// <summary>Watches whether the director's camera sees what it films, and takes another one when it does not for longer than a second.</summary>
+        private readonly HashSet<float> foreseen = new HashSet<float>();   // the planned shots that were looked at already
+        /// <summary>
+        /// A camera that stands still can be tried before anybody looks through it. If a hill or a cloud will hide the aircraft for a while, another
+        /// camera takes over just before that, and not only after a second of bare ground.
+        /// </summary>
+        /// <returns>Whether another camera has some of this shot now.</returns>
+        private bool Foresee(int number)
+        {
+            var c = cuts[number]; if (c.Camera != CameraKind.TV && c.Camera != CameraKind.Flyby || c.Shot != null || swaps.ContainsKey(c.Start) || !foreseen.Add(c.Start)) return false;
+            const float Step = 0.2f; var k = c.Subject; var origin = GameBridge.Origin; int hidden = 0; rig.Strike = null; rig.Shown = null;
+            for (float t = Mathf.Max(c.Start, k.Start); t < Mathf.Min(c.End, k.LastSample); t += Step)
+            {
+                rig.Place(t, origin, false);
+                if (Sees(rig.Position, U.V(k.At(t).Pos) + Vector3.up * Mathf.Clamp(k.Size * 0.12f, 1f, 4f), k.Size * 0.6f + 3f)) { hidden = 0; continue; }
+                if (++hidden < 3) continue;
+                // Two cuts right after each other look like a mistake. Then the other camera has all of it, or at least its last seconds.
+                float at = t - hidden * Step; if (c.End - at < 3f) at = c.End - 3f; if (at - c.Start < 3f) at = c.Start;
+                return Swap(number, at);
+            }
+            return false;
+        }
+
+        /// <summary>Watches whether the director's camera sees what it films, and takes another one when it does not for longer than a moment.</summary>
         private void Watchful()
         {
             if (!director || !playing || reverse || cutNow < 0 || cutNow >= cuts.Count) { blockedAt = float.NaN; return; }

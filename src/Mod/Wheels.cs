@@ -77,6 +77,9 @@ namespace Debrief
                 foreach (var a in new[] { s.Roll, s.Skid, s.Clank, s.Rattle })
                 {
                     a.loop = a != s.Clank; a.volume = a == s.Clank ? 1f : 0f; a.spatialBlend = inside ? 0f : 1f; a.bypassListenerEffects = inside; a.minDistance = 16f; a.maxDistance = Near; a.spread = 25f; a.rolloffMode = AudioRolloffMode.Logarithmic;
+                    // In there it all comes through the frame and a helmet: louder than from outside, but dull.
+                    var dull = a.GetComponent<AudioLowPassFilter>(); if (dull == null && inside) dull = a.gameObject.AddComponent<AudioLowPassFilter>(); if (dull != null) { dull.enabled = inside; dull.cutoffFrequency = a == s.Rattle ? 2600f : 1300f; dull.lowpassResonanceQ = 1f; }
+                    var louder = a.GetComponent<Boost>(); if (louder == null && inside) louder = a.gameObject.AddComponent<Boost>(); if (louder != null) louder.Gain = inside ? a == s.Rattle ? 1.3f : 1.7f : 1f;
                     a.outputAudioMixerGroup = inside ? GameBridge.MixerNamed("InterfaceMixer") ?? GameBridge.Mixer(false) : GameBridge.Mixer(false);
                 }
             }
@@ -98,8 +101,8 @@ namespace Debrief
             if (touches && !s.On && !fresh) s.Shake = Mathf.Max(s.Shake, Mathf.Clamp(0.35f + -p.Vel.Y * 0.18f, 0.35f, 1f)); s.On = touches;
             float slip = touches ? Mathf.Abs(along - s.Pace) : 0f, side = touches && speed > 3f ? Mathf.Min(10f, Mathf.Abs(Mathf.Atan2(Vector3.Dot(vel, rot * Vector3.right), along)) * Mathf.Rad2Deg) : 0f;
             var rolls = tarmac ? road : dirt; var slides = tarmac ? slide : scrape; if (s.Roll.clip != rolls && rolls != null) { s.Roll.Stop(); s.Roll.clip = rolls; } if (s.Skid.clip != slides && slides != null) { s.Skid.Stop(); s.Skid.clip = slides; }
-            s.RollTo = touches && along > 0.4f ? Mathf.Clamp01(along * 0.03f) * (inside ? 0.6f : 0.9f) * volume : 0f; s.Roll.pitch = Mathf.Clamp((0.5f + along * 0.015f) * tempo, 0.3f, 2.5f);
-            s.SkidTo = touches && speed > 1f ? Mathf.Clamp01(Mathf.Max(l.Floor + side * 0.1f, slip * 0.1f)) * (inside ? 0.6f : 1f) * volume : 0f; s.Skid.pitch = Mathf.Clamp(Mathf.Min((0.75f + side * along * 0.0004f + slip * 0.003f) * l.Scrub, 3f) * tempo, 0.3f, 3f);
+            s.RollTo = touches && along > 0.4f ? Mathf.Clamp01(along * 0.03f) * (inside ? 0.75f : 0.9f) * volume : 0f; s.Roll.pitch = Mathf.Clamp((0.5f + along * 0.015f) * tempo, 0.3f, 2.5f);
+            s.SkidTo = touches && speed > 1f ? Mathf.Clamp01(Mathf.Max(l.Floor + side * 0.1f, slip * 0.1f)) * (inside ? 0.75f : 1f) * volume : 0f; s.Skid.pitch = Mathf.Clamp(Mathf.Min((0.75f + side * along * 0.0004f + slip * 0.003f) * l.Scrub, 3f) * tempo, 0.3f, 3f);
             // ---- the legs ----
             if (!fresh && dt > 0f && !float.IsInfinity(since))
             {
@@ -114,6 +117,6 @@ namespace Debrief
             s.Shake = Mathf.Lerp(s.Shake, 0f, 1f - Mathf.Exp(-3.5f * Mathf.Max(0f, dt))); s.ShakeTo = Mathf.Clamp01(Mathf.Max(s.Shake, Mathf.Max(bumps, jerk * 0.012f - 0.04f))) * 0.85f * volume; s.Rattle.pitch = tempo;
         }
 
-        private static void Clank(State s, AudioClip clip, float loud, bool inside, float tempo, float volume) { s.Clank.pitch = tempo; s.Clank.volume = 1f; s.Clank.PlayOneShot(clip, Mathf.Clamp01(loud * (inside ? 0.8f : 1f)) * volume); }
+        private static void Clank(State s, AudioClip clip, float loud, bool inside, float tempo, float volume) { s.Clank.pitch = tempo; s.Clank.volume = 1f; s.Clank.PlayOneShot(clip, Mathf.Clamp01(loud * (inside ? 0.9f : 1f)) * volume); }
     }
 }

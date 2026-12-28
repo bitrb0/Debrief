@@ -222,6 +222,9 @@ namespace Debrief
             }
         }
 
+        private readonly List<Renderer> screens = new List<Renderer>();
+        private static bool IsScreen(Renderer r) => r != null && Array.Exists(r.sharedMaterials, m => m != null && m.name.StartsWith("tacScreen"));
+
         /// <summary>What the pilot sees and holds.</summary>
         private void ReadCabin(GameObject model)
         {
@@ -233,6 +236,10 @@ namespace Debrief
                 foreach (var o in GameBridge.List(w, "lightRenderers")) if (o is Renderer lamp && lamp != null) { lamp.enabled = false; inside.Remove(lamp); outside.Remove(lamp); alarmed.Add(lamp); }
                 if (GameBridge.Read(w, "terrainWarningRenderer") is Renderer ground && ground != null) { ground.enabled = false; inside.Remove(ground); outside.Remove(ground); low.Add(ground); }
             }
+            // On some aircraft the game's list leaves out the screen. Without it there is a hole in the panel through which the inside of the hull is seen.
+            foreach (var r in model.GetComponentsInChildren<Renderer>(true)) if (IsScreen(r) && !inside.Contains(r) && !outside.Contains(r)) screens.Add(r);
+            try { if (Rear.Fit(model, eye, screens.Count > 0 ? screens[0] : inside.Find(IsScreen)) is Renderer rear && rear != null) screens.Add(rear); }
+            catch (Exception e) { Plugin.Log.LogWarning("No screen for the back seat of " + model.name + ": " + e.Message); }
             // The pilot's own head would be in the way.
             foreach (var p in GameBridge.Find(model, "Pilot")) if (GameBridge.Read(p, "skinnedMeshRenderer") is Renderer r && r != null && r.enabled && !outside.Contains(r)) outside.Add(r);
             foreach (var c in GameBridge.Find(model, "Cockpit"))
@@ -269,8 +276,9 @@ namespace Debrief
                 }
                 if (!n.Contains("blade") && !n.Contains("segment") && !n.Contains("gear") && !n.Contains("rotor") && !n.Contains("lod")) hull.Add(b);
             }
-            // Looked at in the game. A metre back stands between the screens of the two rear seats, which filled both sides of the picture. Here all of those are behind it.
-            if (root.name.StartsWith("EW1")) return new Vector3(0f, eye.y + 0.22f, eye.z - 0.45f);
+            // Looked at in the game. A metre back stands between the screens of the two rear seats, which filled both sides of the picture. Here all of those are behind it,
+            // and it keeps clear of the roof and of both helmets.
+            if (root.name.StartsWith("EW1")) return new Vector3(0f, eye.y + 0.16f, eye.z - 0.55f);
             // From outside, a cabin with a roof only shows its roof.
             if (room is Bounds r && Array.Exists(cabins, c => root.name.StartsWith(c))) return new Vector3(0f, Mathf.Min(r.max.y - 0.15f, eye.y + 0.22f), Mathf.Max(r.min.z + 0.12f, eye.z - 1.15f));
             Vector3 best = default; int least = int.MaxValue;
@@ -342,13 +350,14 @@ namespace Debrief
             swapped = new List<(Renderer, bool, int)>(); void Put(Renderer r, bool shown, int layer) { swapped.Add((r, r.enabled, r.gameObject.layer)); r.enabled = shown; r.gameObject.layer = layer; }
             foreach (var real in inside)
             {
-                if (real == null) continue; bool screen = Array.Exists(real.sharedMaterials, m => m != null && m.name.StartsWith("tacScreen")); Renderer shell = null;
+                if (real == null) continue; bool screen = IsScreen(real); Renderer shell = null;
                 foreach (var o in outside) if (o != null && o.name == real.name + "_simple" && o.transform.parent == real.transform.parent) { shell = o; break; }
                 if (shell == null) foreach (var o in outside) if (o != null && o != real && o.name.EndsWith("_simple") && (o.localBounds.center - real.localBounds.center).sqrMagnitude < 0.01f && (o.localBounds.size - real.localBounds.size).sqrMagnitude < 0.04f) { shell = o; break; }
                 if (shell == null && !screen) continue;
                 // On the layer of the shell, because the one of the real cabin is only drawn for whoever sits in the seat.
                 int layer = shell != null ? shell.gameObject.layer : 0; Put(real, true, layer); if (shell != null && shell.enabled) Put(shell, false, layer);
             }
+            foreach (var s in screens) if (s != null) Put(s, true, 0);
         }
 
         private void ReadBlades(GameObject model)
@@ -556,6 +565,7 @@ namespace Debrief
             foreach (var g in grips) { var c = g; c.T = M(g.T); if (c.T != null) rig.grips.Add(c); }
             foreach (var r in inside) if (C(r) is Renderer own && own != null) rig.inside.Add(own);
             foreach (var r in outside) if (C(r) is Renderer own && own != null) rig.outside.Add(own);
+            foreach (var r in screens) if (C(r) is Renderer own && own != null) rig.screens.Add(own);
             foreach (var r in alarmed) if (C(r) is Renderer own && own != null) rig.alarmed.Add(own);
             foreach (var r in low) if (C(r) is Renderer own && own != null) rig.low.Add(own);
             foreach (var l in lids) { var c = l; c.T = M(l.T); if (c.T != null) rig.lids.Add(c); }

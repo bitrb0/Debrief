@@ -34,7 +34,7 @@ namespace Debrief
             // High above the map, where nobody sees it.
             body = g; body.transform.SetPositionAndRotation(origin + new Vector3(0f, 9000f, 0f), Quaternion.identity); body.SetActive(true);
             if (picture == null) picture = new RenderTexture(Wide, High, 24);
-            eye = new GameObject("Debrief proof"); var cam = eye.AddComponent<Camera>(); cam.targetTexture = picture; cam.nearClipPlane = 0.2f; cam.farClipPlane = 40000f; cam.fieldOfView = CameraRig.CanopyLens;
+            eye = new GameObject("Debrief proof"); var cam = eye.AddComponent<Camera>(); cam.targetTexture = picture; cam.nearClipPlane = 0.05f; cam.farClipPlane = 40000f; cam.fieldOfView = CameraRig.CanopyLens;
             eye.transform.SetPositionAndRotation(body.transform.position + at, CameraRig.Ahead(at, eyes)); waits = 3;
             return true;
         }

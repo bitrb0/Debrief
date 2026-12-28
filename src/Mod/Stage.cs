@@ -113,10 +113,11 @@ namespace Debrief
         }
 
         /// <summary>The game draws the inside of a cockpit with a second camera on top of the first.</summary>
-        public void Inside(bool on)
+        /// <param name="close">The camera stands among seats and helmets. What is closer than its near limit is cut open, so that limit has to be small there.</param>
+        public void Inside(bool on, bool close)
         {
             if (Camera == null) return;
-            Camera.nearClipPlane = on ? 0.2f : 0.3f;
+            Camera.nearClipPlane = on ? 0.2f : close ? 0.05f : 0.3f;
             if (!(cockpit is Camera second) || second == null) return;
             if (second.enabled != on) second.enabled = on;
             if (!on) return;

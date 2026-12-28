@@ -255,7 +255,7 @@ namespace Debrief
             var target = analysis.TargetOf(rec, k, time); int coming = 0; looks = 0; float soonest = float.MaxValue; named.Clear();
             // Many aircraft in one place would write their names over each other. The target has the first word, and after that whoever still finds room.
             bool Room(Vector2 where) { foreach (var x in named) if (Mathf.Abs(x.x - where.x) < 120f && Mathf.Abs(x.y - where.y) < 21f) return false; named.Add(where); return true; }
-            if (target != null && target.ExistsAt(time) && Seen(U.V(target.At(time).Pos) - rig.Position, out var first)) { named.Add(first + new Vector2(0, 34f)); named.Add(first - new Vector2(0, 34f)); }
+            if (target != null && target.ExistsAt(time) && Seen(U.V(target.At(time).Pos) - rig.Position, out var first)) { named.Add(first + new Vector2(0, 34f)); named.Add(first - new Vector2(0, 34f)); if (!cockpit) { named.Add(first - new Vector2(0, 60f)); named.Add(first + new Vector2(0, 60f)); } }
             foreach (var u in rec.Tracks)
             {
                 if (u == k || !u.AliveAt(time)) continue;
@@ -280,8 +280,9 @@ namespace Debrief
                 if (threat) { Stroked(at + new Vector2(0, -14), at + new Vector2(13, 10)); Stroked(at + new Vector2(13, 10), at + new Vector2(-13, 10)); Stroked(at + new Vector2(-13, 10), at + new Vector2(0, -14)); }
                 else if (mine) { Stroked(at + new Vector2(0, -8), at + new Vector2(8, 0)); Stroked(at + new Vector2(8, 0), at + new Vector2(0, 8)); Stroked(at + new Vector2(0, 8), at + new Vector2(-8, 0)); Stroked(at + new Vector2(-8, 0), at + new Vector2(0, -8)); }
                 else if (hostile || u == target) Box(new Rect(at.x - r, at.y - r, r * 2, r * 2), u == target ? 2.4f : 1.6f); else Ring(at, 6f, 10);
-                if (u == target || threat || !ground && far < (hostile ? 40000f : 8000f) && Room(at + new Vector2(0, r + 14))) Say(at.x, at.y + r + 14, Far(far), 1, u == target || threat ? 1f : 0.8f);
-                if (u == target || hostile && u.IsFlyer && far < 20000f && Room(at - new Vector2(0, r + 14))) Say(at.x, at.y - r - 14, u.TypeLabel, 1, u == target ? 1f : 0.8f);
+                if (u == target || threat || !ground && far < (hostile ? 40000f : 8000f) && Room(at + new Vector2(0, r + 14))) Say(at.x, at.y + r + (u == target && !cockpit ? 22 : 14), Far(far), 1, u == target || threat ? 1f : 0.8f);
+                if (u == target || hostile && u.IsFlyer && far < 20000f && Room(at - new Vector2(0, r + 14))) Say(at.x, at.y - r - (u == target && !cockpit ? 22 : 14), u.TypeLabel, 1, u == target ? 1f : 0.8f);
+                if (u == target && !cockpit) Targeted(k, u, at, r);
                 hudColor = old;
             }
             if (!cockpit || coming == 0) return;
