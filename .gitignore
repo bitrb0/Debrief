@@ -6,6 +6,8 @@ obj/
 lib/
 tmp/
 *.dll
+# except Debrief's own build, ready to install
+!/BepInEx/plugins/Debrief/Debrief.dll
 *.pdb
 
 # Packaged releases
