@@ -98,49 +98,58 @@ namespace Debrief
 
         // ---- the pilot, in the nose camera ----
 
-        private Breath breath; private AudioSource mask; private readonly Dictionary<Breath.Kind, List<AudioClip>> puffs = new Dictionary<Breath.Kind, List<AudioClip>>();
+        private Breath breath; private AudioSource mask, bedCalm, bedFast; private AudioClip[][] rounds; private int playing = -1; private float ease;
         private int muffled = -1;
 
         /// <summary>What reaches the ear: everything outside, through a canopy, or through the skin of the nose and a helmet.</summary>
         private void Hear(int how)
         {
             if (muffled == how) return; muffled = how;
-            if (how == 0) GameBridge.SetHearing(22000f, 1f); else if (how == 1) GameBridge.SetHearing(1900f, 0.6f); else GameBridge.SetHearing(1500f, 0.62f);
+            if (how == 0) GameBridge.SetHearing(22000f, 1f); else if (how == 1) GameBridge.SetHearing(1900f, 0.6f); else GameBridge.SetHearing(1200f, 0.34f);
         }
 
-        /// <summary>The breath of the pilot, as it would be heard on the radio channel that is recorded with the picture.</summary>
-        private void Breathe(Breath of, float t, float dt, bool on, float pace, float volume)
+        /// <summary>
+        /// What the recorder in the nose hears: the pilot in the mask, and the noise of the cockpit around them, both from a real recording.
+        /// The noise grows with the speed and the load. A jump into the middle of a breath begins in the middle of it.
+        /// </summary>
+        private void Breathe(Breath of, float speed, float t, bool on, float pace, float volume)
         {
-            if (of != breath) { breath = of; if (mask != null) mask.Stop(); }
-            if (of == null || !on || pace > 2.1f) { if (mask != null && mask.isPlaying) mask.Stop(); return; }
+            if (of != breath) { breath = of; playing = -1; if (mask != null) mask.Stop(); }
+            bool hear = of != null && on && pace <= 2.1f;
             if (mask == null)
             {
-                mask = Speaker("Mask"); mask.spatialBlend = 0f; mask.volume = 1f; mask.bypassListenerEffects = true;
-                // The microphone sits in the mask, so what muffles the engines must not muffle the breath.
-                mask.outputAudioMixerGroup = GameBridge.MixerNamed("InterfaceMixer") ?? mixer; mask.gameObject.AddComponent<Boost>().Gain = 1.5f;
-                // Nobody breathes the same way twice, so there are several of each.
-                foreach (var (kind, name, long_, inward, strained) in new[] { (Breath.Kind.In, "breath in", 1.15f, true, false), (Breath.Kind.Out, "breath out", 1.35f, false, false), (Breath.Kind.Gasp, "gasp", 0.46f, true, true), (Breath.Kind.Strain, "strain", 1.25f, false, true) })
-                {
-                    var all = puffs[kind] = Own(name); if (all.Count > 0) continue;
-                    for (int i = 0; i < 6; i++) all.Add(Made(name, Noise.Breathe(Rate, long_ * (0.88f + 0.05f * i), inward, strained, 41 + 10 * (int)kind + i)));
-                }
+                if (!hear) return;
+                mask = Channel("Mask", 1.5f); mask.volume = 0f; bedCalm = Channel("Cockpit", 1f); bedFast = Channel("Cockpit fast", 1f);
+                rounds = new AudioClip[Breath.Lengths.Length][];
+                for (int i = 0; i < rounds.Length; i++) { rounds[i] = new AudioClip[Breath.Lengths[i].Length]; for (int j = 0; j < rounds[i].Length; j++) rounds[i][j] = Recorded(((Breath.Kind)i).ToString().ToLowerInvariant() + (j + 1)); }
+                bedCalm.clip = Recorded("bed calm"); bedFast.clip = Recorded("bed fast"); bedCalm.loop = bedFast.loop = true;
             }
-            mask.pitch = Mathf.Clamp(pace, 0.4f, 1.6f);
-            int lo = 0, hi = of.Puffs.Count; while (lo < hi) { int mid = (lo + hi) / 2; if (of.Puffs[mid].T <= t - dt) lo = mid + 1; else hi = mid; }
-            for (; lo < of.Puffs.Count && of.Puffs[lo].T <= t; lo++) mask.PlayOneShot(Pick(puffs[of.Puffs[lo].Kind].ToArray(), of.Puffs[lo].T), Mathf.Clamp01(of.Puffs[lo].Force * volume));
+            float load = hear ? of.Load(t) : 1f, hard = Mathf.Clamp01(Mathf.InverseLerp(110f, 330f, speed) * 0.8f + Mathf.InverseLerp(2f, 7f, load) * 0.5f);
+            Bed(bedCalm, hear ? Mathf.Sqrt(1f - hard) * 0.85f * volume : 0f); Bed(bedFast, hear ? Mathf.Sqrt(hard) * 0.85f * volume : 0f);
+            int now = hear ? of.At(t) : -1; var p = now >= 0 ? of.Puffs[now] : default;
+            if (now < 0) { if (mask.isPlaying) { mask.volume = Mathf.MoveTowards(mask.volume, 0f, Time.unscaledDeltaTime * 12f); if (mask.volume <= 0f || !hear) mask.Stop(); } playing = -1; return; }
+            var clip = rounds[(int)p.Kind][p.Clip]; float into = t - p.T;
+            if (now != playing || !mask.isPlaying && into < clip.length - 0.15f || mask.isPlaying && Mathf.Abs(mask.time - into) > 0.25f)
+            {
+                playing = now; mask.clip = clip; mask.time = Mathf.Clamp(into, 0f, clip.length - 0.02f); mask.Play(); ease = into < 0.1f ? 1f : 0f;
+            }
+            ease = Mathf.MoveTowards(ease, 1f, Time.unscaledDeltaTime * 15f);
+            mask.pitch = Mathf.Clamp(pace, 0.4f, 2.1f); mask.volume = Mathf.Clamp01(p.Force * volume) * ease * Mathf.Clamp01((p.Length - into) / 0.07f + 0.01f);
         }
-
-        /// <summary>A breath that the player recorded: any "breath in.wav", "breath out 2.wav" and so on in the folder Sounds beside the recordings.</summary>
-        private static List<AudioClip> Own(string name)
+        private static void Bed(AudioSource s, float volume)
         {
-            var list = new List<AudioClip>(); string folder = System.IO.Path.Combine(Plugin.Folder, "Sounds"); if (!System.IO.Directory.Exists(folder)) return list;
-            foreach (var file in System.IO.Directory.GetFiles(folder, name + "*.wav"))
-                try { var sound = WaveFile.Load(file, out int rate); if (sound.Length < 200) continue; var c = AudioClip.Create("Debrief own " + name, sound.Length, 1, rate, false); c.SetData(sound, 0); list.Add(c); }
-                catch (Exception e) { Plugin.Log.LogWarning("Could not use the sound " + System.IO.Path.GetFileName(file) + ": " + e.Message); }
-            if (list.Count > 0) Plugin.Log.LogInfo("Own sounds for '" + name + "': " + list.Count + "."); return list;
+            s.volume = Mathf.MoveTowards(s.volume, volume, Time.unscaledDeltaTime * 3f);
+            if (volume <= 0f) { if (s.isPlaying) s.Stop(); s.volume = 0f; } else if (!s.isPlaying) s.Play();
         }
+        /// <summary>The microphone sits in the mask, so what muffles the engines must not muffle this.</summary>
+        private AudioSource Channel(string name, float gain) { var s = Speaker(name); s.spatialBlend = 0f; s.bypassListenerEffects = true; s.outputAudioMixerGroup = GameBridge.MixerNamed("InterfaceMixer") ?? mixer; s.gameObject.AddComponent<Boost>().Gain = gain; return s; }
+        private static AudioClip Recorded(string name)
+        {
+            using (var file = typeof(Sounds).Assembly.GetManifestResourceStream("Sound." + name + ".wav")) { var sound = WaveFile.Load(file, out int rate); var c = AudioClip.Create("Debrief " + name, sound.Length, 1, rate, false); c.SetData(sound, 0); return c; }
+        }
+        private void Hush() { if (mask == null) return; mask.Stop(); playing = -1; Bed(bedCalm, 0f); Bed(bedFast, 0f); }
 
-        public void Destroy() { power.Clear(); if (guard != null) { Plugin.Log.LogInfo("The loudest sound was " + guard.Loudest.ToString("0.00") + " before it was fitted in, and " + loudest.ToString("0.00") + " as measured."); Object.Destroy(guard); } around?.Destroy(); Object.Destroy(root); foreach (var c in new[] { blow, crackle, rolling, booster }) if (c != null) Object.Destroy(c); Plugin.Log.LogInfo("Sounds at the same time: up to " + most + " wished for, " + dropped + " times more than " + Heardable + "."); if (hissing != null) Object.Destroy(hissing); foreach (var all in puffs.Values) foreach (var c in all) Object.Destroy(c); puffs.Clear(); if (filterBefore != null) GameBridge.SetHearing(filterBefore[0], filterBefore[1]); }
+        public void Destroy() { power.Clear(); if (guard != null) { Plugin.Log.LogInfo("The loudest sound was " + guard.Loudest.ToString("0.00") + " before it was fitted in, and " + loudest.ToString("0.00") + " as measured."); Object.Destroy(guard); } around?.Destroy(); Object.Destroy(root); foreach (var c in new[] { blow, crackle, rolling, booster }) if (c != null) Object.Destroy(c); Plugin.Log.LogInfo("Sounds at the same time: up to " + most + " wished for, " + dropped + " times more than " + Heardable + "."); if (hissing != null) Object.Destroy(hissing); if (rounds != null) { foreach (var all in rounds) foreach (var c in all) Object.Destroy(c); Object.Destroy(bedCalm.clip); Object.Destroy(bedFast.clip); } if (filterBefore != null) GameBridge.SetHearing(filterBefore[0], filterBefore[1]); }
 
         /// <param name="pace">Seconds of replay per real second, 0 when paused, negative backwards.</param>
         /// <param name="seat">The aircraft in whose cockpit the listener sits, if any.</param>
@@ -153,7 +162,7 @@ namespace Debrief
         /// <param name="dead">For how long the camera has been without a signal, or less than 0.</param>
         public void Show(float t, float pace, Vector3 origin, Vector3 ear, Track seat, Track shown, bool attached, float dead, Breath pilot = null, bool nose = false, Track warned = null, float over = 0f)
         {
-            if (Static(dead, pace)) { if (mask != null && mask.isPlaying) mask.Stop(); alarms?.Mute(); last = t; return; }
+            if (Static(dead, pace)) { Hush(); alarms?.Mute(); last = t; return; }
             // The game has recordings of its own for the pilot's seat, and lets the canopy take the edge off what comes from outside.
             inside = seat; Hear(seat != null ? 1 : nose ? 2 : 0);
             float volume = Settings.Volume.Value, dt = t - last;
@@ -188,7 +197,7 @@ namespace Debrief
                 if (!quiet && v.Out.isPlaying && v.Out.volume > 0.01f) { v.Out.volume = Mathf.MoveTowards(v.Out.volume, 0f, Time.unscaledDeltaTime * 20f); if (v.Out.volume > 0.01f) continue; }
                 v.Out.Stop(); v.Track = null; v.Loop = null;
             }
-            Breathe(pilot, t, dt, !quiet && !jumped, pace, volume);
+            Breathe(pilot, shown != null ? U.V(shown.At(t).Vel).magnitude : 0f, t, !quiet, pace, volume);
             try { alarms?.Show(warned, t, dt, jumped, pace, volume, over, origin); }
             catch (Exception e) { Plugin.Log.LogWarning("The warnings in the cockpit are off: " + e); alarms.Mute(); alarms = null; }
             if (!quiet && !jumped) Struck(shown, attached, t, dt, pace, volume, origin, ear);

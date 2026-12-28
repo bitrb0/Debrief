@@ -55,7 +55,7 @@ namespace Debrief
             FoldTools = f.Bind("Tactical", "FoldTools", false, "The buttons at the top are folded away."); FoldUnits = f.Bind("Tactical", "FoldUnits", false, "The list of units is folded away."); FoldNumbers = f.Bind("Tactical", "FoldNumbers", false, "The numbers of the followed unit are folded away.");
             FoldLists = f.Bind("Tactical", "FoldLists", false, "The list of shots and kills is folded away."); FoldZoom = f.Bind("Tactical", "FoldZoom", false, "The zoom slider is folded away."); FoldBar = f.Bind("Tactical", "FoldBar", false, "Only the timeline is left of the bar at the bottom.");
             ShotLength = Range("Director", "ShotLength", 9f, 3f, 25f, "Seconds between camera changes while flying.");
-            foreach (var k in new[] { CameraKind.Chase, CameraKind.Nose, CameraKind.Flyby, CameraKind.Wing, CameraKind.Front, CameraKind.TV, CameraKind.Canopy, CameraKind.Movie }) Angles[k] = f.Bind("Director", "Use" + k, k != CameraKind.Nose, "Let the director use the " + k + " camera.");
+            foreach (var k in new[] { CameraKind.Chase, CameraKind.Nose, CameraKind.Flyby, CameraKind.Wing, CameraKind.Front, CameraKind.TV, CameraKind.Canopy, CameraKind.Movie }) Angles[k] = f.Bind("Director", "Use" + k, k != CameraKind.Chase, "Let the director use the " + k + " camera.");
         }
 
         /// <param name="star">The selected unit.</param>

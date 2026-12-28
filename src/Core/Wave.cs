@@ -4,12 +4,12 @@ using System.Text;
 
 namespace Debrief.Core
 {
-    /// <summary>Reads a plain WAV file, so that a player can put in a recording of their own.</summary>
+    /// <summary>Reads a plain WAV file.</summary>
     public static class WaveFile
     {
-        public static float[] Load(string path, out int rate)
+        public static float[] Load(Stream file, out int rate)
         {
-            using (var r = new BinaryReader(File.OpenRead(path)))
+            using (var r = new BinaryReader(file))
             {
                 if (Word(r) != "RIFF") throw new InvalidDataException("not a WAV file"); r.ReadInt32(); if (Word(r) != "WAVE") throw new InvalidDataException("not a WAV file");
                 int kind = 0, channels = 0, bits = 0; rate = 0;

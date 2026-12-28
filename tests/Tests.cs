@@ -529,8 +529,10 @@ static class Tests
         // The breath of a pilot: calm when nothing happens, strained in a hard turn, and gone with the aircraft.
         {
             Track Turns(double g) { var k = new Track { Index = 3, Kind = UnitKind.Aircraft, Size = 14 }; double w = (g - 1) * 9.81 / 200, r = 200 / Math.Max(w, 1e-6); for (int i = 0; i <= 1200; i++) { double t = i * .05, a = w * t; k.Samples.Add(new Sample { T = (float)t, Pos = w < 1e-6 ? new Vec3(0, 900, (float)(200 * t)) : new Vec3(0, (float)(900 + r * (1 - Math.Cos(a))), (float)(r * Math.Sin(a))), Rot = new Quat((float)-Math.Sin(a / 2), 0, 0, (float)Math.Cos(a / 2)) }); } return k; }
-            var calm = new Breath(Turns(1)); var hard = new Breath(Turns(8)); Check(calm.Puffs.Count > 20 && calm.Puffs.Count < 36 && calm.Puffs.All(p => p.Kind == Breath.Kind.In || p.Kind == Breath.Kind.Out), $"calm breath ({calm.Puffs.Count} sounds in a minute)");
-            Check(hard.Puffs.Any(p => p.Kind == Breath.Kind.Strain) && hard.Strain(30) > .3f && calm.Strain(30) == 0, $"strain under load ({hard.Strain(30):0.00})"); var gone = Turns(7); gone.DestroyedAt = 20; Check(new Breath(gone).Puffs.All(p => p.T < 20) && new Breath(gone).Strain(21) == 0, "and none after the end");
+            var calm = new Breath(Turns(1)); var hard = new Breath(Turns(8)); Check(calm.Puffs.Count > 12 && calm.Puffs.Count < 24 && calm.Puffs.All(p => p.Kind == Breath.Kind.Calm), $"calm breath ({calm.Puffs.Count} rounds in a minute)");
+            foreach (var b in new[] { calm, hard, new Breath(Turns(3)) }) Check(b.Puffs.Zip(b.Puffs.Skip(1), (p, q) => p.T + p.Length <= q.T && !(p.Kind == q.Kind && p.Clip == q.Clip)).All(x => x) && b.Puffs.All(p => p.Force <= 1f && p.Length <= Breath.Lengths[(int)p.Kind][p.Clip] + .001f) && b.At(b.Puffs[3].T + .1f) == 3, "one round at a time, never the same twice running");
+            Check(Breath.Lengths.SelectMany((all, k) => all.Select((s, n) => { var w = WaveFile.Load(File.OpenRead("../src/Sound/" + ((Breath.Kind)k).ToString().ToLowerInvariant() + (n + 1) + ".wav"), out int r); return Math.Abs(w.Length / (float)r - s) < .02f && w.All(x => Math.Abs(x) <= 1f); })).All(x => x), "every breath recording is there, and as long as the plan says");
+            Check(hard.Puffs.Count(p => p.Kind == Breath.Kind.Hard) > 10 && hard.Strain(30) > .3f && calm.Strain(30) == 0, $"strain under load ({hard.Strain(30):0.00})"); var gone = Turns(7); gone.DestroyedAt = 20; Check(new Breath(gone).Puffs.All(p => p.T < 20) && new Breath(gone).Strain(21) == 0, "and none after the end");
         }
         // Skipped steps of the game's physics: smoothed. Real braking: left alone.
         {
@@ -567,15 +569,46 @@ static class Tests
             }
             Check(!ReplayFile.Load(new MemoryStream(Bomb(false).ToArray())).Detonations[0].Armed, "a warhead that only breaks is told apart");
         }
+        // A player who gets out and takes another aircraft, and one who is shot down.
+        {
+            Track Life(int n, float from, float to, float dead) { var k = new Track { Index = n, Kind = UnitKind.Aircraft, Size = 15, Side = "A", Player = "P", DestroyedAt = dead }; for (float t = from; t <= to + 0.01f; t += 0.25f) k.Samples.Add(new Sample { T = t, Pos = new Vec3(n * 5000, 1000, 150 * t), Rot = Quat.Identity }); return k; }
+            var match = new Recording { Duration = 200 }; match.Tracks.Add(Life(0, 5, 20, float.NaN)); match.Tracks.Add(Life(1, 40, 100, 95)); match.Tracks.Add(Life(2, 99, 200, float.NaN)); var bystander = Life(3, 0, 200, float.NaN); bystander.Player = ""; match.Tracks.Add(bystander);
+            var lives = Lives.Of(match, match.Tracks[2]); Check(lives.Count == 3 && lives[0].Index == 0 && Lives.Of(match, bystander).Count == 1, "every aircraft of one player");
+            Check(Lives.Now(lives, 10).Index == 0 && Lives.Now(lives, 30).Index == 0 && Lives.Now(lives, 41).Index == 1, "the camera goes to the next aircraft when it appears"); Check(Lives.Now(lives, 101).Index == 1 && Lives.Now(lives, 104).Index == 2 && Lives.Now(lives, 0).Index == 0, "but stays with a wreck for eight seconds");
+            foreach (var star in lives)
+            {
+                var film = Director.Plan(match, Analysis.Of(match), new DirectorOptions { Dynamic = true, Star = star });
+                Check(!film.Any(c => c.Subject.Index == 0 && c.End > 36), "the director leaves an aircraft that was left behind"); Check(film.Any(c => Math.Abs(c.Start - 40) < .1f && c.Subject.Index == 1), "and is there when the next one takes off");
+                Check(film.Where(c => c.Start > 104).All(c => c.Subject.Index == 2), "the third one as well"); for (int i = 1; i < film.Count; i++) if (Math.Abs(film[i].Start - film[i - 1].End) > .02f) Check(false, $"no gap in the film at {film[i].Start:0.0}");
+            }
+        }
+        // A small jet beside a big transport: a picture with room for both would lose the jet.
+        {
+            Track Beside(int n, float x, float size) { var k = new Track { Index = n, Kind = UnitKind.Aircraft, Size = size, Side = "A" }; for (float t = 0; t <= 30; t += 0.25f) k.Samples.Add(new Sample { T = t, Pos = new Vec3(x, 1000, 150 * t), Rot = Quat.Identity }); return k; }
+            var pair = new Recording { Duration = 30 }; pair.Tracks.Add(Beside(0, 0, 13)); pair.Tracks.Add(Beside(1, 111, 75)); Check(!Formation.Of(pair, pair.Tracks[0], 5, 14).Tight && Formation.Of(pair, pair.Tracks[1], 5, 14).Tight, "the picture stays with a jet beside a big transport, and has room for both the other way round");
+            pair.Tracks[1] = Beside(1, 60, 13); Check(Formation.Of(pair, pair.Tracks[0], 5, 14).Tight, "two jets close together are one picture");
+        }
+        Check(!new DirectorOptions().Angles.Contains(CameraKind.Chase) && new DirectorOptions().Angles.Contains(CameraKind.Nose), "the director uses Nose and not Chase unless told otherwise");
+        // Pieces of a wreck are written down more often than the snapshots, at uneven times.
+        {
+            var file = new MemoryStream(); using (var w = new ReplayWriter(file, "M", "X", "", "t", DateTime.UtcNow))
+            {
+                w.SetClock(0); int a = w.AddTrack(1, UnitKind.Aircraft, 15, "a", "a", "a", "a", "A", ""); int p = -1; float next = 0;
+                for (int f = 0; f < 600; f++) { float t = f / 60f; bool snap = t >= next; if (snap) next += 0.05f; bool shakes = t >= 3 && t < 5; if (!snap && !(shakes && f % 2 == 0)) continue; w.SetClock(t); w.AddSample(a, new Vec3(0, 500, 200 * t), Quat.Identity, 0); if (t >= 3) { if (p < 0) { p = w.AddPiece(a, "wing"); w.SetPiece(a, p, 0, true, false, false); } w.AddPieceSample(a, p, new Vec3(0, 500 - 4.9f * (t - 3) * (t - 3), 600 + 180 * (t - 3)), Euler(0, 0, 500 * (t - 3))); } }
+            }
+            var piece = ReplayFile.Load(new MemoryStream(file.ToArray())).Tracks[0].Pieces[0]; float off = 0, turned = 0; Check(Math.Abs(piece.Path.Start - 3) < .02f && piece.FliesAt(3.01f), "a piece moves from the moment it breaks off");
+            for (float t = 3.05f; t < 4.9f; t += 0.007f) { var at = piece.Path.At(t); off = Math.Max(off, Vec3.Distance(at.Pos, new Vec3(0, 500 - 4.9f * (t - 3) * (t - 3), 600 + 180 * (t - 3)))); turned = Math.Max(turned, Quat.AngleDegrees(at.Rot, Euler(0, 0, 500 * (t - 3)))); }
+            Check(off < .1f && turned < 2f, $"and tumbles smoothly ({off:0.00} m, {turned:0.0} degrees off)");
+        }
         // A sound file of the player's own.
         {
             string path = Path.GetTempFileName(); using (var o = new BinaryWriter(File.Create(path))) { void W(string t) => o.Write(System.Text.Encoding.ASCII.GetBytes(t)); W("RIFF"); o.Write(36 + 8); W("WAVE"); W("LIST"); o.Write(2); o.Write((short)0); W("fmt "); o.Write(16); o.Write((short)1); o.Write((short)2); o.Write(44100); o.Write(176400); o.Write((short)4); o.Write((short)16); W("data"); o.Write(8); foreach (short v in new short[] { 16384, 16384, -32768, 0 }) o.Write(v); }
-            var wave = WaveFile.Load(path, out int rate); Check(rate == 44100 && wave.Length == 2 && Math.Abs(wave[0] - .5f) < 1e-4 && Math.Abs(wave[1] + .5f) < 1e-4, "a WAV file is read"); File.WriteAllText(path, "hello there, not a sound"); bool refused = false; try { WaveFile.Load(path, out _); } catch (Exception) { refused = true; } Check(refused, "and something else is refused"); File.Delete(path);
+            var wave = WaveFile.Load(File.OpenRead(path), out int rate); Check(rate == 44100 && wave.Length == 2 && Math.Abs(wave[0] - .5f) < 1e-4 && Math.Abs(wave[1] + .5f) < 1e-4, "a WAV file is read"); File.WriteAllText(path, "hello there, not a sound"); bool refused = false; try { WaveFile.Load(File.OpenRead(path), out _); } catch (Exception) { refused = true; } Check(refused, "and something else is refused"); File.Delete(path);
         }
         double Skew(float[] v, out double crest) { double m = v.Average(x => (double)x), sd = Math.Sqrt(v.Average(x => (x - m) * (x - m))); crest = v.Max(x => Math.Abs(x)) / sd; return v.Average(x => Math.Pow((x - m) / sd, 3)); }
         // What tells a crackle from wind: sharp peaks to one side, far above the rest.
         foreach (bool distant in new[] { false, true }) Check(Skew(Noise.Crackle(24000, 9f, distant, 61), out double tall) > .8 && tall > 7, "the afterburner crackles" + (distant ? " from afar" : "")); Check(Math.Abs(Skew(Noise.Wind(24000, 9f, 1), out _)) < .4, "and wind does not");
-        var inhale = Noise.Breathe(24000, .95f, true, false, 41); float Loud(int from, int to) => (float)Math.Sqrt(inhale.Skip(from).Take(to - from).Average(x => x * x)); Check(Loud(1500, 4000) > .6f * Loud(9000, 14000), "a breath begins at once and does not swell like a wave");
-        foreach (var noise in new[] { Noise.Breathe(24000, 1.35f, true, false, 41), Noise.Breathe(24000, 1.6f, false, false, 42), Noise.Breathe(24000, 1.1f, false, true, 44), Noise.Blow(24000, 2.6f, 3), Noise.Static(24000, 7f, 21) }) Check(noise.Max(x => Math.Abs(x)) <= 1f && noise.Any(x => Math.Abs(x) > .8f) && !noise.Any(float.IsNaN), "made sounds use the whole range");
+
+        foreach (var noise in new[] { Noise.Blow(24000, 2.6f, 3), Noise.Static(24000, 7f, 21) }) Check(noise.Max(x => Math.Abs(x)) <= 1f && noise.Any(x => Math.Abs(x) > .8f) && !noise.Any(float.IsNaN), "made sounds use the whole range");
     }
 }

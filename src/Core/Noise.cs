@@ -125,52 +125,6 @@ namespace Debrief.Core
             return Made(rate, seconds, seed, (white, t) => { float x = bright.Next(white); return (x - floor.Next(x)) * (0.85f + 0.1f * Wave(t, seconds, 7, 1f) + 0.05f * Wave(t, seconds, 31, 0f)); });
         }
 
-        /// <summary>
-        /// One breath through an oxygen mask, as the microphone in it picks it up. What makes it sound alive is the flow: air that rushes is louder and
-        /// brighter than air that creeps, it never flows evenly, and no two breaths are the same. In: the valve of the regulator gives way with a soft
-        /// thump, and the air hisses down a hose that has a note of its own. Out: warm and lower, through an open throat, and the flap of the outlet
-        /// rattles for a moment. Under load the pilot presses against a closed throat, lets go with a grunt, and gasps.
-        /// </summary>
-        public static float[] Breathe(int rate, float seconds, bool inward, bool strained, int seed)
-        {
-            var random = new Random(seed); float Dice(float low, float high) => low + (high - low) * (float)random.NextDouble(); var made = new float[(int)(rate * (seconds + 0.12f))]; float most = 0f;
-            float body = Dice(0.93f, 1.08f), peak = inward ? strained ? 0.3f : Dice(0.18f, 0.32f) : strained ? 0.2f : Dice(0.1f, 0.2f);
-            // How wide the throat and the mask are: this makes it a person and not a leak.
-            float[] pitch = inward ? new[] { 430f, 1180f, 2250f, 3650f } : new[] { 510f, 1240f, 2380f, 3400f }, narrow = inward ? new[] { 1.8f, 2.6f, 3.2f, 3.6f } : new[] { 2.4f, 3f, 3.4f, 3.6f }, much = inward ? new[] { 0.45f, 1f, 0.8f, 0.42f } : new[] { 1f, 0.75f, 0.34f, 0.12f };
-            var tones = new Ring[4]; for (int n = 0; n < 4; n++) tones[n] = new Ring(pitch[n] * body, narrow[n], rate);
-            var gust = new Low(5f, rate); var flutter = new Low(17f, rate); var drift = new Low(1.7f, rate); var air = new Low(3000f, rate); var air2 = new Low(3000f, rate); var hum = new Low(150f, rate); var hum2 = new Low(120f, rate); var top = new Low(5200f, rate); var throat = new[] { new Ring(610f * body, 5f, rate), new Ring(1210f * body, 7f, rate), new Ring(2420f * body, 9f, rate) };
-            // The hose sends part of the hiss back.
-            var hose = new float[Math.Max(1, (int)(rate * Dice(0.0052f, 0.0061f)))]; float back = inward ? 0.42f : 0.2f, flap = 0f, rattles = 0f, turn = 0f, beat = 0f, press = 0f;
-            for (int i = 0; i < made.Length; i++)
-            {
-                float t = i / (float)rate, u = Math.Min(1f, t / seconds), white = (float)(random.NextDouble() * 2 - 1);
-                // Quickly up to the most, and slowly down: a push that a chest can make.
-                float flow = u < peak ? (inward ? (float)Math.Pow(Math.Sin(Math.Min(1f, 0.02f + u / peak) * Math.PI / 2), 0.55) : (float)Math.Sin(u / peak * Math.PI / 2)) : (float)Math.Pow(Math.Cos((u - peak) / (1f - peak) * Math.PI / 2), inward ? 0.75 : 1.5);
-                if (strained && !inward) flow *= 0.28f + 0.72f * Math.Max(0f, Math.Min(1f, (u - 0.34f) / 0.04f));   // held, and then let go
-                flow = Math.Max(0f, flow * (1f + gust.Next(white) * 9f + flutter.Next(white) * 3.2f)); if (t > seconds) flow = 0f;
-                if (i % 64 == 0) { float bend = drift.Next(white * 8f), opens = inward ? 0.9f + 0.16f * flow : 0.94f + 0.1f * flow; for (int n = 0; n < 4; n++) tones[n].Tune(pitch[n] * body * opens * (1f + 0.5f * Math.Max(-0.2f, Math.Min(0.2f, bend))), narrow[n], rate); }
-                // Faster air is brighter air.
-                air.Tune((inward ? 900f : 520f) + (inward ? 6200f : 2700f) * flow, rate); air2.Tune((inward ? 1500f : 800f) + (inward ? 6500f : 3300f) * flow, rate);
-                float rush = air2.Next(air.Next(white)) * (float)Math.Pow(flow, 1.55) * (inward ? 1f : 1.35f), x = rush * 0.42f; for (int n = 0; n < 4; n++) x += tones[n].Next(rush) * much[n] * 1.5f;
-                // The outlet flap does not hum like a motor, it rattles, and most while the breath pushes it open.
-                if (!inward) { if (random.NextDouble() < 38.0 * flow * Math.Exp(-u * 4.5) / rate) rattles = Dice(0.35f, 1f); rattles *= 1f - 90f / rate; x *= 1f - 0.4f * rattles; }
-                int slot = i % hose.Length; x += hose[slot] * back; hose[slot] = x;
-                if (inward) { float age = t - 0.006f; if (age > 0f && age < 0.09f) x += (float)(Math.Sin(6.2831853 * (150f - 420f * age) * age) * Math.Exp(-age * 55f)) * 0.16f; if (t < 0.012f || t > seconds - 0.008f && t < seconds + 0.012f) flap = 0.09f; flap *= 1f - 420f / rate; x += white * flap; }
-                if (strained && !inward)
-                {
-                    // A voice that is squeezed out is rough: every stroke of the cords comes a little early or late, and some hardly at all.
-                    turn += (Math.Max(70f, 118f - 34f * u) + beat) / rate; if (turn >= 1f) { turn -= 1f; beat = Dice(-9f, 9f); press = Dice(0.55f, 1f); }
-                    float stroke = turn < 0.42f ? (float)Math.Sin(turn / 0.42f * Math.PI) : turn < 0.5f ? -(0.5f - turn) * 7f : 0f, tight = u < 0.36f ? Math.Min(1f, u / 0.05f) * 0.8f : (float)Math.Exp(-(u - 0.36f) * 7f); float voice = stroke * press * tight, v = 0f;
-                    v += throat[0].Next(voice) * 1.5f + throat[1].Next(voice) * 0.9f + throat[2].Next(voice) * 0.5f; x = x * (u < 0.36f ? 0.35f : 1f) + v * 1.7f;
-                }
-                x -= hum.Next(x); x -= hum2.Next(x) * 0.6f; x = top.Next(x); made[i] = x; most = Math.Max(most, Math.Abs(x));
-            }
-            // The amplifier of the intercom evens it out a little, which brings up the soft end of the breath.
-            float loudest = 0f; for (int i = 0; i < made.Length; i++) { made[i] = (float)Math.Tanh(made[i] / Math.Max(most, 1e-6f) * 2.1f); loudest = Math.Max(loudest, Math.Abs(made[i])); }
-            for (int i = 0; i < made.Length; i++) made[i] *= 0.9f / Math.Max(loudest, 1e-6f) * Math.Min(1f, (made.Length - i) / (rate * 0.01f));
-            return made;
-        }
-
         private static float Wave(float t, float loop, int times, float shift) => (float)Math.Sin(t / loop * times * 6.28318530718 + shift);
         private static float Hill(float age, float rise, float fall) => age < rise ? age / rise * (age / rise) : (float)Math.Exp(-(age - rise) / fall);
 
@@ -184,15 +138,6 @@ namespace Debrief.Core
             foreach (float x in made) most = Math.Max(most, Math.Abs(x));
             if (most > 0f) for (int i = 0; i < length; i++) made[i] *= 0.9f / most;
             return made;
-        }
-
-        /// <summary>Lets one pitch through and little around it, like a hose or a throat.</summary>
-        private sealed class Ring
-        {
-            private float b, a1, a2, x1, x2, y1, y2;
-            public Ring(float hertz, float narrow, int rate) => Tune(hertz, narrow, rate);
-            public void Tune(float hertz, float narrow, int rate) { double w = 2 * Math.PI * hertz / rate, alpha = Math.Sin(w) / (2 * narrow), all = 1 + alpha; b = (float)(alpha / all); a1 = (float)(-2 * Math.Cos(w) / all); a2 = (float)((1 - alpha) / all); }
-            public float Next(float x) { float y = b * (x - x2) - a1 * y1 - a2 * y2; x2 = x1; x1 = x; y2 = y1; y1 = y; return y; }
         }
 
         /// <summary>Lets only slow movement of the air through.</summary>

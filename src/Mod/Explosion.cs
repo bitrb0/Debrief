@@ -92,8 +92,8 @@ namespace Debrief
             if (!on) return;
             float step = age - shown;
             bool again = shown < 0 || step < 0 || step > 1f;
-            if (again || step > 0)
-                foreach (var p in systems) p.Simulate(again ? age : step, true, again, again && age > 0.05f && age < 3f);
+            // Also when nothing moves: the game may have moved its whole world since, and the smoke has to be told.
+            foreach (var p in systems) p.Simulate(again ? age : step, true, again, again && age > 0.05f && age < 3f);
             shown = age;
             if (cloud != null)
             {

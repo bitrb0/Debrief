@@ -117,7 +117,7 @@ namespace Debrief
                 var origin = GameBridge.Origin;
                 rig.Input(Mathf.Min(Time.unscaledDeltaTime, 0.1f), !MouseOnPanel, dragging);
                 rig.Eye = rig.Kind == CameraKind.Cockpit ? puppets.EyeOf(rig.Subject) : null; rig.Perch = rig.Kind == CameraKind.Canopy ? puppets.PerchOf(rig.Subject) : null;
-                rig.Place(time, origin, Film);
+                rig.Place(time, origin, Film); Watchful();
                 stage.Aim(rig.World(origin), rig.Rotation, rig.Lens);
                 GameBridge.AfterCameraMoved();
                 if (Time.unscaledTime > reflectionsAt) { reflectionsAt = Time.unscaledTime + 1f; GameBridge.RefreshReflections(); }
@@ -251,11 +251,7 @@ namespace Debrief
             {
                 Height = (x, z) => CameraRig.Ground(new Vector3(x, 0f, z), GameBridge.Origin),
                 Taken = at => trees.InTree(U.V(at)), Roofs = roofs,
-                Sees = (from, to, near) =>
-                {
-                    Vector3 a = U.V(from), way = U.V(to) - a; float far = way.magnitude - near;
-                    return far <= 0f || !Physics.Raycast(a + GameBridge.Origin, way.normalized, far, ~0, QueryTriggerInteraction.Ignore) && !trees.Screened(a, U.V(to), near);
-                }
+                Sees = (from, to, near) => Sees(U.V(from), U.V(to), near)
             });
         }
 
@@ -283,7 +279,7 @@ namespace Debrief
         private Shot showing, lastShot;
         private Shot ShotOf(Track weapon) => lastShot != null && lastShot.Weapon == weapon ? lastShot : lastShot = analysis.Shots.FirstOrDefault(x => x.Weapon == weapon);
 
-        private Track anchor, ridesFor; private List<Cut> rides;   // the unit the player chose, which everything returns to
+        private string livesOf; private List<Track> ownLives; private Track anchor, ridesFor; private List<Cut> rides;   // the unit the player chose, which everything returns to
 
         private void Accompany()
         {
@@ -291,6 +287,8 @@ namespace Debrief
             // The director has its own plan. Whoever it shows last is where the player takes over.
             if (director) { anchor = Settings.WholeBattle.Value || star == null ? rig.Subject : star; return; }
             if (rig.Kind == CameraKind.Free || anchor == null) { anchor = rig.Subject; return; }
+            // Whoever got out or was shot down comes back in another aircraft, and the camera goes there with them. The same when it plays backwards.
+            if (anchor.Player != "" && anchor.IsFlyer) { if (livesOf != anchor.Player) { livesOf = anchor.Player; ownLives = Lives.Of(rec, anchor); } anchor = Lives.Now(ownLives, time); }
             var show = anchor;
             if (anchor.Kind != UnitKind.Missile)
             {
@@ -336,7 +334,7 @@ namespace Debrief
 
         private Track cutLook;
         private Track star;   // the unit the director stays with
-        private void Replan() { cuts = Director.Plan(rec, analysis, Settings.ForDirector(star)); }
+        private void Replan() { swaps.Clear(); blockedAt = float.NaN; cuts = Director.Plan(rec, analysis, Settings.ForDirector(star)); }
 
         private void Choose(Track k)
         {
@@ -353,13 +351,78 @@ namespace Debrief
 
         private void Direct()
         {
-            foreach (var c in cuts)
-                if (time >= c.Start && time < c.End)
+            for (int i = 0; i < cuts.Count; i++)
+                if (time >= cuts[i].Start && time < cuts[i].End)
                 {
-                    showing = c.Shot; cutLook = c.Look; rig.Framing = c.Framing; rig.Group = c.Group;
-                    if (rig.Subject != c.Subject || rig.Kind != c.Camera || rig.ShotFrom != c.Start) { rig.ShotFrom = c.Start; rig.ShotTo = c.End; rig.Subject = c.Subject; rig.Kind = c.Camera; rig.ResetView(); rig.Snap(); }
+                    cutNow = i; var c = Swapped(cuts[i]); Show(c);
+                    // Nowhere for the crew to stand from where it can be seen: then another camera has this shot from the beginning.
+                    if (c.Camera == CameraKind.TV && c.Shot == null && !rig.Televises(time) && Swap(i, c.Start)) Show(Swapped(cuts[i]));
                     return;
                 }
+            cutNow = -1;
+        }
+
+        private void Show(Cut c)
+        {
+            showing = c.Shot; cutLook = c.Look; rig.Framing = c.Framing; rig.Group = c.Group;
+            if (rig.Subject != c.Subject || rig.Kind != c.Camera || rig.ShotFrom != c.Start) { rig.ShotFrom = c.Start; rig.ShotTo = c.End; rig.Subject = c.Subject; rig.Kind = c.Camera; rig.ResetView(); rig.Snap(); }
+        }
+
+        // ---- when something is in the way ----
+
+        /// <summary>How long the director puts up with a hill, a house, trees or clouds in front of what it films, in seconds.</summary>
+        private const float Patience = 1f;
+        private readonly Dictionary<float, (float At, CameraKind To)> swaps = new Dictionary<float, (float, CameraKind)>();   // by the start of the planned shot
+        private int cutNow = -1; private float blockedAt = float.NaN, checkedAt = float.NaN; private int blockedCut = -1;
+
+        /// <summary>The shot as it was planned, or what took over from it. Decided once, so that it looks the same when it is played again.</summary>
+        private Cut Swapped(Cut c)
+        {
+            if (!swaps.TryGetValue(c.Start, out var s)) return c;
+            if (time < s.At) return c;
+            c.Start = s.At; c.Camera = s.To; c.Framing = default; c.Look = null; return c;
+        }
+
+        /// <summary>Gives the rest of a shot to another camera. False when there is none for it.</summary>
+        private bool Swap(int number, float at)
+        {
+            var c = cuts[number]; if (swaps.ContainsKey(c.Start) || c.End - at < 0.8f || c.Subject.Kind == UnitKind.Missile) return false;
+            CameraKind? before = number > 0 && cuts[number - 1].Subject == c.Subject ? cuts[number - 1].Camera : (CameraKind?)null, after = number + 1 < cuts.Count && cuts[number + 1].Subject == c.Subject ? cuts[number + 1].Camera : (CameraKind?)null;
+            // The nearer a camera is to the aircraft, the less can get in between.
+            bool Allowed(CameraKind k) => k != c.Camera && Settings.Angles.TryGetValue(k, out var on) && on.Value; bool flies = c.Subject.IsFlyer, dead = c.End > c.Subject.DestroyedAt;
+            var ways = new List<CameraKind>(); foreach (var k in new[] { CameraKind.Wing, CameraKind.Nose, CameraKind.Front, CameraKind.Canopy }) if (Allowed(k) && !dead && (flies || k == CameraKind.Wing || k == CameraKind.Front) && (k != CameraKind.Canopy || puppets.PerchOf(c.Subject) != null)) ways.Add(k);
+            var fresh = ways.Where(k => k != before && k != after).ToList(); if (fresh.Count == 0) fresh = ways;
+            var to = fresh.Count > 0 ? fresh[number % fresh.Count] : CameraKind.Chase; if (to == c.Camera) return false;
+            swaps[c.Start] = (at, to); return true;
+        }
+
+        /// <summary>Watches whether the director's camera sees what it films, and takes another one when it does not for longer than a second.</summary>
+        private void Watchful()
+        {
+            if (!director || !playing || reverse || cutNow < 0 || cutNow >= cuts.Count) { blockedAt = float.NaN; return; }
+            if (blockedCut != cutNow || !(Mathf.Abs(time - checkedAt) < 0.6f)) { blockedCut = cutNow; blockedAt = float.NaN; checkedAt = time; } else if (time - checkedAt < 0.1f) return;
+            checkedAt = time; var c = Swapped(cuts[cutNow]); var k = rig.Subject;
+            bool outside = rig.Kind == CameraKind.TV || rig.Kind == CameraKind.Flyby || rig.Kind == CameraKind.Movie || rig.Kind == CameraKind.Wing || rig.Kind == CameraKind.Front || rig.Kind == CameraKind.Chase;
+            // Around a hit the camera stands where the hit can be seen, and smoke and fire belong to it.
+            if (!outside || rig.Strike != null || k == null || k.Kind == UnitKind.Missile || !k.ExistsAt(time) || c.Shot != null && time > c.Shot.Launch && time < c.Shot.End + 2f) { blockedAt = float.NaN; return; }
+            if (Sees(rig.Position, U.V(k.At(time).Pos) + Vector3.up * Mathf.Clamp(k.Size * 0.12f, 1f, 4f), k.Size * 0.6f + 3f)) { blockedAt = float.NaN; return; }
+            if (float.IsNaN(blockedAt)) blockedAt = time;
+            if (time - blockedAt > Patience) { blockedAt = float.NaN; Swap(cutNow, time); }
+        }
+
+        /// <summary>Whether nothing stands between a camera and a place on the map: no land, no house, no trees and no clouds.</summary>
+        /// <param name="near">How close to that place no longer matters.</param>
+        private bool Sees(Vector3 from, Vector3 to, float near)
+        {
+            Vector3 way = to - from; float far = way.magnitude - near; if (far <= 0f) return true;
+            return !Clouded(from.y, to.y) && !Physics.Raycast(from + GameBridge.Origin, way.normalized, far, ~0, QueryTriggerInteraction.Ignore) && !(obstacles != null && obstacles.Screened(from, to, near));
+        }
+
+        /// <summary>Whether the clouds are between two heights. Where exactly there is a gap in them is not known, so any that are more than a few count.</summary>
+        private bool Clouded(float a, float b)
+        {
+            if (rec.Skies.Count == 0 || Plain) return false; var s = rec.SkyAt(time);
+            return s.Clouds > 0.15f && s.CloudHeight > 1f && Mathf.Min(a, b) < s.CloudHeight && Mathf.Max(a, b) > s.CloudHeight + 100f;
         }
 
         // ---- opening and closing ----
@@ -520,7 +583,7 @@ namespace Debrief
             look = new Look(GameBridge.LookLayer);
             try { sounds = new Sounds(rec, puppets, effects); } catch (Exception e) { Plugin.Log.LogError("This replay has no sound: " + e); }
             proof = new Proof(puppets, home);
-            Array.Clear(spent, 0, spent.Length); Array.Clear(frames, 0, 2); Array.Clear(frameTime, 0, 2); Array.Clear(slowest, 0, 2); Array.Clear(trouble, 0, 2); looking = 0; chosen = null; strikes.Clear(); chosenPlaces.Clear(); showing = lastShot = null; anchor = ridesFor = null; lookOpen = false; PrepareMap(); opened.Clear(); rowsAt = -1f; following = false;
+            Array.Clear(spent, 0, spent.Length); Array.Clear(frames, 0, 2); Array.Clear(frameTime, 0, 2); Array.Clear(slowest, 0, 2); Array.Clear(trouble, 0, 2); looking = 0; chosen = null; strikes.Clear(); chosenPlaces.Clear(); showing = lastShot = null; anchor = ridesFor = null; livesOf = null; blockedAt = float.NaN; lookOpen = false; PrepareMap(); opened.Clear(); rowsAt = -1f; following = false;
             Settings.HoldSaving(true); reflectionsAt = 0; mouseMovedAt = Time.unscaledTime; setup = false;
             picker = false; time = 0; playing = begun = false; reverse = false; speed = 3; map = false; panels = true;
             rig.Subject = rec.Tracks.Where(k => k.IsFlyer && k.Samples.Count > 1).OrderByDescending(k => k.Player != "" && k.Player == rec.LocalPlayer).ThenByDescending(k => k.Player != "").FirstOrDefault()
@@ -539,7 +602,7 @@ namespace Debrief
             if (rig.Subject != null) time = Mathf.Max(0, rig.Subject.Start);
             FitMap();
             message = "";
-            if (!string.Equals(ShortMap(rec.Map), ShortMap(GameBridge.MapName), StringComparison.OrdinalIgnoreCase))
+            if (rec.Map != "GameWorld" && !string.Equals(ShortMap(rec.Map), ShortMap(GameBridge.MapName), StringComparison.OrdinalIgnoreCase))
                 message = "This was recorded on " + ShortMap(rec.Map) + ", but " + ShortMap(GameBridge.MapName) + " is loaded, so the ground will not match.";
             Plugin.Log.LogInfo("Replay open: " + rec.Tracks.Count + " units, " + rec.Duration.ToString("0") + " s, " + analysis.Shots.Count + " shots, " + (rec.Complete ? "complete" : "cut short") + ".");
         }

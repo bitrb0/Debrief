@@ -71,7 +71,7 @@ namespace Debrief
             if (vehicle != null) Note("GroundVehicle.wreckage", Member(vehicle, "wreckage") != null); if (missile != null) Note("Warhead.fizzleEffect", missile.GetNestedType("Warhead", Any)?.GetField("fizzleEffect", Any) != null);
             rewired = Type.GetType("Rewired.ReInput, Rewired_Core"); Note("Rewired.ReInput.controllers", rewired != null && Member(rewired, "controllers") != null);
             if (unit != null) foreach (var n in new[] { "disabled", "unitName", "definition", "persistentID", "NetworkHQ" }) Note("Unit." + n, Member(unit, n) != null);
-            network = Need("NetworkManagerNuclearOption", "i", "IsLoadingScene"); loader = Need("MapLoader", "i"); Need("MissionGroup", "AllGroups"); Need("MissionKey", "Name"); Need("Mission", "MapKey"); Need("MapKey", "Path"); Need("MapDetails", "JsonKey"); Need("NewMissionConfig");
+            network = Need("NetworkManagerNuclearOption", "i", "IsLoadingScene"); loader = Need("MapLoader", "i", "CurrentDetails"); Need("MapDetails", "JsonKey"); Need("MissionGroup", "AllGroups"); Need("MissionKey", "Name"); Need("Mission", "MapKey"); Need("MapKey", "Path"); Need("MapDetails", "JsonKey"); Need("NewMissionConfig");
             foreach (var (t, m) in new[] { ("MissionGroup", "Init"), ("MissionSaveLoad", "TryLoad"), ("MissionManager", "SetMission"), ("MissionManager", "NewMission"), ("MapLoader", "TryResolveKey"), ("NewMissionConfig", "DefaultMission"), ("NetworkManagerNuclearOption", "StartHost"), ("NetworkManagerNuclearOption", "Stop") }) Note(t + "." + m + "()", MethodOf(t, m) != null);
             Note("HostOptions()", NewHost() != null); if (game != null) Note("GameManager.eventSystem", Member(game, "eventSystem") != null);
             Need("Turbojet", "vectoringTransforms", "thrustVectoring", "thrustVectoringGain", "thrustVectoringMaxAirspeed"); Need("Turbofan", "vectoringTransforms", "thrustVectoring", "thrustVectoringGain", "thrustVectoringMaxAirspeed");
@@ -188,6 +188,8 @@ namespace Debrief
         {
             get
             {
+                // In someone else's match the mission itself does not say which map it is on, but the game knows which one it has loaded.
+                string loaded = Text(Read(Read(Read(Read(loader, null, "i"), "CurrentDetails"), "JsonKey"), "Path")); if (loaded != "") return loaded;
                 var m = Mission; var key = m == null ? null : Read(m, "MapKey");
                 string path = key == null ? "" : Text(Read(key, "Path"));
                 return path != "" ? path : SceneManager.GetActiveScene().name ?? "";
@@ -393,8 +395,9 @@ namespace Debrief
         public static void StartMap(string map, string missionName)
         {
             // Recordings of a mission without a map of its own carry the name of the game's standard scene.
-            var place = MapFor(map) ?? (map == "GameWorld" ? MapFor("") : null);
-            if (place == null) throw new InvalidOperationException("The map '" + map + "' is not installed.");
+            // So do those that a guest made in someone else's match before Debrief 0.9.1, on whichever map that was: there the mission knows.
+            var place = MapFor(map); bool vague = place == null && map == "GameWorld";
+            if (place == null && !vague) throw new InvalidOperationException("The map '" + map + "' is not installed.");
             object chosen = null;
             MethodOf("MissionGroup", "Init").Invoke(null, null);
             foreach (var group in (IEnumerable)Read(types["MissionGroup"], null, "AllGroups"))
@@ -408,12 +411,14 @@ namespace Debrief
                         if (Text(Read(key, "Name")) != missionName) continue;
                         var args = new[] { key, null, null };
                         if (!(MethodOf("MissionSaveLoad", "TryLoad").Invoke(null, args) is bool ok && ok) || args[1] == null) continue;
-                        if (!ReferenceEquals(MapFor(Text(Read(Read(args[1], "MapKey"), "Path"))), place)) continue;
+                        var own = MapFor(Text(Read(Read(args[1], "MapKey"), "Path")));
+                        if (vague && own != null) place = own; else if (!ReferenceEquals(own, place)) continue;
                         chosen = args[1]; break;
                     }
                 }
                 catch (Exception e) { Plugin.Log.LogInfo("Skipped a group of missions: " + (e.InnerException ?? e).Message); }
             }
+            place = place ?? MapFor(""); if (place == null) throw new InvalidOperationException("The map of this recording is not known.");
             var spot = Read(place, "JsonKey");
             if (chosen != null) MethodOf("MissionManager", "SetMission").Invoke(null, new[] { chosen, false });
             else MethodOf("MissionManager", "NewMission").Invoke(null, new[] { MethodOf("NewMissionConfig", "DefaultMission").Invoke(null, new[] { spot }) });

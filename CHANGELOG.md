@@ -6,7 +6,8 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 
 | Version | Date (US Eastern) | Recording format | Main change | Result in the game |
 | --- | --- | --- | --- | --- |
-| 0.9.0 | 28 Dec 2026 | 9 | Nuclear explosions with mushroom cloud, shock wave, burnt land and collapsing buildings, forward and in reverse | Short automatic test passed (29 of 29 checks); not yet tested by a player |
+| 0.9.1 | 28 Dec 2026 | 9 | Fixes from the first multiplayer match, real breathing, a director that notices when its view is blocked | Not yet tested in the game |
+| 0.9.0 | 28 Dec 2026 | 9 | Nuclear explosions with mushroom cloud, shock wave, burnt land and collapsing buildings, forward and in reverse | Mostly passed, also in a first multiplayer match; a guest's recording opened on the wrong map, cameras stayed at the hangar after a respawn, smoke froze in reverse, breathing not good enough, some shots too wide |
 | 0.8.4 | 27 Dec 2026 | 8 | Missiles show what their seeker sees, crackling afterburner, new film moves, clear sky in Tactical | Mostly passed; launch smoke still striped, breathing not realistic enough, the Canopy camera trembled and its lamp was too bright, dark corners in the cockpit popped in and out, missile launches louder than jets |
 | 0.8.3 | 27 Dec 2026 | 8 | Cockpit warnings, violent afterburner, formations, wide crash views, no more empty sky | Mostly passed; missile smoke still drawn as thin lines, crash view opened too late and ended on an empty field, afterburner too loud and like wind, breath like surf, film moves mostly looked like the chase camera |
 | 0.8.2 | 27 Dec 2026 | 8 | Smoother flight and film moves, pilot's breath in the nose camera, haze as in the game | Mostly passed; breathing barely audible, afterburner too tame, crackling with two aircraft taxiing, cameras followed missiles into empty sky, odd missile smoke |
@@ -35,13 +36,27 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 
 ## Versions
 
+### 0.9.1
+- **Added:** the pilot's breath and the noise inside the mask in the Nose camera come from a real cockpit recording. 36 single breaths were cut out of it, from calm to straining, and are chosen by how hard and how long the aircraft turns. A tired pilot breathes harder for a while. The noise between the breaths is remade from the background of the same recording and grows with speed.
+- **Added:** the director takes another angle when land, a house, trees or clouds are in front of what it films for more than one second.
+- **Added:** the mod's version for mod managers that read a `meta.json`.
+- **Changed:** aircraft that break up are recorded about twice as often for two seconds, and their pieces three to four times as often, from the exact moment they come off. This only helps new recordings. The files still have format 9.
+- **Changed:** the director uses the Nose camera and not the Chase camera, unless you choose otherwise. Settings that are already saved stay as they are.
+- **Changed:** a formation is only shown as a whole when that does not make the aircraft in it tiny. A small jet beside a large transport now fills the picture.
+- **Changed:** the TV camera does not film aircraft above the clouds, and needs a clear view of more of the way.
+- **Removed:** the folder for your own breathing sounds.
+- **Fixed:** recordings made as a guest in multiplayer carried no map name and opened on Heartland. New ones carry the right map. Existing ones are looked up by the name of the mission.
+- **Fixed:** after a player left an aircraft and took another one, the cameras stayed at the hangar. Each aircraft is a unit of its own in the recording, and nothing tied them together. The director shows others until the player is back.
+- **Fixed:** fires and their smoke stood still in reverse and jumped along with the Free camera. Unity can only play smoke forwards, so each fire was worked out again a few times a second at best. Now the seconds before the current moment are worked out ahead of time and shown smoothly. The jumps came from the game, which moves its whole world when the camera flies far, while smoke that stands still was not told.
+- **Build note:** a tank that floated over the city was a mistake in the test recording for nuclear explosions, not in the map or the mod. The test had put a storage tank on the roof of a tower that then collapsed.
+
 ### 0.9.0
 - **Added:** nuclear explosions, made of the game's own parts: fireball, mushroom cloud, stem, rings of cloud, shock wave, dust that runs over the ground, holes in the clouds, flash, burnt land, felled trees and scorch marks. All of it is worked out from the time on screen, so it runs backwards, and going back or closing puts the map as it was.
 - **Build note:** compared side by side with the game's own explosion, set off in the same place. The stem of the cloud was too thin and was corrected after that test. The game clears away the oldest rubble in a big blast, Debrief keeps all of it.
 - **Added:** buildings and houses that collapse, with rising rubble, flying pieces and dust. They stand again on rewind.
 - **Added:** the recording holds the exact place, kind and moment of every explosion and every fallen house (format 9). This also works for guests in multiplayer.
 - **Added:** a camera for nuclear explosions: kilometres away, low, and long enough for the cloud to rise. The director puts it before everything else. The picture shakes when the shock wave arrives.
-- **Added:** your own breathing sounds, as WAV files in `Debrief Replays/Sounds`.
+- **Added (removed again in 0.9.1):** your own breathing sounds, as WAV files in `Debrief Replays/Sounds`.
 - **Changed:** the breathing follows the flow of air through a mask, and no two breaths are the same.
 - **Changed:** "Hide clouds in Tactical" is now "Clear view in Tactical" and also takes away haze and heat blur.
 - **Changed:** missile launches are quieter, the afterburner is a little louder, and the lamp in large cabins is a dim red one.

@@ -7,7 +7,7 @@
     <Nullable>disable</Nullable>
     <AssemblyName>Debrief</AssemblyName>
     <RootNamespace>Debrief</RootNamespace>
-    <Version>0.9.0</Version>
+    <Version>0.9.1</Version>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <DebugType>embedded</DebugType>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
@@ -15,6 +15,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="src/**/*.cs" />
+    <EmbeddedResource Include="src/Sound/*.wav" LogicalName="Sound.%(Filename).wav" />
     <Reference Include="lib/unity/*.dll" Private="false" />
     <Reference Include="lib/bepinex/*.dll" Private="false" />
   </ItemGroup>

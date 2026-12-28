@@ -9,14 +9,14 @@ namespace Debrief
     /// <summary>Watches the match and writes down where everything is. It only reads from the game, so it works as host or client.</summary>
     internal sealed class Recorder : MonoBehaviour
     {
-        private sealed class Seen { public Component Unit; public int Track; public UnitKind Kind; public bool Fast, Flies, Down, PutAway; public uint Id; public Component[] Turrets; public string Side, Player, Loadout = ""; public readonly List<GameObject> Weapons = new List<GameObject>(); }
+        private sealed class Seen { public Component Unit; public int Track; public UnitKind Kind; public bool Fast, Flies, Down, PutAway; public float Shaken = -99f; public uint Id; public Component[] Turrets; public string Side, Player, Loadout = ""; public readonly List<GameObject> Weapons = new List<GameObject>(); }
 
         private readonly Dictionary<int, Seen> units = new Dictionary<int, Seen>();
         private readonly Dictionary<uint, int> trackById = new Dictionary<uint, int>();
         private readonly List<int> gone = new List<int>();
         private readonly Dictionary<object, Tracer> rounds = new Dictionary<object, Tracer>();
         private int roundErrors, damageErrors;
-        private sealed class Part { public Component Of; public Seen Owner; public string Name; public int Number = -1; public bool Loose, Burst; public float Health = 100f; }
+        private sealed class Part { public Component Of; public Seen Owner; public string Name; public int Number = -1; public bool Loose, Burst; public float Health = 100f, Since; }
         private readonly Dictionary<int, Part> parts = new Dictionary<int, Part>();
         private readonly HashSet<int> partsKnown = new HashSet<int>();   // units whose parts are in the list above
         private readonly List<Part> flying = new List<Part>();
@@ -72,7 +72,7 @@ namespace Debrief
                 Begin(now);
             }
             clock += Time.deltaTime;   // stands still while the game is paused
-            if (clock < nextFast) return;
+            if (clock < nextFast) { Swift(); return; }
             nextFast = Mathf.Max(clock, nextFast + 1f / Plugin.FastRate.Value);
             bool slow = clock >= nextSlow, identity = clock >= nextIdentity;
             if (slow) nextSlow = clock + 1f / Plugin.SlowRate.Value;
@@ -98,7 +98,7 @@ namespace Debrief
             for (int n = 2; File.Exists(CurrentFile); n++) CurrentFile = Path.Combine(Plugin.Folder, file.Trim() + " (" + n + ")" + ReplayFile.Extension);
             var stream = new FileStream(CurrentFile, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
             writer = new ReplayWriter(stream, map, name, "", Plugin.Version, DateTime.UtcNow);
-            mission = now; missionName = name; mapName = map; nameTries = 15; clock = nextFast = nextSlow = nextIdentity = nextSky = 0;
+            mission = now; missionName = name; mapName = map; nameTries = 15; clock = lastSwift = nextFast = nextSlow = nextIdentity = nextSky = 0;
             units.Clear(); trackById.Clear(); rounds.Clear(); parts.Clear(); partsKnown.Clear(); flying.Clear();
             Plugin.Log.LogInfo("Recording to " + CurrentFile + " (map " + map + ")");
         }
@@ -126,8 +126,28 @@ namespace Debrief
             units.Clear();
         }
 
+        // Something that breaks up does so within a second or two, and every piece tumbles. The usual snapshots are too far apart to follow that.
+        private const float Shaking = 2f, SwiftStep = 0.024f; private float lastSwift;
+
+        /// <summary>Between two snapshots: only what is breaking up right now.</summary>
+        private void Swift()
+        {
+            if (clock - lastSwift < SwiftStep) return; lastSwift = clock; bool any = false; var origin = GameBridge.Origin;
+            foreach (var p in flying) if (p.Of != null && clock - p.Since < Shaking) { if (!any) { any = true; writer.SetClock(clock); } Drop(p, origin); }
+            foreach (var s in units.Values) if (clock - s.Shaken < Shaking && s.Fast && !s.PutAway && s.Unit != null) { if (!any) { any = true; writer.SetClock(clock); } Sample(s, origin); }
+        }
+
+        private void Drop(Part p, Vector3 origin) { var r = p.Of.transform.rotation; writer.AddPieceSample(p.Owner.Track, p.Number, U.V(p.Of.transform.position - origin), new Quat(r.x, r.y, r.z, r.w)); }
+
+        private bool Sample(Seen s, Vector3 origin)
+        {
+            bool down = GameBridge.IsDisabled(s.Unit); var flags = (down ? SampleFlags.Disabled : 0) | (s.Flies && GameBridge.GearDown(s.Unit) ? SampleFlags.GearDown : 0); var r = s.Unit.transform.rotation;
+            return writer.AddSample(s.Track, U.V(s.Unit.transform.position - origin), new Quat(r.x, r.y, r.z, r.w), flags);
+        }
+
         private void Snapshot(bool slow, bool identity)
         {
+            lastSwift = clock;
             Vector3 origin = GameBridge.Origin;
             // The game drops a unit from its list the moment it is destroyed, while the wreck is still falling. So its list is
             // only used to find new units; after that we follow each one ourselves until the game deletes it.
@@ -153,13 +173,11 @@ namespace Debrief
                 bool down = GameBridge.IsDisabled(u);
                 if (down && !s.Down)
                 {
-                    s.Down = true;
+                    s.Down = true; s.Shaken = clock;
                     if (GameBridge.IsReturned(u)) { s.PutAway = true; writer.MarkRemoved(s.Track); }
                 }
                 if (s.PutAway) continue;
                 if (s.Kind == UnitKind.Missile && !down) writer.SetLinks(s.Track, TrackOf(GameBridge.OwnerId(u)), TrackOf(GameBridge.TargetId(u)));
-                var flags = (down ? SampleFlags.Disabled : 0) | (s.Flies && GameBridge.GearDown(u) ? SampleFlags.GearDown : 0);
-                Vector3 p = u.transform.position - origin; Quaternion r = u.transform.rotation;
                 if (s.Flies && !down)
                 {
                     var c = GameBridge.InputsOf(u);
@@ -168,18 +186,17 @@ namespace Debrief
                 }
                 if (slow && !down && s.Turrets.Length > 0)
                     for (int i = 0; i < s.Turrets.Length; i++) if (s.Turrets[i] != null) writer.SetTurret(s.Track, i, GameBridge.Value(s.Turrets[i], "traverseAngle"), GameBridge.Value(s.Turrets[i], "elevationAngle"));
-                writer.AddSample(s.Track, new Vec3(p.x, p.y, p.z), new Quat(r.x, r.y, r.z, r.w), flags);
+                Sample(s, origin);
                 if (down) writer.MarkDestroyed(s.Track);   // only the first call counts
             }
-            // Ten times a second is enough for falling pieces.
-            if (oddFrame = !oddFrame)
-                for (int i = flying.Count - 1; i >= 0; i--)
-                {
-                    var p = flying[i];
-                    if (p.Of == null) { writer.SetPiece(p.Owner.Track, p.Number, p.Health, true, p.Burst, true); flying.RemoveAt(i); continue; }
-                    Vector3 at = p.Of.transform.position - origin; var r = p.Of.transform.rotation;
-                    writer.AddPieceSample(p.Owner.Track, p.Number, U.V(at), new Quat(r.x, r.y, r.z, r.w));
-                }
+            // Later on, ten times a second is enough for falling pieces.
+            oddFrame = !oddFrame;
+            for (int i = flying.Count - 1; i >= 0; i--)
+            {
+                var p = flying[i]; if (oddFrame && clock - p.Since > 8f) continue;
+                if (p.Of == null) { writer.SetPiece(p.Owner.Track, p.Number, p.Health, true, p.Burst, true); flying.RemoveAt(i); continue; }
+                Drop(p, origin);
+            }
             foreach (int k in gone)
             {
                 writer.MarkRemoved(units[k].Track);
@@ -225,8 +242,10 @@ namespace Debrief
             if (p.Loose == (p.Loose | loose) && p.Burst == (p.Burst | burst) && Mathf.Abs(health - p.Health) < 4f) return;
             bool starts = loose && !p.Loose, bursts = burst && !p.Burst;
             p.Loose |= loose; p.Burst |= burst; p.Health = health;
-            writer.SetPiece(p.Owner.Track, NumberOf(p), health, p.Loose, p.Burst, false);
-            if (starts) flying.Add(p);
+            // At the very moment it happens, and not with the next snapshot.
+            writer.SetClock(clock); writer.SetPiece(p.Owner.Track, NumberOf(p), health, p.Loose, p.Burst, false);
+            if (starts || bursts) p.Owner.Shaken = clock;
+            if (starts) { p.Since = clock; flying.Add(p); Drop(p, GameBridge.Origin); }
             if (!bursts) return;
             foreach (var name in GameBridge.BurstsOf(part)) Burn(p.Owner, p, name, part.transform, part.transform);
         }

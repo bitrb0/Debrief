@@ -14,7 +14,13 @@ namespace Debrief.Core
         private const float Close = 320f, Alike = 22f;
         private const int Most = 6;
         public readonly Track Lead; public readonly List<Track> Members;
-        private Formation(Track lead, List<Track> members) { Lead = lead; Members = members; }
+        /// <summary>
+        /// Whether a picture that holds all of them still shows more than dots. A small aircraft beside a big one, or two that are far apart, need so
+        /// much room that the one it is about would be lost in it. Decided once for a whole shot, so that the picture never jumps.
+        /// </summary>
+        public readonly bool Tight;
+        private const float Widest = 4f;
+        private Formation(Track lead, List<Track> members, float[] times) { Lead = lead; Members = members; Tight = times.All(t => Radius(t) <= Widest * Math.Max(8f, lead.Size)); }
 
         /// <summary>Who flies with this aircraft during the whole of a shot. Nothing when it is alone.</summary>
         public static Formation Of(Recording rec, Track k, float from, float to)
@@ -36,7 +42,7 @@ namespace Debrief.Core
                 if (with) found.Add((far, o));
             }
             if (found.Count == 0) return null;
-            var all = new List<Track> { k }; all.AddRange(found.OrderBy(f => f.Far).Take(Most - 1).Select(f => f.Other)); return new Formation(k, all);
+            var all = new List<Track> { k }; all.AddRange(found.OrderBy(f => f.Far).Take(Most - 1).Select(f => f.Other)); return new Formation(k, all, times);
         }
 
         // Two that are parked or roll beside each other are no formation, only neighbors.

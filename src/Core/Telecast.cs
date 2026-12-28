@@ -42,7 +42,8 @@ namespace Debrief.Core
             public float Seen;
             /// <summary>Who flies together with the subject.</summary>
             public Formation Group;
-            public bool Works => Seen >= 0.34f;
+            // For a hit it is worth missing half of the flight. When nothing happens, the aircraft itself is all there is to see.
+            public bool Works => Seen >= (Shot != null ? 0.34f : 0.55f);
             /// <summary>When the crew leaves the wreck and turns back to whoever fired. Never: infinity.</summary>
             public float Back = float.PositiveInfinity;
             /// <summary>What the operator does from beginning to end, once it has been worked out.</summary>
@@ -294,10 +295,10 @@ namespace Debrief.Core
         {
             var ship = Aboard(k, from, to); if (ship != null) return ship;
             var spots = new List<Spot>(); float near = k.Size * 0.6f + 3f;
-            for (int i = 0; i < 7; i++) spots.Add(new Spot { At = Up(k, from + (to - from) * i / 6f), Near = near, Weight = 1f });
-            float speed = Vec3.Distance(spots[0].At, spots[6].At) / Math.Max(1f, to - from), room = Math.Max(35f, Math.Min(450f, k.Size * 4f + speed * 1.1f));
+            for (int i = 0; i <= 10; i++) spots.Add(new Spot { At = Up(k, from + (to - from) * i / 10f), Near = near, Weight = 1f });
+            float speed = Vec3.Distance(spots[0].At, spots[10].At) / Math.Max(1f, to - from), room = Math.Max(35f, Math.Min(450f, k.Size * 4f + speed * 1.1f));
             var s = new Stand { From = from, To = to, Subject = k };
-            Search(s, spots, new[] { spots[3].At, spots[4].At, spots[2].At }, room, Math.Max(Math.Max(20f, k.Size * 2f), speed * 0.7f), default, 0f, float.PositiveInfinity);
+            Search(s, spots, new[] { spots[5].At, spots[7].At, spots[3].At }, room, Math.Max(Math.Max(20f, k.Size * 2f), speed * 0.7f), default, 0f, float.PositiveInfinity);
             return s;
         }
 
@@ -473,7 +474,7 @@ namespace Debrief.Core
         private Vec3 Own(Stand s, float t)
         {
             var who = Home(s); if (downs.TryGetValue(who, out var end) && t > end.T - 0.2f) return end.Aim(t);
-            return s.Group != null && s.Group.Lead == who && !(t >= who.DestroyedAt) ? s.Group.Centre(t) + new Vec3(0, 1.5f, 0) : Up(who, t);
+            return s.Group != null && s.Group.Tight && s.Group.Lead == who && !(t >= who.DestroyedAt) ? s.Group.Centre(t) + new Vec3(0, 1.5f, 0) : Up(who, t);
         }
 
         /// <summary>How much of the way the operator has turned from a burnt-out weapon to its target, 0 to 1, to wait for it there.</summary>
@@ -494,7 +495,7 @@ namespace Debrief.Core
         private float Tall(Stand s, float t)
         {
             var who = Home(s); float own = Math.Max(5f, Math.Min(who.Size, 150f)) * (who.IsFlyer ? 2f : 2.6f);
-            if (s.Group != null && s.Group.Lead == who) own = Math.Max(own, s.Group.Radius(t) * 1.5f + who.Size);
+            if (s.Group != null && s.Group.Tight && s.Group.Lead == who) own = Math.Max(own, s.Group.Radius(t) * 1.5f + who.Size);
             if (downs.TryGetValue(who, out var down)) own = Math.Max(own, down.Room(t));
             float swung = Swung(s, t); if (swung <= 0f || t >= s.Back) return own;
             float it = Math.Max(16f, s.Shot.Weapon.Size * 5f), end = Ends(s.Shot);

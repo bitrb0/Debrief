@@ -1,8 +1,8 @@
-# Debrief 0.9.0
+# Debrief 0.9.1
 
 An in-game replay mode for Nuclear Option with two modes: **Cinematic** (a clean picture with film cameras) and **Tactical** (labels, numbers and lists).
 
-New in 0.9.0: nuclear explosions, with everything that belongs to them. The fireball, the mushroom cloud, the shock wave with its ground dust, holes in the clouds, burnt land, felled trees and collapsing buildings are all in the replay, and all of it runs backwards.
+New in 0.9.1: fixes from the first multiplayer test. Recordings made as a guest open on the right map, cameras follow a player into the next aircraft, the director leaves a camera whose view is blocked, and the breathing in the Nose camera comes from a real cockpit recording.
 
 ## Install
 1. You need BepInEx 5, the mod loader that Nuclear Option mods use. If other mods already work, you have it.
@@ -12,19 +12,16 @@ New in 0.9.0: nuclear explosions, with everything that belongs to them. The fire
 To remove it, delete `BepInEx/plugins/Debrief`. Recordings are in `Debrief Replays` in the game folder and are yours to delete.
 
 ## What to look at in this version
-1. A nuclear explosion, forward, backward and with jumps. Nothing may stay on the map when you go back before it, or after closing.
-2. Houses and buildings that come down, and stand again when you rewind.
-3. The director stays on a nuclear explosion for about 20 seconds, from kilometres away. The sound arrives with the shock wave.
-4. Launch smoke of missiles: one closed trail without stripes.
-5. Canopy camera: no trembling, and a dim red lamp.
-6. Cockpit: the dark corners come and go softly.
-7. Breathing. To use your own sounds, put WAV files named "breath in", "breath out", "gasp" or "strain" (with a number behind it for more than one) into `Debrief Replays/Sounds`.
-8. Missile launches are quieter than jets, and the afterburner is a little louder.
-9. Tactical: "Clear view in Tactical" takes away clouds, haze and heat blur.
+1. Nose camera: the pilot's breath and the sound inside the mask, in calm flight and in hard turns.
+2. Fires and smoke in reverse, while you move the Free camera.
+3. The director takes another angle when its view is blocked for more than a second. By default it uses the Nose camera and not the Chase camera.
+4. The TV camera does not film through clouds, and hardly ever through trees.
+5. New recordings: aircraft that break up do so smoothly.
+6. Multiplayer: a guest's recording opens on the right map, and the cameras go along when a player takes another aircraft.
 
 Recordings from 0.9.0 on hold every explosion and every fallen house exactly. In older ones, what a nuclear weapon knocked down is worked out by the game's own rules.
 
-**Multiplayer:** the mod records on your own computer while you play, also as a guest. Watch the recording after you have left the match, from the main menu.
+**Multiplayer:** the mod records on your own computer while you play, also as a guest. Watch the recording after you have left the match, from the main menu. Each player can record on their own. The mod adds nothing to the match itself.
 
 ## Watching a recording
 Use the "Debrief replays" button in the main menu, or press F9 there or in any single player mission on the same map, and pick a file. It opens paused. Replays freeze time, so they do not open in multiplayer.
@@ -63,9 +60,9 @@ Current targets are only recorded from 0.5.0 on. For older files the replay goes
 
 The list shows which version made each recording, in red if it is not the one you have. Older recordings still open. Recordings made with 0.9.0 or later do not open in versions before 0.9.0. A file that cannot be opened says so and has no "Watch" button.
 
-## Known gaps in 0.9.0
+## Known gaps in 0.9.1
 - Crashes: the game lets the middle part of a broken aircraft slide on for hundreds of metres. Debrief slows it down to match the other pieces and adds a blast at the impact. The recording and the Tacview export keep what the game did.
-- Canopy camera: its place is worked out from the size of the aircraft's parts. The first time you pause a replay, this version saves one picture per aircraft in `Debrief Replays/Canopy pictures 0.9.0`, so all of them can be checked. You can delete that folder.
+- Canopy camera: its place is worked out from the size of the aircraft's parts. The first time you pause a replay, this version saves one picture per aircraft in `Debrief Replays/Canopy pictures 0.9.1`, so all of them can be checked. You can delete that folder.
 - Cloud quality follows the game's own graphics menu.
 - What a missile's seeker had in sight is not recorded. Debrief works it out from where everything was, so a lock may come or go a little earlier than it did.
 - The brightness of the cabin lamp is `CabinLight` in the settings file.
@@ -79,7 +76,7 @@ The list shows which version made each recording, in red if it is not the one yo
 - Wind, the crackle of a distant afterburner and the roar of a missile's booster are made by Debrief, because the game has none that fit. The sea is made from the game's own water sounds.
 - Radar pings and alarms are worked out from the recorded positions and the game's own radar numbers, so they may not match the flight exactly.
 - At most 32 sounds play at once, the most important first. In a very large battle quiet ones are left out.
-- TV camera: clouds are not taken into account, so one may drift in front of an aircraft that flies high. Flights longer than 20 seconds are shown at the launch and again for the last 5 to 8 seconds, with the aircraft in between. Inside a hangar it becomes the chase camera.
+- TV camera: when there are more than a few clouds, it does not film aircraft above them at all, because Debrief does not know where the gaps are. Flights longer than 20 seconds are shown at the launch and again for the last 5 to 8 seconds, with the aircraft in between. Inside a hangar it becomes the chase camera.
 - Swing wings, tilting engines and weapon bay doors do not move.
 - Nuclear explosions miss their shock wave.
 - Sound: no voices. An aircraft with several kinds of guns uses the sound of the first.

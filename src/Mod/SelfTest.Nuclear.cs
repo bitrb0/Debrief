@@ -19,6 +19,14 @@ namespace Debrief
                 public bool Same(Land o) => Burnt == o.Burnt && Math.Abs(Trees - o.Trees) < 0.5 && Walls == o.Walls && Ruins == o.Ruins && Marks == o.Marks && Holes == o.Holes;
             }
 
+            /// <summary>The land itself, and not the roof of a house on it.</summary>
+            private static float Bare(Vector3 at, Vector3 origin)
+            {
+                var from = at + origin; from.y = origin.y + 3000f; float low = float.MaxValue;
+                foreach (var hit in Physics.RaycastAll(from, Vector3.down, 3100f, GameBridge.GroundLayers, QueryTriggerInteraction.Ignore)) if (hit.point.y > origin.y) low = Mathf.Min(low, hit.point.y - origin.y);
+                return low < float.MaxValue ? low : 0f;
+            }
+
             private static Quat Turned(Vector3 way) { var q = Quaternion.LookRotation(way); return new Quat(q.x, q.y, q.z, q.w); }
 
             private static Land Survey()
@@ -46,13 +54,13 @@ namespace Debrief
                 float yield_ = GameBridge.Yield(t.puppets.Models[bomb]), power = Mathf.Pow(yield_, 0.3333f);
                 Vector3 town = houses[0].At; int most = 0; for (int i = 0; i < houses.Count; i += Mathf.Max(1, houses.Count / 300)) { int n = houses.Count(h => (h.At - houses[i].At).sqrMagnitude < 640000f); if (n > most) { most = n; town = houses[i].At; } }
                 // On land, a little beside the town.
-                Vector3 zero = town; for (int i = 0; i < 12; i++) { var p = town + Quaternion.Euler(0f, i * 30f, 0f) * Vector3.forward * 650f; p.y = CameraRig.Ground(p, origin); if (p.y > 3f) { zero = p; break; } }
+                Vector3 zero = town; for (int i = 0; i < 12; i++) { var p = town + Quaternion.Euler(0f, i * 30f, 0f) * Vector3.forward * 650f; p.y = Bare(p, origin); if (p.y > 3f) { zero = p; break; } }
                 var gone = houses.Select(h => (h.At, Far: (h.At - zero).magnitude, h.House)).Where(h => GameBridge.Shaken(h.House, h.Far, power) >= 100f).OrderBy(h => h.Far).ToList();
                 var post = t.rec.Tracks.Where(k => k.Kind == UnitKind.Building && k.Samples.Count > 0 && t.puppets.Models.TryGetValue(k.ModelKey, out var m) && GameBridge.Find(m, "Building").Any(b => GameBridge.RuinOf(b) != null)).OrderByDescending(k => k.Size).FirstOrDefault();
                 string file = Path.Combine(folder, "nuclear.debrief"); const float when = 14f; float fallsAt = when;
                 using (var w = new ReplayWriter(File.Create(file), t.rec.Map, t.rec.Mission, "", Plugin.Version, DateTime.UtcNow))
                 {
-                    w.SetClock(0f); int a = w.AddTrack(1, plane.Kind, plane.Size, plane.Name, plane.TypeName, plane.Code, plane.ModelKey, plane.Side, "Test"), b = -1, house = -1; int next = 0; var depotAt = zero + new Vector3(500f, 0f, 300f); depotAt.y = CameraRig.Ground(depotAt, origin); bool down = false;
+                    w.SetClock(0f); int a = w.AddTrack(1, plane.Kind, plane.Size, plane.Name, plane.TypeName, plane.Code, plane.ModelKey, plane.Side, "Test"), b = -1, house = -1; int next = 0; var depotAt = zero + new Vector3(500f, 0f, 300f); depotAt.y = Bare(depotAt, origin); bool down = false;
                     if (post != null) house = w.AddTrack(2, UnitKind.Building, post.Size, post.Name, post.TypeName, post.Code, post.ModelKey, post.Side, "");
                     for (int i = 0; i <= 1800; i++)
                     {

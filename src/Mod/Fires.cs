@@ -78,7 +78,7 @@ namespace Debrief
             foreach (var f in shown) if (!near.Contains(f)) Hide(f);
             shown.Clear();
             // What is in the picture comes first. Those that go on from the frame before take next to no time and are never left out.
-            near.Sort((x, y) => x.Rank.CompareTo(y.Rank)); budget = t == before ? Paused : Budget; before = t; watch.Restart(); int rushed = 0;
+            near.Sort((x, y) => x.Rank.CompareTo(y.Rank)); budget = t == before ? Paused : Budget; before = t; watch.Restart();
             foreach (var f in near)
             {
                 shown.Add(f); float age = t - f.Source.T;
@@ -87,9 +87,7 @@ namespace Debrief
                 {
                     if (!f.Tried) { if (Late() && age > 0.3f) continue; f.Tried = true; Build(f); }
                     if (f.Burst != null && (f.Burst.Follows(age) || age < 0.3f || !Late())) f.Burst.Show(age, eye + world.position);
-                    // Played backwards, every moment has to be worked out from the start. So the picture of a fire is a little behind then, and one a frame catches up.
-                    float behind = f.Blaze != null ? f.Blaze.Behind(t) : 0f;
-                    if (behind > 0f) { if (behind > 0.3f && rushed++ == 0) f.Blaze.Show(t, () => false); }
+                    if (f.Blaze != null && f.Blaze.Backwards(t)) f.Blaze.Rewind(t, Late);
                     else if (f.Blaze != null && (f.Blaze.Follows(t) || age < 0.3f || !Late())) f.Blaze.Show(t, Late);
                 }
                 catch (Exception e)

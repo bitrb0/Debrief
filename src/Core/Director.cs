@@ -6,7 +6,7 @@ namespace Debrief.Core
 {
     public sealed class DirectorOptions
     {
-        public readonly HashSet<CameraKind> Angles = new HashSet<CameraKind> { CameraKind.Flyby, CameraKind.Chase, CameraKind.Wing, CameraKind.Front, CameraKind.TV, CameraKind.Canopy, CameraKind.Movie };
+        public readonly HashSet<CameraKind> Angles = new HashSet<CameraKind> { CameraKind.Flyby, CameraKind.Nose, CameraKind.Wing, CameraKind.Front, CameraKind.TV, CameraKind.Canopy, CameraKind.Movie };
         public bool Launches = true, Missiles = true, Kills = true, Flying = true, PlayersOnly = false, Impact = false;
         /// <summary>Choose what to look at: targets and enemies close by.</summary>
         public bool Aims = true;
@@ -296,7 +296,8 @@ namespace Debrief.Core
                     {
                         if (own == null) return Cast(end);
                         var k = own.LastOrDefault(t => t.Start <= mid) ?? own[0];
-                        return !(at > k.DestroyedAt + Mourned) || at < k.LastSample && k.At(at).Vel.Length > 8f || !cast.Any(x => x.AliveAt(at + 1f) && x.AliveAt(mid) && x.At(mid).Vel.Length > 15f) ? k : Cast(end) ?? k;
+                        if (at < k.Start && Lives.Now(own, at) is Track b && !Lives.Over(b, at)) k = b;
+                        return !Lives.Over(k, at) && at > k.Start - 3f || !cast.Any(x => x.AliveAt(at + 1f) && x.AliveAt(mid) && x.At(mid).Vel.Length > 15f) ? k : Cast(end) ?? k;
                     }
                     if (o.Dynamic)
                     {
@@ -310,7 +311,10 @@ namespace Debrief.Core
                         else if (quiet[calm % quiet.Length] == CameraKind.Movie) wish = Math.Max(5.5f, Math.Min(wish, 8.5f));
                         else if (quiet[calm % quiet.Length] == CameraKind.TV) wish = Math.Max(9f, Math.Min(19f, wish * 1.45f));
                     }
-                    end = until - at < wish * 1.55f ? until : OnAction(who ?? (own != null ? own[0] : null), at + wish, until - 3f); mid = (at + end) / 2; who = Who();
+                    end = until - at < wish * 1.55f ? until : OnAction(who ?? (own != null ? own[0] : null), at + wish, until - 3f); mid = (at + end) / 2;
+                    // The star gets into another aircraft: that is where the next shot begins.
+                    if (own != null && Lives.Next(own, at + 1.5f) is float next && next < end - 1f) { end = next; mid = (at + end) / 2; }
+                    who = Who();
                     if (who != null)
                     {
                         var cut = new Cut { Start = at, End = end, Subject = who }; turn++;
@@ -328,7 +332,7 @@ namespace Debrief.Core
                             // Not too many of them, not one after the other, and not while something is about to hit.
                             bool fine = moving + end - at <= rec.Duration * Share(o) + 0.1f && at - movedAt > (Only(o) ? -1f : Share(o) > 0.2f ? 9f : 25f) && !analysis.Shots.Any(s => s.Target == who && s.End > at && s.End < end + 2f);
                             var move = fine ? Moved(who, at, end, ref moves) : Move.None; if (move != Move.None) { moving += end - at; movedAt = end; }
-                            if (move == Move.None) { do cut.Camera = quiet[calm++ % quiet.Length]; while (cut.Camera == CameraKind.Movie && quiet.Any(k => k != CameraKind.Movie)); if (cut.Camera == CameraKind.Movie) cut.Camera = CameraKind.Chase; } else cut.Framing = new Framing { Move = move };
+                            if (move == Move.None) { int tries = 0; do cut.Camera = quiet[calm++ % quiet.Length]; while (cut.Camera == CameraKind.Movie && quiet.Any(k => k != CameraKind.Movie) || ++tries < 4 && all.Count > 0 && all[all.Count - 1].Camera == cut.Camera); if (cut.Camera == CameraKind.Movie) cut.Camera = CameraKind.Chase; } else cut.Framing = new Framing { Move = move };
                         }
                         if (cut.Camera == CameraKind.Chase) cut.Framing = o.Aims ? views[view++ % views.Length] : default;
                         all.Add(cut); seen[who] = end;
@@ -340,9 +344,6 @@ namespace Debrief.Core
             Fill(rec.Duration);
             return Together(rec, Moves(Level(Filmed(rec, analysis, all, o), o), o), o);
         }
-
-        /// <summary>How long the picture stays with the wreck of the star, in seconds.</summary>
-        private const float Mourned = 8f;
 
         /// <summary>
         /// When film moves are the only angle that is allowed, everything that follows an aircraft in flight becomes one, in pieces as long as a move
