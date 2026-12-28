@@ -1,8 +1,8 @@
-# Debrief 0.8.2
+# Debrief 0.8.3
 
 An in-game replay mode for Nuclear Option with two modes: **Cinematic** (a clean picture with film cameras) and **Tactical** (labels, numbers and lists).
 
-New in 0.8.2: smoother flight, closer and rarer film moves, the pilot's breath in the nose camera, a TV camera that stands on carrier decks, and haze as in the game. All of this was checked outside the game and has not been seen in the game yet.
+New in 0.8.3: radar pings, missile alarms and warning lights, an afterburner you can feel, launch sounds, formations filmed as one, wide views of crashes, and cameras that no longer follow a missile into empty sky. All of this was checked outside the game and has not been seen or heard in the game yet.
 
 ## Install
 1. You need BepInEx 5, the mod loader that Nuclear Option mods use. If other mods already work, you have it.
@@ -12,14 +12,14 @@ New in 0.8.2: smoother flight, closer and rarer film moves, the pilot's breath i
 To remove it, delete `BepInEx/plugins/Debrief`. Recordings are in `Debrief Replays` in the game folder and are yours to delete.
 
 ## What to look at in this version
-1. Canopy camera (9): no jerks forward and back, and it looks almost straight ahead.
-2. Clouds and distance: haze is now as in the game. "Distant haze" under "Camera & director" changes it.
-3. Director: film moves are closer, smooth and rare. After a crash the camera stays level.
-4. TV camera: on a carrier it stands on the deck. After a hit it goes back to the aircraft about half of the time.
-5. Missile rides shorter than 4 seconds are skipped, and the impact view is shown instead.
-6. Nose camera: breathing, strain and a darker picture under G, and slightly muffled sound.
-7. Vapor cones and engine heat: both should look as they do in the game.
-8. Sound: gunfire and engine crackle are louder.
+1. Nose and Cockpit: breathing at all times, more muffled sound, radar pings and missile alarms. In Cockpit the warning lights flash. Only Cockpit darkens under G.
+2. Nose camera on a missile: the horizon stays level.
+3. Sound: afterburners from far away, missile launches near a camera, and the sea.
+4. Front camera in a barrel roll: it stays level.
+5. TV and Flyby: a missile without smoke is not followed into empty sky.
+6. Crashes: the picture opens up to show wreck, fire and debris together.
+7. Director: aircraft that fly close together are shown together.
+8. Missile smoke, vapor cones, the Darkreach's Canopy camera, and map icons without a black square.
 
 ## Watching a recording
 Use the "Debrief replays" button in the main menu, or press F9 there or in any single player mission on the same map, and pick a file. It opens paused. Replays freeze time, so they do not open in multiplayer.
@@ -58,9 +58,9 @@ Current targets are only recorded from 0.5.0 on. For older files the replay goes
 
 The list shows which version made each recording, in red if it is not the one you have. Older recordings still open. Recordings made with 0.7.9 or later do not open in versions before 0.7.9. A file that cannot be opened says so and has no "Watch" button.
 
-## Known gaps in 0.8.2
+## Known gaps in 0.8.3
 - Crashes: the game lets the middle part of a broken aircraft slide on for hundreds of metres. Debrief slows it down to match the other pieces and adds a blast at the impact. The recording and the Tacview export keep what the game did.
-- Canopy camera: its place is worked out from the size of the aircraft's parts. The first time you pause a replay, this version saves one picture per aircraft in `Debrief Replays/Canopy pictures 0.8.2`, so all of them can be checked. You can delete that folder.
+- Canopy camera: its place is worked out from the size of the aircraft's parts. The first time you pause a replay, this version saves one picture per aircraft in `Debrief Replays/Canopy pictures 0.8.3`, so all of them can be checked. You can delete that folder.
 - Cloud quality follows the game's own graphics menu.
 - The pilot's breath is worked out from the recorded turns, because the game does not record it.
 - Enemy markers in Cockpit and Nose, and the dots on the cockpit radar, are an estimate. What a radar really saw is not recorded, so Debrief goes by distance and a clear line of sight.
@@ -69,8 +69,10 @@ The list shows which version made each recording, in red if it is not the one yo
 - The target camera shows one target at a time and has no landing view. Recordings from before 0.5.0 show the target of the last shot. It costs some frame rate and can be turned off under "Camera & director".
 - Canopies: the recording does not say when they move, so it is worked out from the spawn and from the pilot climbing out. When a pilot leaves at an air base, the canopy may stay closed.
 - If the copy of the cockpit display cannot be made, the display drawn by Debrief takes its place and the log says why.
-- The sounds of wind and sea are made by Debrief, because the game has none that fit.
-- TV camera: clouds are not taken into account, so one may drift in front of an aircraft that flies high. Flights longer than 20 seconds are shown at the launch and again for the last 8 seconds, with the aircraft in between. Inside a hangar it becomes the chase camera.
+- Wind, the crackle of a distant afterburner and the roar of a missile's booster are made by Debrief, because the game has none that fit. The sea is made from the game's own water sounds.
+- Radar pings and alarms are worked out from the recorded positions and the game's own radar numbers, so they may not match the flight exactly.
+- At most 32 sounds play at once, the most important first. In a very large battle quiet ones are left out.
+- TV camera: clouds are not taken into account, so one may drift in front of an aircraft that flies high. Flights longer than 20 seconds are shown at the launch and again for the last 5 to 8 seconds, with the aircraft in between. Inside a hangar it becomes the chase camera.
 - Swing wings, tilting engines and weapon bay doors do not move.
 - Nuclear explosions miss their shock wave.
 - Sound: no voices. An aircraft with several kinds of guns uses the sound of the first.

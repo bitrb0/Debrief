@@ -23,6 +23,9 @@ namespace Debrief.Core
 
         private void Clear() { for (int i = 0; i < ahead; i++) steps[i] = 1f; sum = ahead; eased = 1f; head = count = now = at = 0; Array.Clear(line, 0, line.Length); }
 
+        /// <summary>For another sound: nothing of the one before is left in the line, where it would come out as a click.</summary>
+        public void Reset() => Clear();
+
         public void Work(float[] data, int channels, float gain)
         {
             if (channels < 1) return;

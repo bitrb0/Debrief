@@ -148,11 +148,11 @@ namespace Debrief
 
         private Rig seat;
         /// <summary>Shows one aircraft from the inside, and whichever was before from the outside again.</summary>
-        public void Sit(Track track)
+        public void Sit(Track track, (bool Missile, bool Terrain) lights = default)
         {
             var rig = track != null && moving.TryGetValue(track, out var r) ? r : null;
             if (rig != seat) seat?.Sit(false);
-            seat = rig; seat?.Sit(true);
+            seat = rig; seat?.Sit(true); seat?.Light(lights.Missile, lights.Terrain);
         }
 
         private readonly Dictionary<Track, bool> fell = new Dictionary<Track, bool>();

@@ -6,7 +6,8 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 
 | Version | Date (US Eastern) | Recording format | Main change | Result in the game |
 | --- | --- | --- | --- | --- |
-| 0.8.2 | 27 Dec 2026 | 8 | Smoother flight and film moves, pilot's breath in the nose camera, haze as in the game | Not tested yet |
+| 0.8.3 | 27 Dec 2026 | 8 | Cockpit warnings, violent afterburner, formations, wide crash views, no more empty sky | Not tested yet |
+| 0.8.2 | 27 Dec 2026 | 8 | Smoother flight and film moves, pilot's breath in the nose camera, haze as in the game | Mostly passed; breathing barely audible, afterburner too tame, crackling with two aircraft taxiing, cameras followed missiles into empty sky, odd missile smoke |
 | 0.8.1 | 27 Dec 2026 | 8 | Film moves for the director, crashes that end where they happen, no crackling | Passed; film moves were choppy, sat too far away and came too often, clouds looked poor without haze, odd vapor cones and heat haze, the Canopy camera still jittered a little |
 | 0.8.0 | 27 Dec 2026 | 8 | Target camera, Canopy camera, loud explosions and hits, moving canopies | Mostly passed; target camera rolled with the aircraft, one crash looked odd, hit sounds without a hit, some crackling, camera buttons squeezed |
 | 0.7.9 | 26 Dec 2026 | 8 | The game's own HUD in the cockpit, turrets and tracks, human TV camera, new sounds | Mostly passed; doubled pitch ladder and flicker in the HUD, the TV camera rarely followed missiles, explosions, gunfire and ambience too quiet, crashes sounded like scraping, debris moved as one clump, some freezes |
@@ -31,6 +32,19 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 **Sharing recordings:** a version opens its own recording format and all older ones, but not newer ones. Everyone watching a recording should have the version that made it, or a later one.
 
 ## Versions
+
+### 0.8.3
+- **Added:** radar pings, missile alarms and the terrain warning in Nose and Cockpit, with flashing warning lights in Cockpit.
+- **Added:** the roar of a missile's booster at launch, and the crackle of an afterburner that carries for kilometres.
+- **Added:** the director shows aircraft of one side that fly close together as one formation.
+- **Changed:** breathing in Nose is always audible and other sound is more muffled. Only Cockpit darkens under G, not Nose.
+- **Changed:** TV and Flyby stay close to a missile and let go of it when its smoke ends. The TV crew then waits at the target, or returns to the aircraft.
+- **Changed:** at a crash the cameras open up to show wreck, fire and debris, instead of following one piece.
+- **Changed:** the sea uses the game's own water sounds and is quieter. The far film move is closer to the aircraft.
+- **Changed:** when the followed aircraft has been a wreck for 8 seconds, the director shows the others.
+- **Fixed:** too many sounds at once, which most likely caused the crackling with two aircraft taxiing. Now the 32 most important ones play.
+- **Fixed:** the Nose camera tumbled when riding a missile, and the Front camera flipped in barrel rolls.
+- **Fixed:** missile smoke drawn as thin lines, a vapor cone that looked like a ball, the Darkreach's Canopy camera above the roof, black squares behind two map icons, and numbers of the Nose view hidden by panels in Tactical.
 
 ### 0.8.2
 - **Added:** the nose camera plays the pilot's breath, strained under G, darkens the picture under load, and sounds slightly muffled.

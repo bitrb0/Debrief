@@ -17,6 +17,9 @@ namespace Debrief.Core
         public ShotResult Result;
         /// <summary>From here on there is room for a camera behind the weapon that does not touch the shooter.</summary>
         public float Clear;
+        /// <summary>When its motor stops, as far as the recorded speeds tell. After that it has no smoke and is only a dot in the sky.
+        /// What pushes it on later, if anything does, leaves no smoke.</summary>
+        public float Burnt;
     }
 
     public enum EventKind { Launch, Kill, Loss }
@@ -61,7 +64,13 @@ namespace Debrief.Core
             s.Clear = s.Launch;
             if (s.Shooter != null && s.Shooter.IsFlyer)
                 while (s.Clear < Math.Min(s.Launch + 6f, m.LastSample) && s.Shooter.ExistsAt(s.Clear) && Vec3.Distance(m.At(s.Clear).Pos, s.Shooter.At(s.Clear).Pos) < s.Shooter.Size * 0.75f + 20f) s.Clear += 0.05f;
-            for (float t = m.Start; t <= m.LastSample; t += 0.25f) s.TopSpeed = Math.Max(s.TopSpeed, m.At(t).Vel.Length);
+            s.Burnt = s.Launch;
+            for (float t = m.Start; t <= m.LastSample; t += 0.25f)
+            {
+                var v = m.At(t).Vel; s.TopSpeed = Math.Max(s.TopSpeed, v.Length);
+                // Whatever still gets faster by more than gravity gives it has a motor that burns.
+                if (t + 0.5f <= m.LastSample && v.Length > 1f && (m.At(t + 0.5f).Vel.Length - v.Length) * 2f + 9.81f * v.Y / v.Length > 4f && t < Math.Max(s.Burnt + 1f, s.Launch + 2f)) s.Burnt = t + 0.5f;
+            }
             if (s.Target == null) return s;
             if (s.Target.ExistsAt(s.Launch)) s.RangeAtLaunch = Vec3.Distance(m.At(s.Launch).Pos, s.Target.At(s.Launch).Pos);
             float until = Math.Min(Math.Max(m.LastSample, m.Start), s.End);
@@ -193,5 +202,7 @@ namespace Debrief.Core
         public Track Look;
         /// <summary>How the picture is composed, so that not every shot is the same view from straight behind.</summary>
         public Framing Framing;
+        /// <summary>Who flies together with the subject, when the picture should show all of them.</summary>
+        public Formation Group;
     }
 }

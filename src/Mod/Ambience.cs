@@ -15,11 +15,11 @@ namespace Debrief
         private sealed class Own { public AudioSource Out; public float Volume; public bool Through; }
 
         private static readonly float[] rings = { 0f, 20f, 45f, 80f, 130f, 200f, 300f, 450f };
-        private readonly AudioSource wind, calm, surf, sea; private readonly List<AudioClip> made = new List<AudioClip>(); private readonly List<Own> map = new List<Own>();
+        private readonly AudioSource wind, calm, surf, wash, sea; private readonly bool recorded; private readonly List<AudioClip> made = new List<AudioClip>(); private readonly List<Own> map = new List<Own>();
         private float gust, still, lap, open, wished, wishedOpen, lookedAt = -99f; private Vector3 lastLook = Vector3.one * 1e9f;
 
         /// <param name="speaker">Makes a new source of sound that plays while the game is paused.</param>
-        public Ambience(Recording rec, Puppets puppets, Func<string, AudioSource> speaker)
+        public Ambience(Recording rec, Puppets puppets, Func<string, AudioSource> speaker, Func<string, AudioClip> clip)
         {
             AudioSource Loop(string name, AudioSource like)
             {
@@ -33,7 +33,17 @@ namespace Debrief
                 var clip = AudioClip.Create("Debrief " + name, sound.Length, 1, Rate, false); clip.SetData(sound, 0); made.Add(clip);
                 var s = speaker(name); s.clip = clip; s.loop = true; s.spatialBlend = 0f; s.volume = 0f; s.outputAudioMixerGroup = GameBridge.Mixer(false); s.gameObject.AddComponent<Boost>().Gain = 1.8f; return s;
             }
-            calm = Own("Calm air", Noise.Wind(Rate, 23f, 11)); surf = Own("Shore", Noise.Surf(Rate, 31f, 5)); sea = Own("Open water", Noise.Lap(Rate, 19f, 8));
+            // Water that was recorded sounds like water. The game has two such recordings, made for ships: slowed down, softened and swelling
+            // in the rhythm of waves they are a shore. Only without them is it made from noise.
+            AudioSource Water(string name, AudioClip sound, float dull)
+            {
+                var s = speaker(name); s.clip = sound; s.loop = true; s.spatialBlend = 0f; s.volume = 0f; s.outputAudioMixerGroup = GameBridge.Mixer(false);
+                s.gameObject.AddComponent<AudioLowPassFilter>().cutoffFrequency = dull; return s;
+            }
+            AudioClip roar = clip("ShipWake"), spray = clip("SeaSpray") ?? roar; recorded = roar != null;
+            calm = Own("Calm air", Noise.Wind(Rate, 23f, 11));
+            if (recorded) { surf = Water("Shore", roar, 1100f); wash = Water("Shore, the water running back", spray, 3800f); sea = Water("Open water", roar, 520f); }
+            else { surf = Own("Shore", Noise.Surf(Rate, 31f, 5)); sea = Own("Open water", Noise.Lap(Rate, 19f, 8)); }
             // Engines and wheels of aircraft that are parked somewhere belong to those aircraft, even where the game keeps them apart from any unit.
             var machines = new HashSet<string>(puppets.Models.Values.Where(m => m != null).SelectMany(m => m.GetComponentsInChildren<AudioSource>(true)).Where(a => a.clip != null).Select(a => a.clip.name)); int left = 0;
             foreach (var a in UnityEngine.Object.FindObjectsOfType<AudioSource>())
@@ -43,13 +53,13 @@ namespace Debrief
                 if (machines.Contains(a.clip.name) || Mechanical(a.clip.name) || a.GetComponentInParent<Rigidbody>() != null) { left++; continue; }
                 map.Add(new Own { Out = a, Volume = a.volume, Through = a.ignoreListenerPause });
             }
-            Plugin.Log.LogInfo("Sounds around the camera: wind " + (wind != null ? "yes" : "no") + ", left out as machines " + left + ", from the map " + (map.Count == 0 ? "none" : map.Count + " (" + string.Join(", ", map.Select(m => m.Out.clip.name).Distinct().Take(12)) + ")") + ".");
+            Plugin.Log.LogInfo("Sounds around the camera: wind " + (wind != null ? "yes" : "no") + ", left out as machines " + left + ", water " + (recorded ? "recorded" : "made") + ", from the map " + (map.Count == 0 ? "none" : map.Count + " (" + string.Join(", ", map.Select(m => m.Out.clip.name).Distinct().Take(12)) + ")") + ".");
         }
 
         public void Destroy()
         {
             // The loops belong to whoever made them. What belongs to the map goes back to how it was.
-            foreach (var s in new[] { wind, calm, surf, sea }) if (s != null) s.Stop();
+            foreach (var s in new[] { wind, calm, surf, wash, sea }) if (s != null) s.Stop();
             foreach (var c in made) UnityEngine.Object.Destroy(c); made.Clear();
             foreach (var m in map) if (m.Out != null) { m.Out.ignoreListenerPause = m.Through; m.Out.volume = m.Volume; }
             map.Clear();
@@ -66,13 +76,19 @@ namespace Debrief
             still = Mathf.MoveTowards(still, (0.6f + Mathf.Clamp(air.magnitude * 0.03f, 0f, 0.4f)) * thin * Mathf.Clamp01(1f - rush * 3f), dt * 0.3f);
             Set(calm, still * (0.6f + 0.8f * Mathf.PerlinNoise(t * 0.12f, 4.2f)) * outside, 0.95f + 0.15f * Mathf.PerlinNoise(t * 0.08f, 2.6f));
             float real = Time.unscaledTime; if (real - lookedAt > 0.5f || (ear - origin - lastLook).sqrMagnitude > 400f && real - lookedAt > 0.1f) { lookedAt = real; lastLook = ear - origin; wished = Shore(ear - origin, origin, out wishedOpen); }
-            lap = Mathf.MoveTowards(lap, wished, dt * 0.6f); open = Mathf.MoveTowards(open, wishedOpen, dt * 0.4f); Set(surf, lap * outside, 1f); Set(sea, open * outside, 1f);
+            lap = Mathf.MoveTowards(lap, wished, dt * 0.6f); open = Mathf.MoveTowards(open, wishedOpen, dt * 0.4f);
+            if (recorded)
+            {
+                Set(surf, lap * outside * 0.42f * Noise.Swell(t, false), 0.72f); Set(wash, lap * lap * outside * 0.3f * Noise.Swell(t, true), 0.9f);
+                Set(sea, open * outside * 0.16f * (0.7f + 0.6f * Mathf.PerlinNoise(t * 0.21f, 8.8f)), 0.6f);
+            }
+            else { Set(surf, lap * outside * 0.45f, 1f); Set(sea, open * outside * 0.45f, 1f); }
             foreach (var m in map) if (m.Out != null) { bool on = outside > 0.001f; if (m.Out.ignoreListenerPause != on) { m.Out.ignoreListenerPause = on; if (on && !m.Out.isPlaying) m.Out.Play(); } m.Out.volume = m.Volume * outside; }
         }
 
         private static void Set(AudioSource s, float loud, float pitch)
         {
-            bool on = loud > 0.002f; s.volume = Mathf.Clamp01(loud); s.pitch = pitch;
+            if (s == null) return; bool on = loud > 0.002f; s.volume = Mathf.Clamp01(loud); s.pitch = pitch;
             if (on && !s.isPlaying) { s.Play(); s.time = UnityEngine.Random.value * s.clip.length * 0.9f; } else if (!on && s.isPlaying) s.Stop();
         }
 

@@ -249,10 +249,43 @@ namespace Debrief
             Write(new Rect(at.x + 15, at.y - 9, 240, 18), name, small, new Color(0, 0, 0, 0.8f)); Write(new Rect(at.x + 14, at.y - 10, 240, 18), name, small, c);
         }
 
-        private static void DrawSprite(Sprite s, Vector2 at, Vector2 size, float angle, Color c)
+        private readonly Dictionary<Sprite, Texture2D> cleaned = new Dictionary<Sprite, Texture2D>();
+
+        /// <summary>
+        /// A few of the game's icons are drawn on black instead of on nothing, and would be a black square on the map. Of those this makes a
+        /// copy in which dark means see-through. Nothing for icons that are fine.
+        /// </summary>
+        private Texture2D Cleaned(Sprite s, Texture tex, Rect cut)
         {
-            var tex = s.texture; if (tex == null) return;
+            if (cleaned.TryGetValue(s, out var done)) return done;
+            cleaned[s] = null; int w = Mathf.Clamp((int)cut.width, 1, 256), h = Mathf.Clamp((int)cut.height, 1, 256); var old = RenderTexture.active;
+            var copy = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32); var t = new Texture2D(w, h, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+            try
+            {
+                Graphics.Blit(tex, copy, new Vector2(cut.width / tex.width, cut.height / tex.height), new Vector2(cut.x / tex.width, cut.y / tex.height));
+                RenderTexture.active = copy; t.ReadPixels(new Rect(0, 0, w, h), 0, 0); var p = t.GetPixels32();
+                if (OnBlack(p, w, h)) { t.SetPixels32(p); t.Apply(false); cleaned[s] = t; }
+            }
+            catch (System.Exception e) { Plugin.Log.LogWarning("An icon stays as it is: " + e.Message); }
+            finally { RenderTexture.active = old; RenderTexture.ReleaseTemporary(copy); if (cleaned[s] == null) UnityEngine.Object.Destroy(t); }
+            return cleaned[s];
+        }
+
+        /// <summary>Whether most of the edge of a picture is solid black. If so, its brightness becomes how solid it is.</summary>
+        internal static bool OnBlack(Color32[] p, int w, int h)
+        {
+            int edge = 0, black = 0;
+            for (int i = 0; i < p.Length; i++) { int x = i % w, y = i / w; if (x > 0 && y > 0 && x < w - 1 && y < h - 1) continue; edge++; var c = p[i]; if (c.a > 200 && c.r < 40 && c.g < 40 && c.b < 40) black++; }
+            if (black < edge * 0.6f) return false;
+            for (int i = 0; i < p.Length; i++) { var c = p[i]; int light = Mathf.Max(c.r, Mathf.Max(c.g, c.b)); p[i] = new Color32(255, 255, 255, (byte)Mathf.Clamp((light - 24) * 255 / 160, 0, c.a)); }
+            return true;
+        }
+
+        private void DrawSprite(Sprite s, Vector2 at, Vector2 size, float angle, Color c)
+        {
+            Texture tex = s.texture; if (tex == null) return;
             Rect cut; try { cut = s.textureRect; } catch (UnityException) { cut = new Rect(0, 0, tex.width, tex.height); }
+            if (Cleaned(s, tex, cut) is Texture2D own && own != null) { tex = own; cut = new Rect(0, 0, own.width, own.height); }
             var before = GUI.matrix; var old = GUI.color; GUI.color = Skin.True(c);
             if (angle != 0f) GUI.matrix = before * Matrix4x4.Translate(at) * Matrix4x4.Rotate(Quaternion.Euler(0, 0, angle)) * Matrix4x4.Translate(-at);
             GUI.DrawTextureWithTexCoords(new Rect(at.x - size.x / 2, at.y - size.y / 2, size.x, size.y), tex, new Rect(cut.x / tex.width, cut.y / tex.height, cut.width / tex.width, cut.height / tex.height));

@@ -189,6 +189,30 @@ static class Tests
             Near(new Rolling(Drive(UnitKind.Vehicle, 12, 0, 0)).MetresAt(5.05f), 60.6, .05, "a truck rolls as far as it drives"); Near(new Rolling(Drive(UnitKind.Vehicle, -3, 0, 0)).MetresAt(10), -30, .05, "and backwards");
             Near(new Rolling(Drive(UnitKind.Aircraft, 60, 0, SampleFlags.GearDown)).MetresAt(10), 600, .5, "an aircraft on the runway"); Near(new Rolling(Drive(UnitKind.Aircraft, 60, 5, SampleFlags.GearDown)).MetresAt(10), 0, .01, "wheels do not turn in the air"); Near(new Rolling(Drive(UnitKind.Aircraft, 60, 0, 0)).MetresAt(10), 0, .01, "nor with the gear up");
         }
+        // New in 0.8.3: steady ways, warnings, noises, formations, crashes and missiles that have burnt out.
+        {
+            Track Fly(Func<float, Vec3> at, UnitKind kind = UnitKind.Aircraft, string side = "Blue", int index = 0, float roll = 0f, float until = 40f, float size = 15f)
+            {
+                var k = new Track { Kind = kind, Side = side, Index = index, Size = size };
+                for (float t = 0; t <= until; t += .1f) { double r = roll * t * Math.PI / 360; k.Samples.Add(new Sample { T = t, Pos = at(t), Rot = new Quat(0, 0, (float)Math.Sin(r), (float)Math.Cos(r)) }); }
+                return k;
+            }
+            // A barrel roll: the camera in front stays level and never flips.
+            var roller = Fly(t => new Vec3((float)Math.Sin(t) * 30, 2000 + (float)Math.Cos(t) * 30, 200 * t), roll: 180f); var calm = new Steady(roller); bool level = true; Vec3 last = default;
+            for (float t = 1f; t < 38f; t += .05f) { calm.At(t, out _, out var up, out _); level &= up.Y > .6f && (t < 1.1f || (up - last).Length < .1f); last = up; }
+            Check(level, "a rolling aircraft does not roll the camera in front of it");
+            var rec2 = new Recording(); var lead = Fly(t => new Vec3(0, 1000, 180 * t)); var wing = Fly(t => new Vec3(60, 1010, 180 * t - 40), index: 1); var foe = Fly(t => new Vec3(-60, 1000, 180 * t), side: "Red", index: 2); var away = Fly(t => new Vec3(100, 1000, 8000 - 180 * t), index: 3); var leaves = Fly(t => new Vec3(80 + 20 * t, 1000, 180 * t), index: 4);
+            rec2.Tracks.AddRange(new[] { lead, wing, foe, away, leaves });
+            var group = Formation.Of(rec2, lead, 5, 14); Check(group != null && group.Members.Count == 2 && group.Members[1] == wing, "a formation: same side, same way, close together"); Check(Formation.Of(rec2, away, 5, 14) == null, "nobody else goes that way");
+            Near(group.Centre(10).X, 30, .5, "the middle between the two"); Check(group.Radius(10) > 40 && group.Radius(10) < 50, "and room for both");
+            // An aircraft that falls onto a hill, and a piece that rolls on.
+            var falls = Fly(t => t < 10 ? new Vec3(0, 500 - 50 * t, 100 * t) : new Vec3(0, 0, 1000 + 8 * (t - 10)), until: 30f); falls.DestroyedAt = 9f; var rec3 = new Recording(); rec3.Tracks.Add(falls);
+            var down = Downfall.All(Crash.All(rec3)); Check(down.ContainsKey(falls), "a crash is found"); var end = down[falls]; Near(end.T, 10, .4, "at the right moment");
+            Near((end.Aim(5) - falls.At(5).Pos).Length, 0, .01, "before it the aircraft is in the middle"); Check(Vec3.Distance(end.Aim(28), end.At) < 90 && Vec3.Distance(falls.At(28).Pos, end.At) > 130, "after it the place of the crash, not the piece"); Check(end.Room(5) == 0 && end.Room(20) > 100, "with room for all of it");
+            // A missile whose motor burns for four seconds.
+            var shot = Fly(t => new Vec3(0, 1000, t < 4 ? 200 * t + 80 * t * t : 200 * t + 1280 + 640 * (t - 4) - 5 * (t - 4) * (t - 4)), UnitKind.Missile, index: 5, size: 3f); shot.Owner = 0; rec2.Tracks.Add(shot);
+            float burnt = Analysis.Of(rec2).Shots[0].Burnt; Check(burnt > 3.4f && burnt < 5f, "the motor stops after four seconds, found " + burnt);
+        }
         // The director looks at aircraft, not at missiles that nobody can see.
         Check(film.Concat(Director.Plan(rec, an)).All(c => c.Look == null || c.Look.Kind != UnitKind.Missile), "never a look at a missile");
 
@@ -196,10 +220,10 @@ static class Tests
         foreach (var star in new[] { A, B })
         {
             var solo = Director.Plan(rec, an, new DirectorOptions { Impact = true, Star = star });
-            Check(solo.All(c => c.Subject == star || c.Shot != null && (c.Shot.Shooter == star || c.Subject == star) || c.Subject.Kind == UnitKind.Missile && c.Subject.Owner == star.Index), "the director stays with " + star.Label);
+            Check(solo.All(c => c.Subject == star || c.Shot != null && (c.Shot.Shooter == star || c.Subject == star) || c.Subject.Kind == UnitKind.Missile && c.Subject.Owner == star.Index || c.Start > star.DestroyedAt + 8f), "the director stays with " + star.Label);
             Near(solo[0].Start, 0, .01, "from the start"); Near(solo.Last().End, rec.Duration, .02, "to the end"); for (int i = 1; i < solo.Count; i++) Check(Math.Abs(solo[i].Start - solo[i - 1].End) < .01, "without a gap at cut " + i);
         }
-        Check(Director.Plan(rec, an, new DirectorOptions { Star = B }).All(c => c.Subject == B), "and does not visit whoever shot it down");
+        Check(Director.Plan(rec, an, new DirectorOptions { Star = B }).All(c => c.Subject == B || c.Start > B.DestroyedAt + 8f), "and does not visit whoever shot it down");
 
         // The whole battle: everyone gets a turn, not only the player.
         var wide = Director.Plan(rec, an, new DirectorOptions { ShotLength = 3 });

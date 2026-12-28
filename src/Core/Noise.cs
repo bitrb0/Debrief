@@ -68,6 +68,51 @@ namespace Debrief.Core
             return made;
         }
 
+        /// <summary>
+        /// What a jet with its afterburner lit does to the air: no smooth roar, but thousands of small shocks, each a sharp push and a longer
+        /// swing back, in bursts that tear and rattle, over a rumble that is felt in the ground.
+        /// </summary>
+        /// <param name="far">From some kilometres away: the sharpest edges are gone, and the bursts roll.</param>
+        public static float[] Crackle(int rate, float seconds, bool far, int seed)
+        {
+            var chance = new Random(seed + 7); var deep = new Low(120f, rate); var deeper = new Low(150f, rate); var floor = new Low(38f, rate); var body = new Low(far ? 260f : 420f, rate); var under = new Low(80f, rate); var tear = new Low(far ? 900f : 3400f, rate); var slow = new Low(far ? 3.2f : 6.5f, rate); var round = new Low(far ? 1300f : 7000f, rate);
+            float push = 0f, swing = 0f, tail = (float)Math.Exp(-1.0 / (rate * (far ? 0.0022 : 0.0009))), back = (float)Math.Exp(-1.0 / (rate * (far ? 0.011 : 0.006)));
+            return Made(rate, seconds, seed, (white, t) =>
+            {
+                // How wild it is at this moment: never even, never the same twice.
+                float wild = Math.Max(0.12f, Math.Min(1.6f, 0.62f + slow.Next(white) * (far ? 34f : 24f)));
+                if (chance.NextDouble() < (far ? 95.0 : 190.0) * wild / rate) { float hard = (float)Math.Pow(chance.NextDouble(), 2.2) * wild; push += hard; swing += hard * 0.13f; }
+                push *= tail; swing *= back; float shocks = round.Next(push - swing);
+                float d = deeper.Next(deep.Next(white)); d -= floor.Next(d); float b = body.Next(white); b -= under.Next(b); float s = tear.Next(white) - b;
+                float all = shocks * 2.1f + d * (far ? 3.4f : 2.2f) + b * 1.2f * (0.4f + wild) + s * (far ? 0.05f : 0.16f) * wild;
+                // Pressed together, so that it is loud all the time and not only at its peaks.
+                return (float)Math.Tanh(all * (far ? 2.2f : 2f));
+            });
+        }
+
+        /// <summary>The booster of a missile: a hard, hoarse tearing of the air with a low push under it.</summary>
+        public static float[] Booster(int rate, float seconds, int seed)
+        {
+            var chance = new Random(seed + 7); var deep = new Low(120f, rate); var floor = new Low(38f, rate); var body = new Low(900f, rate); var under = new Low(170f, rate); var tear = new Low(4200f, rate); var slow = new Low(14f, rate); float push = 0f, tail = (float)Math.Exp(-1.0 / (rate * 0.0007));
+            return Made(rate, seconds, seed, (white, t) =>
+            {
+                float wild = Math.Max(0.35f, Math.Min(1.5f, 0.85f + slow.Next(white) * 9f)); if (chance.NextDouble() < 420.0 * wild / rate) push += (float)Math.Pow(chance.NextDouble(), 2) * wild; push *= tail;
+                float d = deep.Next(white); d -= floor.Next(d); float b = body.Next(white); b -= under.Next(b); return (float)Math.Tanh(1.6f * (push * 0.55f + d * 4f + b * 1.5f * wild + (tear.Next(white) - b) * 0.36f * wild));
+            });
+        }
+
+        /// <summary>
+        /// How loud a shore is at a moment, 0 to 1: waves of different sizes that never come at quite the same interval. A recording of water that swells
+        /// with this sounds like a beach.
+        /// </summary>
+        /// <param name="wash">The water that runs back afterwards, which comes later and takes longer.</param>
+        public static float Swell(float t, bool wash)
+        {
+            const float Every = 8.3f; int n = (int)Math.Floor(t / Every); float sum = 0f;
+            for (int i = n - 2; i <= n + 1; i++) { var r = new Random(i * 7919 + 13); r.Next(); float age = t - (i + 0.45f * (float)r.NextDouble()) * Every - (wash ? 1.5f : 0f), size = 0.35f + 0.65f * (float)r.NextDouble(); if (age > 0f) sum += size * Hill(age, wash ? 2.4f : 2f, wash ? 3.4f : 2.1f); }
+            return Math.Min(1f, 0.16f + 0.8f * sum);
+        }
+
         /// <summary>What a television plays when there is no picture.</summary>
         public static float[] Static(int rate, float seconds, int seed)
         {

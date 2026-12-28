@@ -10,10 +10,11 @@ namespace Debrief
     internal sealed class Boost : MonoBehaviour
     {
         private readonly Limiter limiter = new Limiter(); private volatile float gain = 1f;
-        public float Gain { set { gain = value; bool on = value > 1.01f; if (enabled != on) enabled = on; } }
+        private volatile bool stale;
+        public float Gain { set { gain = value; stale = true; bool on = value > 1.01f; if (enabled != on) enabled = on; } }
 
         // Unity calls this by name on the thread that mixes the sound, so there is nothing in here but arithmetic.
-        private void OnAudioFilterRead(float[] data, int channels) { float g = gain; if (g > 1.01f) limiter.Work(data, channels, g); }
+        private void OnAudioFilterRead(float[] data, int channels) { float g = gain; if (stale) { stale = false; limiter.Reset(); } if (g > 1.01f) limiter.Work(data, channels, g); }
     }
 
     /// <summary>The last stop before the loudspeaker. Many loud sounds at once add up to more than it can play, and here they are fitted in.</summary>

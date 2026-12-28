@@ -110,7 +110,7 @@ namespace Debrief
                     if (time >= rec.Duration || time <= 0) playing = false;
                     time = Mathf.Clamp(time, 0, rec.Duration);
                 }
-                if (director) Direct(); else { rig.Framing = default; rig.ShotFrom = rig.ShotTo = float.NaN; cutLook = null; }
+                if (director) Direct(); else { rig.Framing = default; rig.Group = null; rig.ShotFrom = rig.ShotTo = float.NaN; cutLook = null; }
                 Accompany();
                 rig.Shown = director ? showing : null; rig.Look = LookedAt; rig.Strike = Hit();
                 rig.Launcher = rig.Subject != null && rig.Subject.Kind == UnitKind.Missile && rig.Subject.Owner >= 0 && rig.Subject.Owner < rec.Tracks.Count && time < rig.Subject.Start + 8f ? rec.Tracks[rig.Subject.Owner] : null;
@@ -125,14 +125,14 @@ namespace Debrief
                 origin = GameBridge.Origin;
                 stage.Aim(rig.World(origin), rig.Rotation, rig.Lens);
                 U.Closer = Mathf.Clamp(Mathf.Tan(rig.Lens * 0.5f * Mathf.Deg2Rad) * 2.4f, 0.03f, 1f);
-                var pilot = Pilot(); look.Show(Film, rig.Reach, rig.Lens, GunCamera, pilot != null ? pilot.Strain(time) : 0f); Spent(0);
+                var pilot = Pilot(); look.Show(Film, rig.Reach, rig.Lens, GunCamera, Faint()); Spent(0);
                 // Trouble with one of these spoils part of the picture, which is no reason to end the replay.
-                if (trouble[0] < Enough) try { puppets.Show(rec, time, origin, stage.Camera.transform.position, Film); puppets.Sit(InCockpit ? rig.Subject : null); Instruments(origin); } catch (Exception e) { Trouble(0, "models", e); }
+                if (trouble[0] < Enough) try { puppets.Show(rec, time, origin, stage.Camera.transform.position, Film); puppets.Sit(InCockpit ? rig.Subject : null, sounds != null ? sounds.Lights : default); Instruments(origin); } catch (Exception e) { Trouble(0, "models", e); }
                 Spent(1);
                 if (trouble[1] < Enough) try { effects.Show(rec, time, origin, stage.Camera, Film); } catch (Exception e) { Trouble(1, "effects", e); }
                 Spent(2);
                 if (sounds != null)
-                    try { sounds.Show(time, pace, origin, stage.Camera.transform.position, InCockpit ? rig.Subject : null, rig.Subject, Attached, Lost(out float dead) ? dead : -1f, pilot, rig.Kind == CameraKind.Nose && rig.Strike == null); }
+                    try { sounds.Show(time, pace, origin, stage.Camera.transform.position, InCockpit ? rig.Subject : null, rig.Subject, Attached, Lost(out float dead) ? dead : -1f, pilot, rig.Kind == CameraKind.Nose && rig.Strike == null, Crewed, Crewed != null ? AboveGround(rig.Subject.At(time)) : 0f); }
                     catch (Exception e) { Plugin.Log.LogError("Sound is off for this replay: " + e); sounds.Destroy(); sounds = null; }
                 Spent(3);
                 if (chart != null)
@@ -146,13 +146,20 @@ namespace Debrief
         }
 
         private Breath breath; private Track breathes;
-        /// <summary>Whoever sits behind the nose camera: they are heard, and their sight goes when they pull too hard. Nobody in a missile, or in an aircraft without a cockpit.</summary>
-        private Breath Pilot()
+        private Breath BreathOf(Track k) { if (breathes != k) { breathes = k; breath = new Breath(k); } return breath; }
+        /// <summary>The aircraft that the camera is in, with somebody at the controls: not a missile, a wreck, or an aircraft without a cockpit.</summary>
+        private Track Crewed
         {
-            var k = rig.Kind == CameraKind.Nose && rig.Strike == null ? rig.Subject : null;
-            if (k == null || !k.IsFlyer || !k.ExistsAt(time) || time >= k.DestroyedAt || puppets.EyeOf(k) == null) return null;
-            if (breathes != k) { breathes = k; breath = new Breath(k); } return breath;
+            get
+            {
+                if (InCockpit) return rig.Subject; var k = rig.Kind == CameraKind.Nose && rig.Strike == null ? rig.Subject : null;
+                return k != null && k.IsFlyer && k.ExistsAt(time) && !(time >= k.DestroyedAt) && puppets.EyeOf(k) != null ? k : null;
+            }
         }
+        /// <summary>Whoever sits behind the nose camera is heard. The picture stays clear however hard they pull, because it comes from a recorder and not from their eyes.</summary>
+        private Breath Pilot() => InCockpit || !(Crewed is Track k) ? null : BreathOf(k);
+        /// <summary>How much of the sight is gone, for the camera that shows what the pilot sees.</summary>
+        private float Faint() => InCockpit ? BreathOf(rig.Subject).Strain(time) : 0f;
 
         // The game may move its camera after us. The last word before drawing is ours.
         private void BeforeDrawing(ScriptableRenderContext context, List<Camera> cameras)
@@ -332,7 +339,7 @@ namespace Debrief
             foreach (var c in cuts)
                 if (time >= c.Start && time < c.End)
                 {
-                    showing = c.Shot; cutLook = c.Look; rig.Framing = c.Framing;
+                    showing = c.Shot; cutLook = c.Look; rig.Framing = c.Framing; rig.Group = c.Group;
                     if (rig.Subject != c.Subject || rig.Kind != c.Camera || rig.ShotFrom != c.Start) { rig.ShotFrom = c.Start; rig.ShotTo = c.End; rig.Subject = c.Subject; rig.Kind = c.Camera; rig.ResetView(); rig.Snap(); }
                     return;
                 }
@@ -511,7 +518,7 @@ namespace Debrief
                 Plugin.Log.LogInfo("Trees to keep the camera out of: " + obstacles.Trees + how + " (" + clock.ElapsedMilliseconds + " ms).");
             }
             catch (Exception e) { obstacles = new Obstacles(rec, new (byte[], Vector3)[0]); Plugin.Log.LogWarning("The camera does not see trees: " + e.Message); }
-            rig.Obstacles = obstacles; rig.Crew = Crew();
+            rig.Obstacles = obstacles; rig.Crew = Crew(); rig.Downs = Downfall.All(Crash.All(rec));
             if (rig.Subject != null) time = Mathf.Max(0, rig.Subject.Start);
             FitMap();
             message = "";

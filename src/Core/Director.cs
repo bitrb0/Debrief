@@ -224,7 +224,7 @@ namespace Debrief.Core
         {
             var all = new List<Cut>();
             // Without a star everyone who can do something takes part. What only stands around is not worth a look.
-            var cast = own != null ? null : rec.Tracks.Where(k => k.Samples.Count > 1 && (k.IsFlyer || k.Kind == UnitKind.Vehicle || k.Kind == UnitKind.Ship) && (!o.PlayersOnly || k.Player != "")).ToList();
+            var cast = rec.Tracks.Where(k => own != null ? k.IsFlyer && k.Samples.Count > 1 : k.Samples.Count > 1 && (k.IsFlyer || k.Kind == UnitKind.Vehicle || k.Kind == UnitKind.Ship) && (!o.PlayersOnly || k.Player != "")).ToList();
             var seen = new Dictionary<Track, float>();
             var angles = new[] { CameraKind.Flyby, CameraKind.Chase, CameraKind.Wing, CameraKind.Front, CameraKind.TV, CameraKind.Canopy, CameraKind.Movie, CameraKind.Nose }.Where(o.Angles.Contains).ToArray();
             if (angles.Length == 0) angles = new[] { CameraKind.Chase };
@@ -259,7 +259,13 @@ namespace Debrief.Core
                 {
                     float wish = length, end, mid; Track who = null;
                     // Never leave the star: before it is there show where it will be, after it is gone where it ended.
-                    Track Who() => own != null ? own.LastOrDefault(t => t.Start <= mid) ?? own[0] : Cast(end);
+                    // Long after its wreck has come to rest there is nothing left to see, so then the others get a look.
+                    Track Who()
+                    {
+                        if (own == null) return Cast(end);
+                        var k = own.LastOrDefault(t => t.Start <= mid) ?? own[0];
+                        return !(at > k.DestroyedAt + Mourned) || at < k.LastSample && k.At(at).Vel.Length > 8f || !cast.Any(x => x.AliveAt(at + 1f) && x.AliveAt(mid) && x.At(mid).Vel.Length > 15f) ? k : Cast(end) ?? k;
+                    }
                     if (o.Dynamic)
                     {
                         // Quick cuts in a fight, long looks at a quiet flight, and never twice exactly the same.
@@ -300,7 +306,24 @@ namespace Debrief.Core
             }
             foreach (var c in planned) { Fill(c.Start); all.Add(c); seen[c.Subject] = c.End; if (c.Shot?.Shooter != null) seen[c.Shot.Shooter] = c.Start; at = c.End; }
             Fill(rec.Duration);
-            return Level(Filmed(rec, analysis, all, o), o);
+            return Together(rec, Level(Filmed(rec, analysis, all, o), o));
+        }
+
+        /// <summary>How long the picture stays with the wreck of the star, in seconds.</summary>
+        private const float Mourned = 8f;
+
+        /// <summary>Aircraft that fly together are shown together.</summary>
+        private static List<Cut> Together(Recording rec, List<Cut> all)
+        {
+            for (int i = 0; i < all.Count; i++)
+            {
+                var c = all[i]; if (c.Camera != CameraKind.Chase && c.Camera != CameraKind.Flyby && c.Camera != CameraKind.Front && c.Camera != CameraKind.Movie && c.Camera != CameraKind.TV && c.Camera != CameraKind.Wing) continue;
+                c.Group = Formation.Of(rec, c.Subject, c.Start, c.End); if (c.Group == null) continue;
+                // From the wing of one of them the others are right there to look at.
+                if (c.Camera == CameraKind.Wing && c.Look == null) c.Look = c.Group.Second;
+                all[i] = c;
+            }
+            return all;
         }
 
         /// <summary>

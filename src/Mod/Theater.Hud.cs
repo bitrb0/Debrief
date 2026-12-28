@@ -209,7 +209,8 @@ namespace Debrief
             // The symbols are part of the camera here, so they stay in place.
             if (mostGOf != k || time < 1f) { mostGOf = k; mostG = load; }
             mostG = Mathf.Max(load, mostG);
-            float x0 = W / 2 - 430, x1 = W / 2 + 430, y = viewH / 2 - 20, high = Shown(p.Pos.Y);
+            // The panels of Tactical would cover the numbers on both sides, so there they stand closer together.
+            float apart = panels && !Film ? 345f : 430f, x0 = W / 2 - apart, x1 = W / 2 + apart, y = viewH / 2 - 20, high = Shown(p.Pos.Y);
             Tape(x0, y, 180, Knots(speed), 10, Knots(speed).ToString("0"), -1, 10, 0); Say(x0 + 18, y, "C");
             Tape(x1, y, 180, high, 20, high.ToString("#,0"), 1, 1000, 1);
             Say(x0 + 26, y - 214, load.ToString("0.0")); Say(x0 + 26, y + 208, Mach2(p)); Say(x0 - 46, y + 240, mostG.ToString("0.0")); Say(x0 - 46, y + 266, k.Kind == UnitKind.Missile ? "WPN" : k.GearDown(time, out _) ? "LG" : "NAV");

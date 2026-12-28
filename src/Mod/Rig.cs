@@ -16,7 +16,7 @@ namespace Debrief
         private struct Surface { public Transform T, Upper, Lower; public Quaternion Rest, SplitRest; public float Pitch, Roll, Yaw, Servo, MaxSplit, YawSplit; public bool Flap; }
         private struct Burner { public Renderer Flame, Glow; public Material Metal; public float From, To, FlameBright, GlowBright, Heat; }
         private struct Smoke { public ParticleSystem System; public Transform Nozzle; public Func<Track, SmokePlan> Plan; }
-        private struct SmokePlan { public float Rate; public bool Attached, Carried, Swept, Shimmers; public Func<float, float, Plume.Puff> Emit; }
+        private struct SmokePlan { public float Rate; public bool Attached, Carried, Swept, Shimmers, Hollow; public Func<float, float, Plume.Puff> Emit; }
         private struct Limb { public string Name; public bool Main; public Transform T; public Vector3 Pos; public Quaternion Rest; public Renderer[] Skin, Lost; public bool[] LostOn; public Piece Story; }
         private struct Glow { public Light Light; public float From, To; }
         private struct Wheel { public Transform T; public Quaternion Rest; public float Radius; }
@@ -50,7 +50,7 @@ namespace Debrief
         private readonly List<Wheel> wheels = new List<Wheel>(); private readonly List<Steering> steerings = new List<Steering>(); private readonly List<Nozzle> nozzles = new List<Nozzle>();
         private readonly List<Lid> lids = new List<Lid>(); private float lidShown = 0f, leaves = float.NaN;
         private readonly List<Mover> movers = new List<Mover>(); private readonly List<Tower> towers = new List<Tower>(); private Aiming aiming; private Renderer belt; private Material links; private Vector2 beltRest; private readonly List<Grip> grips = new List<Grip>();
-        private readonly List<Renderer> inside = new List<Renderer>(), outside = new List<Renderer>(); private Transform eye; private Rolling rolling; private bool seated; private bool[] before;
+        private readonly List<Renderer> inside = new List<Renderer>(), outside = new List<Renderer>(); private Transform eye; private Rolling rolling; private bool seated; private bool[] before; private readonly List<Renderer> alarmed = new List<Renderer>(), low = new List<Renderer>();
         private static MaterialPropertyBlock paint;
         public bool HasSmoke => plumes.Count > 0;
         public bool HasWheels => wheels.Count > 0 || belt != null;
@@ -222,6 +222,12 @@ namespace Debrief
         {
             var craft = GameBridge.Find(model, "Aircraft"); foreach (var a in craft) eye = GameBridge.Place(a, "cockpitViewPoint");
             inside.AddRange(GameBridge.RenderersNamed(model, "cockpitRenderers")); outside.AddRange(GameBridge.RenderersNamed(model, "exteriorRenderers"));
+            // The warning lights are parts of the cockpit that are only drawn while they are lit.
+            foreach (var w in GameBridge.Find(model, "CockpitWarningLights"))
+            {
+                foreach (var o in GameBridge.List(w, "lightRenderers")) if (o is Renderer lamp && lamp != null) { lamp.enabled = false; inside.Remove(lamp); outside.Remove(lamp); alarmed.Add(lamp); }
+                if (GameBridge.Read(w, "terrainWarningRenderer") is Renderer ground && ground != null) { ground.enabled = false; inside.Remove(ground); outside.Remove(ground); low.Add(ground); }
+            }
             // The pilot's own head would be in the way.
             foreach (var p in GameBridge.Find(model, "Pilot")) if (GameBridge.Read(p, "skinnedMeshRenderer") is Renderer r && r != null && r.enabled && !outside.Contains(r)) outside.Add(r);
             foreach (var c in GameBridge.Find(model, "Cockpit"))
@@ -258,8 +264,7 @@ namespace Debrief
                 }
                 if (!n.Contains("blade") && !n.Contains("segment") && !n.Contains("gear") && !n.Contains("rotor") && !n.Contains("lod")) hull.Add(b);
             }
-            // These two were looked at in the game: one hides its cockpit behind its own back, and in the other the helmets filled the picture.
-            if (root.name.StartsWith("Darkreach")) return eye + new Vector3(1.45f, 1.17f, -1.3f);
+            // Looked at in the game: the helmets filled the picture.
             if (root.name.StartsWith("EW1")) return new Vector3(0f, eye.y + 0.22f, eye.z - 1.0f);
             // From outside, a cabin with a roof only shows its roof.
             if (room is Bounds r && Array.Exists(cabins, c => root.name.StartsWith(c))) return new Vector3(0f, Mathf.Min(r.max.y - 0.15f, eye.y + 0.22f), Mathf.Max(r.min.z + 0.12f, eye.z - 1.15f));
@@ -278,7 +283,7 @@ namespace Debrief
             return best;
         }
 
-        private static readonly string[] cabins = { "UtilityHelo1", "QuadVTOL1", "CargoJet1", "FastBomber1", "EW1" };
+        private static readonly string[] cabins = { "UtilityHelo1", "QuadVTOL1", "CargoJet1", "FastBomber1", "EW1", "Darkreach" };
 
         private static Vector3 Outside(List<Bounds> hull, Vector3 at)
         {
@@ -302,11 +307,18 @@ namespace Debrief
             return open;
         }
 
+        /// <summary>The warning lights in front of the pilot.</summary>
+        public void Light(bool missile, bool ground)
+        {
+            foreach (var r in alarmed) if (r != null && r.enabled != missile) r.enabled = missile;
+            foreach (var r in low) if (r != null && r.enabled != ground) r.enabled = ground;
+        }
+
         /// <summary>Swaps the outside of the cockpit for its inside, as the game does for whoever sits in it.</summary>
         public void Sit(bool on)
         {
             if (seated == on) return;
-            seated = on;
+            seated = on; if (!on) Light(false, false);
             // Afterwards everything is as it was, so that a pilot who has ejected does not come back.
             if (on) before = Array.ConvertAll(outside.ToArray(), r => r != null && r.enabled);
             foreach (var r in inside) if (r != null) r.enabled = on;
@@ -420,6 +432,7 @@ namespace Debrief
                     if (!(GameBridge.Read(e, "particles") is ParticleSystem source) || source == null) continue;
                     var curve = GameBridge.Read(e, "alphaThresholdVelocity") as AnimationCurve;
                     bool local = GameBridge.Read(e, "localSpace") is bool b && b, transonic = GameBridge.Read(e, "transonic") is bool c && c, contrail = GameBridge.Read(e, "contrail") is bool d && d;
+                    float solid = Mathf.Clamp01(GameBridge.Value(e, "opacity")), big = source.main.startSize.Evaluate(0, 0.5f); if (!local || solid <= 0f) solid = 1f;
                     float often = GameBridge.Value(e, "emitFrequency"), rate = local ? source.emission.rateOverTime.Evaluate(0, 0.5f) : Mathf.Min(50f, often);
                     var keys = curve != null ? curve.keys : new Keyframe[0];
                     curve = new AnimationCurve(keys);   // our own copy, which stays valid whatever happens to the original
@@ -448,8 +461,9 @@ namespace Debrief
                         if (!(o is Transform at)) continue;
                         // One effect feeds several places on the aircraft; each gets its own copy.
                         var own = copies++ == 0 ? source : UnityEngine.Object.Instantiate(source, source.transform.parent);
-                        smokes.Add(new Smoke { System = own, Nozzle = at, Plan = k => new SmokePlan { Rate = rate, Attached = local, Carried = !local, Swept = local,
-                            Emit = (t, chance) => Plume.Puff.Of((Wet(k, t) + Wet(k, t - 0.2f) + Wet(k, t - 0.4f)) / 3f) } });
+                        smokes.Add(new Smoke { System = own, Nozzle = at, Plan = k => new SmokePlan { Rate = transonic ? rate * 2f : rate, Attached = local, Carried = !local, Swept = local, Hollow = transonic,
+                            // The cone is a thin skin of small puffs. With the large ones it was a ball around the whole aircraft.
+                            Emit = (t, chance) => { var puff = Plume.Puff.Of((Wet(k, t) + Wet(k, t - 0.2f) + Wet(k, t - 0.4f)) / 3f * (transonic ? solid * 1.5f : solid)); if (transonic) puff.Size = big * (0.4f + 0.12f * chance); return puff; } } });
                     }
                 }
         }
@@ -507,6 +521,8 @@ namespace Debrief
             foreach (var g in grips) { var c = g; c.T = M(g.T); if (c.T != null) rig.grips.Add(c); }
             foreach (var r in inside) if (C(r) is Renderer own && own != null) rig.inside.Add(own);
             foreach (var r in outside) if (C(r) is Renderer own && own != null) rig.outside.Add(own);
+            foreach (var r in alarmed) if (C(r) is Renderer own && own != null) rig.alarmed.Add(own);
+            foreach (var r in low) if (C(r) is Renderer own && own != null) rig.low.Add(own);
             foreach (var l in lids) { var c = l; c.T = M(l.T); if (c.T != null) rig.lids.Add(c); }
             rig.Perch = Perch; if (rig.lids.Count > 0 && Leaves != null) rig.leaves = Leaves(track);
             if (M(eye) is Transform seat) { rig.eye = seat; rig.Eye = copy.InverseTransformPoint(seat.position); }
@@ -528,7 +544,7 @@ namespace Debrief
             foreach (var (p, n, plan) in ready)
             {
                 if (plan.Rate <= 0.01f) continue;
-                rig.plumes.Add(new Plume(p, n, copy, air, track, plan.Rate, plan.Attached, plan.Carried, plan.Emit, plan.Swept) { Shimmers = plan.Shimmers });
+                rig.plumes.Add(new Plume(p, n, copy, air, track, plan.Rate, plan.Attached, plan.Carried, plan.Emit, plan.Swept) { Shimmers = plan.Shimmers, Hollow = plan.Hollow });
             }
             return rig;
         }

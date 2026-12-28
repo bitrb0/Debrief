@@ -241,7 +241,7 @@ namespace Debrief
                 Reset(); var k = t.rig.Subject; if (k == null) { Check(false, "There is something to follow"); yield break; }
                 float at = Flying(k); Note("following " + k.TypeLabel + " at " + at.ToString("0.0") + " s");
                 foreach (bool film in new[] { true, false }) foreach (var kind in kinds) yield return Angle(k, at, kind, film);
-                yield return Controls(k, at); yield return Screens(at); yield return Directing();
+                yield return Controls(k, at); yield return Screens(k, at); yield return Directing(k);
             }
 
             /// <summary>A moment at which it is well under way.</summary>
@@ -254,7 +254,7 @@ namespace Debrief
 
             private IEnumerator Angle(Track k, float at, CameraKind kind, bool film)
             {
-                step = kind + " camera, " + (film ? "Cinematic" : "Tactical"); Pause(); Settings.Cinematic.Value = film; t.Follow(k); t.Use(kind); t.Jump(at); t.mouseMovedAt = -99f;
+                step = kind + " camera, " + (film ? "Cinematic" : "Tactical"); Say("  -- " + step); Pause(); Settings.Cinematic.Value = film; t.Follow(k); t.Use(kind); t.Jump(at); t.mouseMovedAt = -99f;
                 yield return Wait(1.5f); t.playing = true;
                 int frames = 0, seen = 0, bad = 0, under = 0; float sum = 0f, slowest = 0f, first = t.time, drift = 0f, end = Time.realtimeSinceStartup + 4f; Vector3? sat = null;
                 while (Time.realtimeSinceStartup < end)
@@ -277,7 +277,7 @@ namespace Debrief
 
             private IEnumerator Controls(Track k, float at)
             {
-                step = "Playback controls"; Reset(); t.Follow(k); t.Use(CameraKind.Chase); t.Jump(at); yield return Wait(0.5f);
+                step = "Playback controls"; Say("  -- " + step); Reset(); t.Follow(k); t.Use(CameraKind.Chase); t.Jump(at); yield return Wait(0.5f);
                 float was = t.time; yield return Wait(1.5f); Check(t.time == was, "Pause holds the time");
                 foreach (int s in new[] { 0, Normal, 5 })
                 {
@@ -295,9 +295,9 @@ namespace Debrief
                 t.Jump(0f); yield return Wait(1f); Errors("while using the controls");
             }
 
-            private IEnumerator Screens(float at)
+            private IEnumerator Screens(Track k, float at)
             {
-                step = "UI"; Reset(); t.Use(CameraKind.Chase); t.Jump(at); Settings.Cinematic.Value = false;
+                step = "UI"; Say("  -- UI"); Reset(); t.Follow(k); t.Use(CameraKind.Chase); t.Jump(at); Settings.Cinematic.Value = false;
                 t.labels = 2; yield return Wait(1f); yield return Picture("UI tactical with all labels");
                 t.map = true; yield return Wait(4f); yield return Picture("UI map"); t.map = false;
                 t.setup = true; yield return Wait(0.7f); yield return Picture("UI camera and director settings"); t.setup = false;
@@ -306,9 +306,9 @@ namespace Debrief
                 Check(t.panels, "The UI did not switch itself off"); Errors("while drawing the UI"); t.labels = 1;
             }
 
-            private IEnumerator Directing()
+            private IEnumerator Directing(Track k)
             {
-                step = "Director"; Reset(); Settings.Cinematic.Value = true; var cuts = t.cuts; Check(cuts != null && cuts.Count > 0, "The director has a plan"); if (cuts == null || cuts.Count == 0) yield break;
+                step = "Director"; Say("  -- Director, following " + k.TypeLabel); Reset(); t.Follow(k); Settings.Cinematic.Value = true; var cuts = t.cuts; Check(cuts != null && cuts.Count > 0, "The director has a plan"); if (cuts == null || cuts.Count == 0) yield break;
                 float all = cuts.Sum(c => c.End - c.Start), gap = 0f; for (int i = 1; i < cuts.Count; i++) gap = Mathf.Max(gap, Mathf.Abs(cuts[i].Start - cuts[i - 1].End));
                 Check(gap < 0.05f, "The plan has no gaps", gap.ToString("0.00") + " s"); var brief = cuts.Where(c => c.End - c.Start < 1f && c.End < t.rec.Duration - 1f).ToList(); Check(brief.Count == 0, "No shot is shorter than a second", string.Join(", ", brief.Select(c => c.Camera + " at " + c.Start.ToString("0.0"))));
                 Note(cuts.Count + " shots: " + string.Join(", ", cuts.GroupBy(c => c.Camera).OrderByDescending(g => g.Sum(c => c.End - c.Start)).Select(g => g.Key + " " + (g.Sum(c => c.End - c.Start) / all * 100f).ToString("0") + "%")));
@@ -326,7 +326,7 @@ namespace Debrief
 
             private IEnumerator LookAt(Look l)
             {
-                step = "Look: " + l.Name; Reset(); Settings.Cinematic.Value = l.Film; t.Jump(l.At);
+                step = "Look: " + l.Name; Say("  -- " + step); Reset(); Settings.Cinematic.Value = l.Film; t.Jump(l.At);
                 var k = l.Unit == "" ? null : t.rec.Tracks.Where(x => x.ExistsAt(l.At)).FirstOrDefault(x => (x.TypeLabel + " " + x.Name + " " + x.Player).IndexOf(l.Unit, StringComparison.OrdinalIgnoreCase) >= 0);
                 if (l.Unit != "") Check(k != null, "There is a " + l.Unit); if (k != null) t.Follow(k);
                 if (l.Director) t.director = true; else t.Use(l.Camera);

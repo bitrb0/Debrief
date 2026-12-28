@@ -44,6 +44,9 @@ namespace Debrief
         /// would show clear sky. So this is drawn before the clouds as well, and they cover it as they should.
         /// </summary>
         public bool Shimmers { private get; set; }
+        /// <summary>Only the skin of the cone and not its inside, like the vapor around an aircraft near the speed of sound.</summary>
+        public bool Hollow { set => hollow = value; }
+        private bool hollow;
 
         /// <param name="source">The effect on the look-alike. It is moved out of it, so that smoke outlives the aircraft.</param>
         /// <param name="attached">True for flames that stay with the aircraft, false for smoke that stays behind in the air.</param>
@@ -85,7 +88,7 @@ namespace Debrief
         private Vector3 Leaves(uint seed)
         {
             if (cone <= 0f) return Vector3.forward;
-            float around = (seed >> 3 & 1023) / 1023f * 6.2831853f, tilt = cone * Mathf.Sqrt((seed >> 13 & 1023) / 1023f) * Mathf.Deg2Rad, off = Mathf.Sin(tilt);
+            float around = (seed >> 3 & 1023) / 1023f * 6.2831853f, tilt = cone * (hollow ? 0.82f + 0.18f * ((seed >> 13 & 1023) / 1023f) : Mathf.Sqrt((seed >> 13 & 1023) / 1023f)) * Mathf.Deg2Rad, off = Mathf.Sin(tilt);
             return new Vector3(Mathf.Cos(around) * off, Mathf.Sin(around) * off, Mathf.Cos(tilt));
         }
 
@@ -133,12 +136,14 @@ namespace Debrief
                 {
                     // Smoke leaves in all directions and the air stops it within a fraction of a second.
                     var spread = new Vector3((seed >> 3 & 255) / 127.5f - 1f, (seed >> 11 & 255) / 127.5f - 1f, (seed >> 19 & 255) / 127.5f - 1f) * fast;
-                    const float stop = 0.15f; vel = spread; pos = puff.Pos + (puff.Vel + spread) * (stop * (1f - Mathf.Exp(-age / stop)));
+                    const float stop = 0.15f; vel = spread * Mathf.Exp(-age / stop); pos = puff.Pos + (puff.Vel + spread) * (stop * (1f - Mathf.Exp(-age / stop)));
                 }
                 else
                 {
-                    vel = puff.Out * fast;
-                    pos = puff.Pos + vel * age;
+                    // Blown out of the nozzle and stopped by the air right away. The game draws some of this smoke longer the faster it is,
+                    // so a puff that kept its speed would be a thin line for as long as it lives.
+                    const float stop = 0.2f; float slows = Mathf.Exp(-age / stop);
+                    vel = puff.Out * (fast * slows); pos = puff.Pos + puff.Out * (fast * stop * (1f - slows));
                 }
                 float shade = chance2 * (colors.Length - 1); int hue = Mathf.Min((int)shade, colors.Length - 2);
                 Color c = Color.Lerp(colors[hue], colors[hue + 1], shade - hue); c.a *= Mathf.Clamp01(puff.Puff.Alpha);

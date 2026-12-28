@@ -30,7 +30,7 @@ namespace Debrief.Core
                 {
                     float hard = Share(load, 4f, 8f); Add(t, Kind.Gasp, 0.6f + 0.4f * hard); Add(t + 0.5f, Kind.Strain, 0.55f + 0.45f * hard); t += 2.7f; continue;
                 }
-                float whole = 4.3f - 2.2f * tired; Add(t, Kind.In, 0.35f + 0.5f * tired); Add(t + whole * 0.44f, Kind.Out, 0.3f + 0.5f * tired); t += whole * (0.94f + 0.12f * Chance(Puffs.Count + k.Index * 31));
+                float whole = 4.3f - 2.2f * tired; Add(t, Kind.In, 0.6f + 0.35f * tired); Add(t + whole * 0.44f, Kind.Out, 0.5f + 0.35f * tired); t += whole * (0.94f + 0.12f * Chance(Puffs.Count + k.Index * 31));
             }
             void Add(float at, Kind kind, float force) { if (at < end) Puffs.Add(new Puff { T = at, Kind = kind, Force = Math.Min(1f, force) }); }
         }

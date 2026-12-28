@@ -101,6 +101,9 @@ namespace Debrief
             Need("BasicFlightInstruments", "airspeedDisplay", "altitudeDisplay", "climbRateDisplay", "headingDisplay", "horizonDisplay", "skyDisplay", "verticalSpeedIndicator", "AoAIndicator"); Need("EngineTelemetry", "thrustGauge", "rpmGauge", "throttleGauge", "statusDisplay");
             Need("StatusGauges", "fuelLevelDisplay", "throttleLevelDisplay", "massValue", "twrValue", "irLevelGauge"); Need("WeaponCMStatus", "weaponName", "weaponAmmo", "weaponImage", "flaresValue", "flaresToggleLabel", "jammerValue", "jammerValueBar", "jammerToggleImage");
             Need("SystemIcons", "flightAssistFrame", "radarFrame", "radarText", "designatorFrame"); Need("PylonIndicator", "pylonElementSets"); Need("Missile", "info");
+            // Warnings in the cockpit (0.8.3).
+            Need("SoundManager", "RadarWarningMixer", "MissileAlertMixer", "InterfaceMixer"); Need("CockpitWarningLights", "lightRenderers", "terrainWarningRenderer"); Need("Radar", "RadarParameters", "checkInterval", "radarCone"); Need("RadarParams", "maxRange", "maxSignal", "minSignal"); Need("VaporEmitter", "opacity"); if (aircraft != null) Note("Aircraft.RCS", Member(aircraft, "RCS") != null);
+            foreach (var n in new[] { "ARHSeeker", "SARHSeeker", "ARMSeeker", "IRSeeker", "OpticalSeeker", "OpticalSeekerCruiseMissile", "LaserSeeker" }) Need(n);
             CanRecord = unit != null && registry != null && Member(registry, "allUnits") != null;
         }
 
@@ -749,6 +752,8 @@ namespace Debrief
         // ---- sound ----
 
         public static UnityEngine.Audio.AudioMixerGroup Mixer(bool heavy) => Read(Read(sound, null, "i"), heavy ? "HeavyEffectsMixer" : "EffectsMixer") as UnityEngine.Audio.AudioMixerGroup;
+        /// <summary>One of the game's other channels, each of which has a volume of its own in the game's menu.</summary>
+        public static UnityEngine.Audio.AudioMixerGroup MixerNamed(string name) => Read(Read(sound, null, "i"), name) as UnityEngine.Audio.AudioMixerGroup;
         /// <summary>How muffled outside sound is and how much of it gets through: the game changes both in the cockpit and under high G.</summary>
         public static float[] Hearing { get { var m = Mixer(false); return m != null && m.audioMixer.GetFloat("EffectLowPassCutoff", out float cut) && m.audioMixer.GetFloat("EffectChorusDryMix", out float dry) ? new[] { cut, dry } : null; } }
         public static void SetHearing(float cutoff, float dry) { try { MethodOf("AudioMixerVolume", "SetEffectsAudioFilterStrength")?.Invoke(null, new object[] { cutoff, dry }); } catch (TargetInvocationException) { } }
