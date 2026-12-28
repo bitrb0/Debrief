@@ -14,12 +14,12 @@ namespace Debrief
     internal sealed class Fires
     {
         // Bursts and fires each have a limit of their own, so that a burning convoy cannot use up the room for the next hit.
-        private const int MostBursts = 40, MostBlazes = 40;
+        private const int MostBursts = 40, MostBlazes = 40, MostFar = 12;
         /// <summary>How long the fires may take in one frame, in milliseconds. After a jump there is much to work out, and that is spread over many frames.</summary>
         private const double Budget = 3.5, Paused = 14;
         /// <summary>How long a dead vehicle goes on burning. The game puts the fire out when it takes the vehicle away, after ten seconds or so.</summary>
         private const float Smoulders = 75f;
-        private const float Reach = 9000f;
+        private const float Reach = 9000f, Horizon = 30000f;   // everything within the first; within the second only what is in the picture
 
         private sealed class Fire
         {
@@ -60,14 +60,18 @@ namespace Debrief
                 float age = t - f.Source.T;
                 if (age < 0 || (f.Tried || !f.Burns) && age > f.Lasts || age > 900f) continue;
                 var at = f.Path != null ? U.V(f.Path(t).Pos) : U.V(f.Source.Place);
-                f.Distance = (at - eye).sqrMagnitude * U.Closer * U.Closer;
-                if (f.Distance > Reach * Reach) continue;
+                f.Distance = U.Looks(at - eye);
+                bool seen = Vector3.Dot((at - eye).normalized, sight) > edge, far = f.Distance > Reach * Reach; if (f.Distance > Horizon * Horizon || far && !seen) continue;
                 // What has just been hit matters more than what is a little closer.
                 f.Rank = f.Distance * (age < 6f ? 0.1f : 1f);
                 // What is in the picture comes first, and what already burns there does not go out for something a little closer.
-                if (Vector3.Dot((at - eye).normalized, sight) > edge) f.Rank *= 0.02f;
+                if (seen && !far) f.Rank *= 0.02f;
                 if (shown.Contains(f)) f.Rank *= 0.3f;
                 near.Add(f);
+            }
+            if (near.Count > MostFar)
+            {
+                near.Sort((a, b) => a.Rank.CompareTo(b.Rank)); int distant = 0; near.RemoveAll(f => f.Distance > Reach * Reach && ++distant > MostFar);
             }
             // A burning battlefield can hold hundreds of these; the closest ones matter.
             if (near.Count > MostBlazes)
@@ -81,7 +85,7 @@ namespace Debrief
             near.Sort((x, y) => x.Rank.CompareTo(y.Rank)); budget = t == before ? Paused : Budget; before = t; watch.Restart();
             foreach (var f in near)
             {
-                shown.Add(f); float age = t - f.Source.T;
+                shown.Add(f); float age = t - f.Source.T; double since = Cost.Now; bool made = f.Tried;
                 // One bad effect is no reason to end the whole replay.
                 try
                 {
@@ -95,6 +99,7 @@ namespace Debrief
                     Plugin.Log.LogWarning("Effect '" + f.Source.Effect + "' failed: " + e);
                     f.Burst?.Destroy(); f.Blaze?.Destroy(); f.Burst = null; f.Blaze = null; f.Lasts = 0;
                 }
+                Cost.One(since, (made ? "showing " : "making ") + f.Source.Effect + " of " + age.ToString("0.0") + " s");
             }
         }
 
@@ -103,7 +108,7 @@ namespace Debrief
         {
             foreach (var f in all)
             {
-                if (f.Tried || f.Source.T <= t || f.Source.T > t + 8f || (U.V(f.Source.Place) - eye).sqrMagnitude * U.Closer * U.Closer > Reach * Reach) continue;
+                if (f.Tried || f.Source.T <= t || f.Source.T > t + 8f || U.Looks(U.V(f.Source.Place) - eye) > Reach * Reach) continue;
                 f.Tried = true;
                 try { Build(f); Hide(f); } catch (Exception e) { f.Burst?.Destroy(); f.Blaze?.Destroy(); f.Burst = null; f.Blaze = null; f.Lasts = 0; Plugin.Log.LogWarning("Effect '" + f.Source.Effect + "' failed: " + e.Message); }
                 return true;

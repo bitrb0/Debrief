@@ -25,7 +25,7 @@ namespace Debrief
         private readonly Transform world = new GameObject("Debrief explosions").transform;
         private readonly Puppets puppets;
         private readonly Recording rec;
-        private readonly Fires fires;
+        private readonly Fires fires; private readonly Beacons beacons; private const float Reach = 3e4f;
         private readonly Splashes splashes; private readonly Flares flares;
         /// <summary>Units whose damage was recorded, so that nothing has to be made up for them.</summary>
         /// <summary>What is left on the ground.</summary>
@@ -53,7 +53,7 @@ namespace Debrief
                 colors = new[] { Color.white, Color.white, Color.white, Color.white }, triangles = new[] { 0, 2, 1, 2, 3, 1 }
             };
             quad.RecalculateBounds();
-            guns = new Gunfire(rec, quad, glow); fires = new Fires(rec, puppets, world);
+            guns = new Gunfire(rec, quad, glow); fires = new Fires(rec, puppets, world); beacons = new Beacons(rec, quad, glow, lineLook);
             try { splashes = new Splashes(rec, puppets, world); if (splashes.Count > 0) Plugin.Log.LogInfo("Water splashes: " + splashes.Count + "."); } catch (System.Exception e) { Plugin.Log.LogWarning("No water splashes: " + e); }
             try { flares = new Flares(rec, puppets, world); if (flares.Count > 0) Plugin.Log.LogInfo("Flares: " + flares.Count + "."); } catch (System.Exception e) { Plugin.Log.LogWarning("No flares: " + e); }
             foreach (var b in rec.Fires) told.Add(b.Unit);
@@ -100,19 +100,19 @@ namespace Debrief
             try { Ruins?.Destroy(); } catch (System.Exception e) { Plugin.Log.LogError(e); }
             Scars?.Destroy(); try { if (holed || holes.Count > 0) GameBridge.SetHoles(holes); } catch (System.Exception e) { Plugin.Log.LogWarning("The holes in the clouds were not put back: " + e.Message); }
             foreach (var b in blasts) { b.Real?.Destroy(); b.Spray?.Destroy(); b.Fall?.Destroy(); }
-            guns.Destroy(); fires.Destroy(); splashes?.Destroy(); flares?.Destroy(); if (world != null) Object.Destroy(world.gameObject);
+            guns.Destroy(); fires.Destroy(); beacons.Destroy(); splashes?.Destroy(); flares?.Destroy(); if (world != null) Object.Destroy(world.gameObject);
             Object.Destroy(root); Object.Destroy(glow); Object.Destroy(quad); Object.Destroy(lineLook);
             foreach (var b in blasts) { if (b.FireLook != null) Object.Destroy(b.FireLook); if (b.SmokeLook != null) Object.Destroy(b.SmokeLook); }
         }
 
         public void Show(Recording rec, float t, Vector3 origin, Camera cam, bool film)
         {
-            world.position = origin;
+            world.position = origin; Cost.Begin();
             Vector3 eye = cam.transform.position - origin; float gone = Mathf.Abs(t - lastTime);
             Vector3 pace = gone > 0.001f && gone < 0.2f ? (eye - lastEye) / (t - lastTime) : Vector3.zero;
             lastEye = eye; lastTime = t;
-            guns.Show(rec, t, origin, cam, pace.sqrMagnitude < 4e6f ? pace : Vector3.zero);
-            fires.Show(t, eye, cam.transform.forward, cam.fieldOfView); splashes?.Show(t, eye); flares?.Show(t, eye);
+            guns.Show(rec, t, origin, cam, pace.sqrMagnitude < 4e6f ? pace : Vector3.zero); Cost.Was("guns");
+            fires.Show(t, eye, cam.transform.forward, cam.fieldOfView); Cost.Was("fires"); splashes?.Show(t, eye); Cost.Was("splashes"); flares?.Show(t, eye); Cost.Was("flares");
             foreach (var k in rec.Tracks)
             {
                 bool missile = k.Kind == UnitKind.Missile;
@@ -166,17 +166,21 @@ namespace Debrief
                 float far = cam != null ? Vector3.Distance(cam.transform.position, buffer[0]) * 0.0012f * U.Closer : 0f;
                 line.startWidth = Mathf.Max(missile ? 0.8f : wreck ? 3f : 0.25f, Mathf.Min(far, 12f)); line.endWidth = missile ? line.startWidth * 4f : line.startWidth;
             }
-            watch.Restart(); open.Clear(); try { Scars.Show(t); } catch (System.Exception e) { if (scarred++ < 3) Plugin.Log.LogWarning("Scorch marks: " + e); }
+            Cost.Was("trails"); watch.Restart(); open.Clear(); try { Scars.Show(t); } catch (System.Exception e) { if (scarred++ < 3) Plugin.Log.LogWarning("Scorch marks: " + e); }
             try { Ruins?.Show(t, eye); } catch (System.Exception e) { if (scarred++ < 3) Plugin.Log.LogWarning("Ruins: " + e); }
+            Cost.Was("land and ruins");
+            beacons.Begin(cam, origin);
             foreach (var b in blasts)
             {
-                bool real = Real(b, t, eye);
+                if (t >= b.T && t < b.T + 2f && !Big(b)) beacons.Flash(b.At, t - b.T, b.Dud ? 5f : b.Size, b.Dud ? 5f : 9f, b.Dud ? 0.6f : 1.4f);
+                double since = Cost.Now; bool had = b.Real != null, real = Real(b, t, eye); Cost.One(since, (had ? "showing " : "making ") + (b.Effect != null ? b.Effect.name : "a blast") + " of " + (t - b.T).ToString("0.0") + " s");
                 if (!real) { b.Real?.Show(-1f); b.Spray?.Show(-1f); }
                 if (b.Dud) { b.Fall?.Show(t, origin); continue; }
                 Draw(b, real ? -1f : t, origin, cam);
                 // The hole in the clouds stays longer than anything else.
                 if (b.Real != null && t >= b.T && t < b.T + 400f && b.Real.Hole(t - b.T) is object hole) open.Add(hole);
             }
+            Cost.Was("blasts"); beacons.Show(t); beacons.End(); Cost.Was("beacons");
             if (open.Count > 0 || holed) { holed = open.Count > 0; try { GameBridge.SetHoles(open); } catch (System.Exception e) { if (scarred++ < 3) Plugin.Log.LogWarning("Holes in the clouds: " + e.Message); } }
         }
 
@@ -186,7 +190,7 @@ namespace Debrief
             // A mushroom cloud has to be played through once before it can be shown, and it is seen from anywhere.
             foreach (var b in blasts)
                 if (Big(b) && !b.Dud && b.T > t - b.Lasts && b.T < t + 45f) { if (b.Real == null && !(b.Tried && b.Effect == null)) { if (Build(b)) b.Real.Show(-1f); return true; } if (b.Real != null && b.Real.Ahead(5)) return true; }
-            foreach (var b in blasts) if (b.Real == null && !(b.Tried && b.Effect == null) && b.T > t && b.T < t + 8f && (b.At - lastEye).sqrMagnitude * U.Closer * U.Closer < 2.25e8f) { if (Build(b)) b.Real.Show(-1f); return true; }
+            foreach (var b in blasts) if (b.Real == null && !(b.Tried && b.Effect == null) && b.T > t && b.T < t + 8f && U.Looks(b.At - lastEye) < Reach * Reach) { if (Build(b)) b.Real.Show(-1f); return true; }
             return fires.Ahead(t, lastEye);
         }
 
@@ -212,7 +216,7 @@ namespace Debrief
             if (age < 0 || age > b.Lasts) { b.Real?.Show(-1f); b.Spray?.Show(-1f); return b.Real != null; }
             if (b.Real == null)
             {
-                if (!Big(b) && (b.At - eye).sqrMagnitude * U.Closer * U.Closer > 2.25e8f) return false;
+                if (!Big(b) && U.Looks(b.At - eye) > Reach * Reach) return false;
                 // Right after a jump there can be dozens to make at once. The ones that are nearly over can wait a few frames.
                 if (age > 0.3f && Busy && !b.Tried) return true;
                 if (!Build(b)) return false;

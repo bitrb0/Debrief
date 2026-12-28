@@ -15,28 +15,26 @@ namespace Debrief.Core
         private readonly int[] at = new int[6], pace = new int[6], next = new int[6];
         private byte largest; private bool any; private int block = -1;
 
-        public void Write(BinaryWriter w, int inBlock, Vec3 pos, Quat rot, SampleFlags flags, float heldUntil)
+        /// <summary>From format 11 on each kind of number has a stream of its own.</summary>
+        public void Write(Columns c, int inBlock, Vec3 pos, Quat rot, SampleFlags flags, float heldUntil)
         {
             next[0] = Snap(pos.X); next[1] = Snap(pos.Y); next[2] = Snap(pos.Z);
-            ReplayFile.PackRotation(rot, out byte which, out short a, out short b, out short c);
-            next[3] = Coarse(a); next[4] = Coarse(b); next[5] = Coarse(c);
-            bool held = !float.IsNaN(heldUntil), fresh = !any || inBlock != block, turned = fresh || which != largest;
-            w.Write((byte)((byte)flags | (held ? Held : 0) | (fresh ? Fresh : 0) | (turned ? Turned : 0)));
-            if (held) w.Write(heldUntil);
-            Begin(held, fresh, turned);
-            if (turned) w.Write(which);
-            for (int i = 0; i < 6; i++) { Put(w, next[i] - at[i] - pace[i]); Move(i, next[i], fresh || turned && i > 2); }
+            ReplayFile.PackRotation(rot, out byte which, out short x, out short y, out short z); next[3] = Coarse(x); next[4] = Coarse(y); next[5] = Coarse(z);
+            bool held = !float.IsNaN(heldUntil), fresh = !any || inBlock != block, turned = fresh || which != largest; var w = c.To[Columns.Kind];
+            w.Write((byte)((byte)flags | (held ? Held : 0) | (fresh ? Fresh : 0) | (turned ? Turned : 0))); if (held) w.Write(heldUntil); Begin(held, fresh, turned); if (turned) w.Write(which);
+            for (int i = 0; i < 6; i++) { Put(c.To[Columns.First + i], next[i] - at[i] - pace[i]); Move(i, next[i], fresh || turned && i > 2); }
             largest = which; any = true; block = inBlock;
         }
 
-        public Sample Read(BinaryReader r, out float heldUntil)
+        /// <param name="c">The columns to read from, or nothing for a recording from before format 11, which has it all in one row.</param>
+        public Sample Read(BinaryReader r, Columns c, out float heldUntil)
         {
-            byte bits = r.ReadByte(); bool held = (bits & Held) != 0, fresh = (bits & Fresh) != 0, turned = (bits & Turned) != 0;
+            if (c != null) r = c.From[Columns.Kind]; byte bits = r.ReadByte(); bool held = (bits & Held) != 0, fresh = (bits & Fresh) != 0, turned = (bits & Turned) != 0;
             if (!fresh && !any) throw new InvalidDataException("A movement in the recording has no beginning.");
             heldUntil = held ? r.ReadSingle() : float.NaN;
             Begin(held, fresh, turned);
             if (turned) largest = r.ReadByte();
-            for (int i = 0; i < 6; i++) Move(i, unchecked(at[i] + pace[i] + Get(r)), fresh || turned && i > 2);
+            for (int i = 0; i < 6; i++) Move(i, unchecked(at[i] + pace[i] + Get(c != null ? c.From[Columns.First + i] : r)), fresh || turned && i > 2);
             any = true;
             return new Sample { Flags = (SampleFlags)(bits & 0x1F), Pos = new Vec3(at[0] / Grid, at[1] / Grid, at[2] / Grid), Rot = ReplayFile.UnpackRotation(largest, Fine(at[3]), Fine(at[4]), Fine(at[5])) };
         }

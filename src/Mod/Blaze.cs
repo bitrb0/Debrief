@@ -12,6 +12,7 @@ namespace Debrief
     /// </summary>
     internal sealed class Blaze
     {
+        private const float Settle = 4f;
         private const float Memory = 25f;   // how far back smoke that is still in the air can have started, at most
 
         private sealed class Part
@@ -177,7 +178,10 @@ namespace Debrief
         {
             stopped = false; foreach (var p in emitters) { var e = p.emission; e.enabled = true; }
             shown = chunks && t - from < Memory ? from : Mathf.Max(from, sight - hangs);
-            Step(shown, shown - from, true);
+            // Unity works through every second of such a step, a quarter of a millisecond each. A fire that had burned for ten minutes held up the
+            // picture for a sixth of a second whenever a camera turned to it. It is enough to put the clock to where it would be by now.
+            float old = shown - from; if (old <= Settle * 2f) { Step(shown, old, true); return; }
+            Step(shown, Settle, true); foreach (var p in every) { var m = p.main; p.time = m.loop ? old % Mathf.Max(0.1f, m.duration) : Mathf.Min(old, m.duration); }
         }
 
         private float Pace(float at, float to) => chunks && at - from < 6f ? 0.08f : path(at).Vel.Length > 15f ? to - at > 8f ? 0.25f : 0.12f : 0.5f;

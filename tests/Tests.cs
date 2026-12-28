@@ -582,7 +582,7 @@ static class Tests
                 }
                 return file;
             }
-            var r = ReplayFile.Load(new MemoryStream(Bomb(true).ToArray())); Check(r.Format == 10 && r.Detonations.Count == 1 && r.Razed.Count == 2 && r.Complete, "detonations and fallen houses are in the file");
+            var r = ReplayFile.Load(new MemoryStream(Bomb(true).ToArray())); Check(r.Format == 11 && r.Detonations.Count == 1 && r.Razed.Count == 2 && r.Complete, "detonations and fallen houses are in the file");
             var d = r.Detonations[0]; Check(d.Armed && d.HitGround && !d.HitArmor && Math.Abs(d.T - 60) < .06f && Vec3.Distance(d.Place, new Vec3(12000, 3, 0)) < .01f && r.Tracks[d.Missile].ModelKey == "nuke", "with everything about them"); Check(r.Razed[0].T == 0 && Math.Abs(r.Razed[1].T - 61.5f) < .06f, "and when");
             var depot = r.Tracks[1]; Check(!depot.LiesAt(61) && depot.LiesAt(63) && depot.LiesAt(90) && !depot.LiesAt(105), "a building that is repaired stands again");
             var study = Analysis.Of(r); var shot = study.Shots.Single(); shot.Burst = d.T; shot.BurstAt = d.Place; shot.Yield = 2e7f; var view = Strike.Of(shot, shot.Yield);
@@ -647,6 +647,35 @@ static class Tests
             Near(Callouts.Attack(k.At(5)), 3, .1, "angle of attack");
             float Loud(float hertz, int from) { var d = new float[48000]; for (int i = 0; i < d.Length; i++) d[i] = .3f * (float)Math.Sin(i * hertz * 2 * Math.PI / 48000); new Radio().Work(d, 1, 48000, 1f); Check(d.All(x => Math.Abs(x) < 1.6f), "no blast"); return (float)Math.Sqrt(d.Skip(from).Average(x => (double)x * x)); }
             float mid = Loud(1200, 9000), low = Loud(90, 9000), high = Loud(12000, 9000); Check(mid > .15f && mid < .45f && low < mid * .5f && high < mid * .35f, $"an intercom has no lows and no highs ({low:0.00} {mid:0.00} {high:0.00})"); var quiet = new float[4800]; new Radio().Work(quiet, 2, 48000, 1f); Check(quiet.All(x => x == 0), "and is silent when nobody speaks");
+        }
+        // New in 0.10.0: several targets, debris that takes less room, cameras of the player's own.
+        {
+            var m = new MemoryStream(); var w = new ReplayWriter(m, "map", "", "", "", DateTime.UtcNow); for (int i = 0; i < 4; i++) w.AddTrack((uint)i, i == 3 ? UnitKind.Missile : UnitKind.Aircraft, 15, "u" + i, "", "", "", i == 0 ? "A" : "B", "");
+            w.SetClock(0.05f); int part = w.AddPiece(1, "wing");
+            float Tumble(float t) => 40 * t; Vec3 Falls(float t) => new Vec3(80 * t, 3000 - 4.9f * t * t, 200 * t); int kept = 0, all = 0;
+            for (int i = 1; i < 400; i++)
+            {
+                float t = i * 0.05f; w.SetClock(t); for (int k = 0; k < 4; k++) w.AddSample(k, new Vec3(k * 100 + (float)Math.Sin(t) * 20, 2000 + 3 * t, 200 * t), Euler(10 * (float)Math.Sin(t), 5 * t, 0), 0);
+                all++; if (w.AddPieceSample(1, part, Falls(t), Euler(Tumble(t), 0, 0))) kept++;
+                if (i == 100) { w.SetPicks(0, new System.Collections.Generic.List<int> { 2, 1 }); w.SetAim(0, 2); w.SetPicks(0, new System.Collections.Generic.List<int> { 2, 1 }); } if (i == 200) { w.SetPicks(0, new System.Collections.Generic.List<int> { 1 }); w.SetAim(0, 1); } if (i == 300) { w.SetPicks(0, new System.Collections.Generic.List<int>()); w.SetAim(0, -1); }
+            }
+            w.Dispose(); var r = ReplayFile.Load(new MemoryStream(m.ToArray())); float off = 0, turned = 0, unit = 0;
+            for (float t = 0.2f; t < 19.5f; t += 0.013f) { var p = r.Tracks[1].Pieces[0].Path.At(t); off = Math.Max(off, Vec3.Distance(p.Pos, Falls(t))); turned = Math.Max(turned, Quat.AngleDegrees(p.Rot, Euler(Tumble(t), 0, 0))); unit = Math.Max(unit, Vec3.Distance(r.Tracks[2].At(t).Pos, new Vec3(200 + (float)Math.Sin(t) * 20, 2000 + 3 * t, 200 * t))); }
+            Check(r.Complete && kept < all * 0.6f && kept > all * 0.2f, $"debris takes less room ({kept} of {all} places kept)"); Check(off < .05f && turned < 1f, $"and still falls the same way ({off:0.000} m, {turned:0.00} degrees)"); Check(unit < .02f, $"an aircraft keeps every place ({unit:0.000} m)");
+            Check(r.Tracks[0].Picks.Count == 3, "a selection is written once"); var a = Analysis.Of(r); string Who(float t) => string.Join(" ", a.TargetsOf(r, r.Tracks[0], t).Select(x => x.Index));
+            Check(Who(4) == "" && Who(6) == "2 1" && Who(12) == "1" && Who(19.5f) == "", $"all selected targets, the first one first ('{Who(4)}' '{Who(6)}' '{Who(12)}' '{Who(19.5f)}')");
+            // A file that breaks off, and one with a damaged block, still open up to there.
+            var cut = ReplayFile.Load(new MemoryStream(m.ToArray(), 0, (int)m.ToArray().Length / 2)); Check(!cut.Complete && cut.Tracks[2].LastSample > 5 && cut.Tracks[2].LastSample < 15, "half a file is half a replay");
+            Track Go(Func<float, Vec3> way, int index) { var k = new Track { Index = index, Kind = UnitKind.Aircraft }; for (float t = 0; t < 10; t += .05f) k.Samples.Add(new Sample { T = t, Pos = way(t), Rot = Quat.Identity }); return k; }
+            var old = new Recording { Duration = 10 }; for (int i = 0; i < 3; i++) { int n = i; old.Tracks.Add(Go(t => new Vec3(n * 50, 1000, 200 * t), i)); } foreach (int foe in new[] { 1, 2 }) { var shot = Go(t => new Vec3(foe * 20, 1000, 250 * t - 600), 2 + foe); shot.Kind = UnitKind.Missile; shot.Owner = 0; shot.Target = foe; shot.Locks.Add(new System.Collections.Generic.KeyValuePair<float, int>(0, foe)); old.Tracks.Add(shot); }
+            Check(Analysis.Of(old).TargetsOf(old, old.Tracks[0], 3).Count == 2, "an older recording knows both from the missiles that are after them");
+        }
+        {
+            var g = Cluster.Of(new (float, float)[] { (100, 100), (500, 500), (130, 90), (900, 100), (240, 100) }, 120, 60); Check(g.Count == 3 && g[0].SequenceEqual(new[] { 0, 2, 4 }) && g[1].SequenceEqual(new[] { 1 }), "marks that touch are one group, also over a third one"); Check(Cluster.Of(new (float, float)[0], 9, 9).Count == 0, "no marks, no groups");
+            Near(Cluster.Room(new (float, float)[] { (0, 0), (30, 5) }, 0, 20, 6), 13.5, .01, "boxes shrink to stay apart"); Near(Cluster.Room(new (float, float)[] { (0, 0), (3, 0) }, 0, 20, 6), 6, .01, "but not to nothing");
+            var mine = new System.Collections.Generic.List<Mount> { new Mount { Name = "Left\twing", MadeOn = "FS-12", At = new Vec3(-4.25f, 1.5f, -2), Turn = Euler(5, 30, 0), Lens = 70 }, new Mount { Name = "Tail" } }; var back = Mounts.Read(Mounts.Write(mine).Concat(new[] { "junk", "a\tb\tx\t0\t0\t0\t0\t0\t1\t50", "" }));
+            Check(back.Count == 2 && back[0].Name == "Left wing" && back[0].At.X == -4.25f && Quat.AngleDegrees(back[0].Turn, mine[0].Turn) < .01 && back[0].Lens == 70, "saved cameras come back as they were, and junk is skipped");
+            Check(Mounts.Unused(mine, "tail") == "tail 2" && Mounts.Unused(mine, "Tail", mine[1]) == "Tail" && Mounts.Unused(mine, "  ") == "Camera" && Mounts.Unused(mine, "#1") == "1", "every camera has a name of its own");
         }
         // A sound file of the player's own.
         {

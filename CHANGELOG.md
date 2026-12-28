@@ -6,7 +6,8 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 
 | Version | Date (US Eastern) | Recording format | Main change | Result in the game |
 | --- | --- | --- | --- | --- |
-| 0.9.3 | 28 Dec 2026 | 10 | Cockpit voice, missiles that end where they hit, breathing in Cockpit, marked target in Nose, lasers recorded | Not yet tested in the game |
+| 0.10.0 | 28 Dec 2026 | 11 | Cameras of your own that stay fixed to an aircraft, smooth large battles, smaller files, kills visible from far away, all selected targets shown, swing wings and air brakes | Not yet tested by a player |
+| 0.9.3 | 28 Dec 2026 | 10 | Cockpit voice, missiles that end where they hit, breathing in Cockpit, marked target in Nose, lasers recorded | Passed, also in a multiplayer match, except the VT-7's back seat, which still had no screen; air brakes snapped open, wings did not swing, distant kills showed almost no fire, freezes and a TV camera below the ground in a very large battle |
 | 0.9.2 | 28 Dec 2026 | 10 | Gunsights and selected weapon in Nose and Cockpit, hangar doors, lasers, sounds of wheels and gear, clearer Tactical markers and map | Mostly passed, 15 of 17 checks; Medusa's laser was not recorded, no screen in the VT-7, helmets and roof cut open in the Medusa's cabin, a friend's missile ended behind the aircraft it hit, TV camera in the water at the start of Dustbowl |
 | 0.9.1 | 28 Dec 2026 | 9 | Fixes from the first multiplayer match, real breathing, a director that notices when its view is blocked | Passed almost everything, breathing included; false missile alarms, silence behind supersonic jets, hangar doors stood still, no lasers, dark cockpit screens in some Canopy cameras. The multiplayer fixes are still to be tested |
 | 0.9.0 | 28 Dec 2026 | 9 | Nuclear explosions with mushroom cloud, shock wave, burnt land and collapsing buildings, forward and in reverse | Mostly passed, also in a first multiplayer match; a guest's recording opened on the wrong map, cameras stayed at the hangar after a respawn, smoke froze in reverse, breathing not good enough, some shots too wide |
@@ -37,6 +38,22 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 **Sharing recordings:** a version opens its own recording format and all older ones, but not newer ones. Everyone watching a recording should have the version that made it, or a later one.
 
 ## Versions
+
+### 0.10.0
+The middle number goes up when a version brings new features or a new recording format, the last number when it only fixes and polishes. This one has both of the former.
+
+- **Added:** cameras of your own. In the Free camera, fly up to an aircraft and press "Attach". The camera then stays fixed to it like an action camera on a real jet. Move and turn it, save it under a name, rename it, change it or delete it. Saved cameras work on every aircraft, under "Custom" or with the K key, and are kept in `Debrief Replays/Cameras.txt`.
+- **Added:** every target a pilot has selected is marked, not only one. Marks that would touch share one label, such as "SFB-81 Darkreach x2", and each target keeps its own box. Recordings made with this version know all selected targets. Older ones know one, plus those that have a missile on the way.
+- **Added:** wings that swing back at high speed.
+- **Added:** explosions, fire, smoke trails and falling debris of a kill can be seen from far away, out to about 80 nautical miles for the flash and smoke, also in the Nose camera.
+- **Changed:** large battles run smoothly. Mushroom clouds share a fixed amount of work per frame, aircraft models are prepared ahead in small steps, and the cockpit voice and alarms are worked out in the background.
+- **Changed:** recordings of large battles are about 30% smaller. A battle of 67 minutes goes from 35 MB to about 25 MB. Older recordings still open.
+- **Changed:** the map and its labels reach as far as the whole battle. The game stops drawing at 80 km, which Debrief raises while a replay is open.
+- **Changed:** the back seat of the T/A-30 and the VT-7 gets its screen in a new way: Debrief looks for a free, flat place in front of the pilot, and otherwise hangs the screen at arm's length.
+- **Fixed:** air brakes and split flaps open and close at their real speed instead of within one frame.
+- **Fixed:** tires no longer sink into the deck of a carrier.
+- **Fixed:** the picture stopped for up to a fifth of a second whenever a camera turned to a fire that had been burning for minutes, most of all with the TV camera and the director. A zoomed-in camera also no longer works out fires and explosions that are not in its picture.
+- **Fixed:** the TV camera could stand below the ground on maps with high mountains.
 
 ### 0.9.3
 - **Added:** the cockpit voice in Nose and Cockpit, for every aircraft and also in older recordings: stall with its horn, overspeed, raise and lower the gear, low fuel, engine fire and failure. The sounds and limits are the game's own. In Nose all warnings sound as if they come over an intercom.

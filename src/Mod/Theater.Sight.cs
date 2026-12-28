@@ -152,20 +152,51 @@ namespace Debrief
             }
         }
 
-        /// <summary>What stands at the target itself in the Nose camera: that it is the target, whether a missile would reach it, and when those that are on their way get there.</summary>
-        private void Targeted(Track k, Track foe, Vector2 at, float r)
+        /// <summary>The part of the screen that a group of targets takes up, with some room around each.</summary>
+        private static Rect Around(List<(float X, float Y)> spots, List<int> group, float r)
         {
-            // Corners outside of the box, so that it can't be mistaken for one of the others.
-            float o = r + 7f; foreach (int x in new[] { -1, 1 }) foreach (int y in new[] { -1, 1 }) { var c = at + new Vector2(x * o, y * o); Stroked(c, c - new Vector2(x * 11f, 0), 2.8f); Stroked(c, c - new Vector2(0, y * 11f), 2.8f); }
-            Say(at.x, at.y - r - 47f, "TGT", 1); var was = hudColor; float line = at.y + r + 47f; var s = aimedNow;
-            if (s.Arm != null && s.Aimed && !s.GearDown && (s.Arm.Kind == GameBridge.ArmKind.Missile || s.Arm.Kind == GameBridge.ArmKind.Lased) && s.Hint != "") { hudColor = s.Good ? new Color(0.45f, 1f, 0.55f, was.a) : new Color(1f, 0.72f, 0.3f, was.a); Say(at.x, line, s.Hint, 1); line += 26f; }
-            float soonest = float.MaxValue; int flying = 0; var there = foe.At(time);
+            float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue; foreach (int i in group) { x0 = Mathf.Min(x0, spots[i].X); x1 = Mathf.Max(x1, spots[i].X); y0 = Mathf.Min(y0, spots[i].Y); y1 = Mathf.Max(y1, spots[i].Y); }
+            return Rect.MinMaxRect(x0 - r, y0 - r, x1 + r, y1 + r);
+        }
+
+        /// <summary>
+        /// The selected targets. Each has its own box at its own place. Those whose marks would touch share one label, which says how many they are,
+        /// what they are and how far. In the Nose camera it also says whether a missile would reach them, and when those that are on their way get there.
+        /// </summary>
+        private void Targeted(Track k, Core.Pose p, List<Track> foes, List<(float X, float Y)> spots, Track first, bool cockpit)
+        {
+            var was = hudColor; int n = foes.Count; var all = new List<int>(); for (int i = 0; i < n; i++) all.Add(i);
+            Color Of(Track u) => Against(u, k) ? Hostile : u.Side != "" ? Friendly : was; hudColor = Of(foes[0]);
+            var far = new List<float>(); var kinds = new List<string>();
+            for (int i = 0; i < n; i++)
+            {
+                // Two that fly wing to wing get smaller boxes, so that both can be told apart.
+                float r = Cluster.Room(spots, i, 20f, 6f); hudColor = Of(foes[i]); Box(new Rect(spots[i].X - r, spots[i].Y - r, r * 2, r * 2), foes[i] == first ? 2.4f : 1.8f);
+                far.Add(Vec3.Distance(foes[i].At(time).Pos, p.Pos)); kinds.Add(foes[i].TypeLabel);
+            }
+            hudColor = Of(foes[0]); var area = Around(spots, all, 20f); float x = area.center.x, top = area.yMin, low = area.yMax; far.Sort();
+            string near = Far(far[0]), last = Far(far[n - 1]); if (n > 1 && near != last) { int cut = near.LastIndexOf(' '); near = (cut > 0 && last.EndsWith(near.Substring(cut)) ? near.Substring(0, cut) : near) + " to " + last; }
+            var names = kinds.GroupBy(s => s).Select(g => g.Key + (g.Count() > 1 ? " x" + g.Count() : "")).ToList(); if (names.Count > 2) names = new List<string> { names[0], "and " + (n - kinds.Count(s => s == kinds[0])) + " more" };
+            if (cockpit)
+            {
+                Say(x, low + 14, near, 1); for (int i = 0; i < names.Count; i++) Say(x, top - 14 - 22 * (names.Count - 1 - i), names[i], 1); hudColor = was; return;
+            }
+            Say(x, low + 22, near, 1); for (int i = 0; i < names.Count; i++) Say(x, top - 22 - 25 * (names.Count - 1 - i), names[i], 1);
+            // Corners outside of the boxes, so that it can't be mistaken for one of the others.
+            foreach (int a in new[] { -1, 1 }) foreach (int b in new[] { -1, 1 }) { var c = area.center + new Vector2(a * (area.width / 2 + 7f), b * (area.height / 2 + 7f)); Stroked(c, c - new Vector2(a * 11f, 0), 2.8f); Stroked(c, c - new Vector2(0, b * 11f), 2.8f); }
+            Say(x, top - 47f - 25f * (names.Count - 1), n > 1 ? "TGT x" + n : "TGT", 1); var own = hudColor; float line = low + 47f; var s = aimedNow;
+            if (foes.Contains(first) && s.Arm != null && s.Aimed && !s.GearDown && (s.Arm.Kind == GameBridge.ArmKind.Missile || s.Arm.Kind == GameBridge.ArmKind.Lased) && s.Hint != "") { hudColor = s.Good ? new Color(0.45f, 1f, 0.55f, own.a) : new Color(1f, 0.72f, 0.3f, own.a); Say(x, line, s.Hint, 1); line += 26f; }
+            float soonest = float.MaxValue; int flying = 0;
             foreach (var m in rec.Tracks)
             {
-                if (m.Kind != UnitKind.Missile || m.Owner != k.Index || !m.AliveAt(time) || !(m.LockedOn(foe.Index, time) ?? m.Target == foe.Index)) continue;
-                var q = m.At(time); var way = there.Pos - q.Pos; float far = way.Length, close = Vec3.Dot(q.Vel - there.Vel, way.Normalized); if (close < 20f) continue; flying++; soonest = Mathf.Min(soonest, far / close);
+                if (m.Kind != UnitKind.Missile || m.Owner != k.Index || !m.AliveAt(time)) continue;
+                foreach (var foe in foes)
+                {
+                    if (!(m.LockedOn(foe.Index, time) ?? m.Target == foe.Index)) continue;
+                    var there = foe.At(time); var q = m.At(time); var way = there.Pos - q.Pos; float gap = way.Length, close = Vec3.Dot(q.Vel - there.Vel, way.Normalized); if (close < 20f) break; flying++; soonest = Mathf.Min(soonest, gap / close); break;
+                }
             }
-            if (flying > 0 && soonest < 200f) { hudColor = new Color(0.88f, 1f, 0.88f, was.a); Say(at.x, line, "MSL" + (flying > 1 ? " x" + flying : "") + "  " + soonest.ToString("0") + " s", 1); }
+            if (flying > 0 && soonest < 200f) { hudColor = new Color(0.88f, 1f, 0.88f, own.a); Say(x, line, "MSL" + (flying > 1 ? " x" + flying : "") + "  " + soonest.ToString("0") + " s", 1); }
             hudColor = was;
         }
     }

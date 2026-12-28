@@ -23,13 +23,15 @@ namespace Debrief
         internal sealed partial class SelfTest : MonoBehaviour, ILogListener
         {
             private const float PictureWide = 1280f;
-            private static readonly CameraKind[] kinds = { CameraKind.Chase, CameraKind.Nose, CameraKind.Flyby, CameraKind.Free, CameraKind.Wing, CameraKind.Front, CameraKind.Cockpit, CameraKind.TV, CameraKind.Canopy };
+            private static readonly CameraKind[] kinds = { CameraKind.Chase, CameraKind.Nose, CameraKind.Flyby, CameraKind.Free, CameraKind.Wing, CameraKind.Front, CameraKind.Cockpit, CameraKind.TV, CameraKind.Canopy, CameraKind.Mount };
 
-            private sealed class Look { public string Recording = "", Name = "", Unit = ""; public float At; public CameraKind Camera; public bool Director, Film; }
+            private sealed class Look { public string Recording = "", Name = "", Unit = ""; public float At; public CameraKind Camera; public bool Director, Film; public (Vector3, Vector3)? Seat; }
 
             private Theater t; private ConfigFile config; private Dictionary<ConfigDefinition, object> settings;
             private string folder, replays, step = "waiting for the main menu"; private StreamWriter report;
             private readonly List<string> wanted = new List<string>(); private readonly List<Look> looks = new List<Look>();
+            private sealed class Ride { public Look Of; public float To; }
+            private readonly List<Ride> rides = new List<Ride>();
             private bool quit = true, record = true, full = true, nuclear, sound, background; private float minutes = 25f, began, volume;
             private readonly Queue<(string Name, IEnumerator Work)> jobs = new Queue<(string, IEnumerator)>(); private readonly Stack<IEnumerator> stack = new Stack<IEnumerator>();
             private int passed, failed, pictures; private bool over, stopping, bare; private readonly List<string> failures = new List<string>();
@@ -51,6 +53,9 @@ namespace Debrief
                 catch (Exception e) { Plugin.Log.LogWarning("The self-test did not start: " + e.Message); }
             }
 
+            /// <summary>For the Canopy camera: where it is and what it looks at, both in the aircraft.</summary>
+            private static (Vector3, Vector3)? SeatOf(string s) { var n = s.Split(',').Select(x => float.Parse(x, CultureInfo.InvariantCulture)).ToArray(); return (new Vector3(n[0], n[1], n[2]), new Vector3(n[3], n[4], n[5])); }
+
             /// <returns>False when the request is too old, so that a forgotten one never surprises the player.</returns>
             private bool Read(string[] lines)
             {
@@ -67,11 +72,17 @@ namespace Debrief
                     else if (key == "nuclear") nuclear = yes;
                     else if (key == "sound") sound = yes;
                     else if (key == "minutes") minutes = Mathf.Clamp(float.Parse(value, CultureInfo.InvariantCulture), 1f, 60f);
+                    else if (key == "ride")
+                    {
+                        // recording ; from ; to ; camera or Director ; cinematic or tactical ; name ; part of the unit's name (optional). Played at 1x, every frame is measured.
+                        var p = value.Split(';').Select(x => x.Trim()).ToArray(); bool director = p[3].Equals("Director", StringComparison.OrdinalIgnoreCase);
+                        rides.Add(new Ride { To = float.Parse(p[2], CultureInfo.InvariantCulture), Of = new Look { Recording = p[0], At = float.Parse(p[1], CultureInfo.InvariantCulture), Director = director, Camera = director ? CameraKind.Chase : (CameraKind)Enum.Parse(typeof(CameraKind), p[3], true), Film = p[4] != "tactical", Name = p[5], Unit = p.Length > 6 ? p[6] : "" } });
+                    }
                     else if (key == "look")
                     {
                         // recording ; seconds ; camera or Director ; cinematic or tactical ; name of the picture ; part of the unit's name (optional)
                         var p = value.Split(';').Select(x => x.Trim()).ToArray(); bool director = p[2].Equals("Director", StringComparison.OrdinalIgnoreCase);
-                        looks.Add(new Look { Recording = p[0], At = float.Parse(p[1], CultureInfo.InvariantCulture), Director = director, Camera = director ? CameraKind.Chase : (CameraKind)Enum.Parse(typeof(CameraKind), p[2], true), Film = p[3].StartsWith("c", StringComparison.OrdinalIgnoreCase), Name = p[4], Unit = p.Length > 5 ? p[5] : "" });
+                        looks.Add(new Look { Recording = p[0], At = float.Parse(p[1], CultureInfo.InvariantCulture), Director = director, Camera = director ? CameraKind.Chase : (CameraKind)Enum.Parse(typeof(CameraKind), p[2], true), Film = p[3].StartsWith("c", StringComparison.OrdinalIgnoreCase), Name = p[4], Unit = p.Length > 5 ? p[5] : "", Seat = p.Length > 6 ? SeatOf(p[6]) : null });
                     }
                 }
                 if (!fresh) { Plugin.Log.LogInfo("A self-test request was too old, so nothing is tested."); return false; }
@@ -192,7 +203,7 @@ namespace Debrief
 
             private static bool Real(Vector3 v) => !float.IsNaN(v.x + v.y + v.z) && !float.IsInfinity(v.x + v.y + v.z);
             private void Pause() { t.playing = t.reverse = false; t.speed = Normal; }
-            private void Reset() { Pause(); t.director = t.map = t.setup = t.lookOpen = t.following = false; t.looking = 0; t.chosen = null; t.panels = true; Settings.RideMissiles.Value = Settings.FollowTarget.Value = false; }
+            private void Reset() { Pause(); t.perch = null; t.director = t.map = t.setup = t.lookOpen = t.following = false; t.looking = 0; t.chosen = null; t.panels = true; Settings.RideMissiles.Value = Settings.FollowTarget.Value = false; }
 
             // ---- the jobs ----
 
@@ -206,7 +217,7 @@ namespace Debrief
                 t.picker = true; t.message = ""; t.ListFiles(); yield return Wait(1f); yield return Picture("Recordings list"); t.picker = false;
                 Check(t.files.Count > 0, "The list shows recordings", t.files.Count.ToString()); Check(t.files.All(f => f.Map != null), "Every recording can be read", string.Join(", ", t.files.Where(f => f.Map == null).Select(f => f.Title)));
                 var rows = new List<FileRow>();
-                foreach (var w in wanted.Concat(looks.Select(l => l.Recording)))
+                foreach (var w in wanted.Concat(looks.Select(l => l.Recording)).Concat(rides.Select(r => r.Of.Recording)))
                 {
                     var row = t.files.FirstOrDefault(f => f.Map != null && f.Title.IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0);
                     if (row == null) Check(false, "There is a recording called " + w); else if (!rows.Any(r => r.Path == row.Path)) rows.Add(row);
@@ -239,7 +250,8 @@ namespace Debrief
                 Check(t.puppets.StandIns == 0, "Every unit has its real model", t.puppets.StandIns + " plain shapes");
                 foreach (var l in looks.Where(l => row.Title.IndexOf(l.Recording, StringComparison.OrdinalIgnoreCase) >= 0)) yield return LookAt(l);
                 if (nuclear) { nuclear = false; yield return Nuclear(row); yield break; }
-                if (!full) yield break;
+                foreach (var r in rides.Where(r => row.Title.IndexOf(r.Of.Recording, StringComparison.OrdinalIgnoreCase) >= 0)) yield return RideAlong(r);
+                if (!full || wanted.Count > 0 && !wanted.Any(w => row.Title.IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0)) yield break;
                 Reset(); var k = t.rig.Subject; if (k == null) { Check(false, "There is something to follow"); yield break; }
                 float at = Flying(k); Note("following " + k.TypeLabel + " at " + at.ToString("0.0") + " s");
                 foreach (bool film in new[] { true, false }) foreach (var kind in kinds) yield return Angle(k, at, kind, film);
@@ -266,13 +278,13 @@ namespace Debrief
                     // Set in the last frame, together with this time.
                     var s = k.At(t.time); var place = U.V(s.Pos); if (pos.y < CameraRig.Ground(pos, GameBridge.Origin) - 0.5f) under++;
                     var v = cam.WorldToViewportPoint(place + GameBridge.Origin); if (v.z > 0f && v.x > -0.05f && v.x < 1.05f && v.y > -0.05f && v.y < 1.05f) seen++;
-                    if (kind == CameraKind.Canopy) { var seat = Quaternion.Inverse(U.Q(s.Rot)) * (pos - place); if (sat == null) sat = seat; drift = Mathf.Max(drift, (seat - sat.Value).magnitude); }
+                    if (kind == CameraKind.Canopy || kind == CameraKind.Mount) { var seat = Quaternion.Inverse(U.Q(s.Rot)) * (pos - place); if (sat == null) sat = seat; drift = Mathf.Max(drift, (seat - sat.Value).magnitude); }
                 }
                 if (frames == 0) { Check(false, "Frames are drawn"); yield break; }
                 Check(t.time > first + 1f, "The replay plays", first.ToString("0.0") + " to " + t.time.ToString("0.0") + " s"); Check(bad == 0, "The camera has a real position", bad + " of " + frames + " frames do not");
                 Check(under == 0, "The camera stays above the ground", under + " of " + frames + " frames are below");
                 if (kind == CameraKind.Chase || kind == CameraKind.Flyby || kind == CameraKind.Front || kind == CameraKind.TV) Check(seen > frames * 0.7f, "The aircraft is in the picture", seen + " of " + frames + " frames");
-                if (kind == CameraKind.Canopy) Check(drift < 0.02f, "The camera is rigid", "moves " + (drift * 100f).ToString("0.0") + " cm in the aircraft");
+                if (kind == CameraKind.Canopy || kind == CameraKind.Mount) Check(drift < 0.02f, "The camera is rigid", "moves " + (drift * 100f).ToString("0.0") + " cm in the aircraft");
                 Note("frames: average " + (sum / frames * 1000f).ToString("0") + " ms, slowest " + (slowest * 1000f).ToString("0") + " ms" + (Application.isFocused ? "" : ", in the background"));
                 yield return Picture(kind + (film ? " cinematic" : " tactical")); Errors("with this camera");
             }
@@ -326,12 +338,42 @@ namespace Debrief
                 Check(lost == 0, "The whole recording plays at 8x", "up to " + t.time.ToString("0") + " of " + t.rec.Duration.ToString("0") + " s, slowest frame " + (slowest * 1000f).ToString("0") + " ms"); Pause(); t.director = false; Errors("with the director");
             }
 
+            /// <summary>Plays a stretch as the player would see it and measures every frame: how long it took, where the camera was, how the wings and brakes moved.</summary>
+            private IEnumerator RideAlong(Ride r)
+            {
+                var l = r.Of; step = "Ride: " + l.Name; Say("  -- " + step); Reset(); Settings.Cinematic.Value = l.Film; t.Jump(l.At); yield return null;
+                Track Whom() => t.rec.Tracks.Where(x => x.ExistsAt(l.At + 1f)).OrderByDescending(x => x.IsFlyer).ThenByDescending(x => x.Player != "").FirstOrDefault(x => (x.TypeLabel + " " + x.Name + " " + x.Player).IndexOf(l.Unit, StringComparison.OrdinalIgnoreCase) >= 0);
+                var k = l.Unit == "" ? t.rig.Subject : Whom(); if (l.Unit != "") Check(k != null, "There is a " + l.Unit); if (k == null) yield break;
+                t.Follow(k); if (l.Director) t.director = true; else t.Use(l.Camera); t.Jump(l.At); t.mouseMovedAt = -99f; yield return Wait(3f);
+                var took = new List<float>(); int under = 0, bad = 0; float wing = 0f, brake = 0f, wingMost = 0f, brakeMost = 0f, wingStep = 0f, brakeStep = 0f, deep = 0f; bool first = true, taken = false; float half = (l.At + r.To) / 2f, end = Time.realtimeSinceStartup + (r.To - l.At) * 3f + 20f; t.playing = true;
+                while (t.playing && t.time < r.To && Time.realtimeSinceStartup < end)
+                {
+                    yield return null; if (!first) took.Add(Time.unscaledDeltaTime);
+                    var pos = t.rig.Position; if (!Real(pos)) { bad++; continue; }
+                    float down = CameraRig.Ground(pos, GameBridge.Origin) - pos.y; if (down > 0.5f) { under++; deep = Mathf.Max(deep, down); }
+                    var rig = t.puppets.RigOf(k); if (rig != null)
+                    {
+                        if (!first) { wingStep = Mathf.Max(wingStep, Mathf.Abs(rig.WingNow - wing)); brakeStep = Mathf.Max(brakeStep, Mathf.Abs(rig.BrakeNow - brake)); }
+                        wing = rig.WingNow; brake = rig.BrakeNow; wingMost = Mathf.Max(wingMost, wing); brakeMost = Mathf.Max(brakeMost, brake);
+                    }
+                    first = false; if (!taken && t.time >= half) { taken = true; t.playing = false; yield return Picture(l.Name); t.playing = true; first = true; }
+                }
+                Pause(); if (took.Count == 0) { Check(false, "Frames are drawn"); yield break; }
+                took.Sort(); string Ms(float s) => (s * 1000f).ToString("0.0", CultureInfo.InvariantCulture);
+                Check(t.time >= r.To - 0.5f, "It plays to the end", "up to " + t.time.ToString("0") + " s"); Check(bad == 0, "The camera has a real position", bad + " frames do not"); Check(under == 0, "The camera stays above the ground", under + " of " + took.Count + " frames are below, up to " + deep.ToString("0") + " m");
+                Note("following " + k.TypeLabel + ", " + took.Count + " frames: average " + Ms(took.Average()) + " ms, middle " + Ms(took[took.Count / 2]) + ", 1 in 100 above " + Ms(took[Math.Min(took.Count - 1, took.Count * 99 / 100)]) + ", slowest " + Ms(took[took.Count - 1]) + ", " + took.Count(x => x > 0.05f) + " above 50 ms, " + took.Count(x => x > 0.1f) + " above 100 ms" + (Application.isFocused ? "" : ", in the background"));
+                Note("wings up to " + wingMost.ToString("0.0") + " degrees back, largest step " + wingStep.ToString("0.00") + "; brakes up to " + brakeMost.ToString("0.0") + " degrees open, largest step " + brakeStep.ToString("0.00")); Errors("in this ride");
+            }
+
             private IEnumerator LookAt(Look l)
             {
                 step = "Look: " + l.Name; Say("  -- " + step); Reset(); Settings.Cinematic.Value = l.Film; t.Jump(l.At);
-                var k = l.Unit == "" ? null : t.rec.Tracks.Where(x => x.ExistsAt(l.At)).FirstOrDefault(x => (x.TypeLabel + " " + x.Name + " " + x.Player).IndexOf(l.Unit, StringComparison.OrdinalIgnoreCase) >= 0);
+                var k = l.Unit == "" ? null : t.rec.Tracks.Where(x => x.ExistsAt(l.At)).OrderByDescending(x => x.IsFlyer).FirstOrDefault(x => (x.TypeLabel + " " + x.Name + " " + x.Player).IndexOf(l.Unit, StringComparison.OrdinalIgnoreCase) >= 0);
                 if (l.Unit != "") Check(k != null, "There is a " + l.Unit); if (k != null) t.Follow(k);
                 if (l.Director) t.director = true; else t.Use(l.Camera);
+                t.perch = l.Seat;
+                // For the free camera these are places on the map.
+                if (l.Camera == CameraKind.Free && l.Seat is (Vector3, Vector3) spot) t.rig.Stand(spot.Item1, spot.Item2);
                 // Played up to the moment, so that smoke, sounds and slow cameras are where they would be.
                 t.Jump(Mathf.Max(0f, l.At - 2f)); t.mouseMovedAt = -99f; yield return Wait(1f); t.playing = true; yield return Until(() => t.time >= l.At || !t.playing, 30f); t.playing = false; t.Jump(l.At); yield return null;
                 yield return Picture(l.Name); Errors("in this look");

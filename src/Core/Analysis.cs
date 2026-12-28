@@ -108,6 +108,19 @@ namespace Debrief.Core
         }
         private const float Linger = 4f;
 
+        /// <summary>
+        /// Everybody a pilot is after at a moment, the one above first. Older recordings only know that first one, but whoever is chased by a
+        /// missile of theirs right now was one as well.
+        /// </summary>
+        public List<Track> TargetsOf(Recording rec, Track k, float t)
+        {
+            var all = new List<Track>(); void Add(Track x) { if (x != null && x != k && x.ExistsAt(t) && !all.Contains(x)) all.Add(x); }
+            Add(TargetOf(rec, k, t)); if (k == null || k.Kind == UnitKind.Missile) return all;
+            if (k.Picks.Count > 0) { foreach (int i in k.PicksAt(t)) Add(Find(rec, i)); return all; }
+            foreach (var s in Shots) if (s.Shooter == k && s.Target != null && t >= s.Launch && t < Math.Min(s.End, s.Weapon.LastSample) && s.Weapon.LockedOn(s.Target.Index, t) == true) Add(s.Target);
+            return all;
+        }
+
         /// <summary>For riding along with everything one unit fires: which weapon to watch when. Of several at once, the first counts.</summary>
         /// <summary>A ride shorter than this is over before one knows what it is. Then the picture waits for the hit.</summary>
         public const float ShortestRide = 4f;
@@ -172,7 +185,7 @@ namespace Debrief.Core
         }
     }
 
-    public enum CameraKind { Chase, Nose, Flyby, Free, Wing, Front, Impact, Cockpit, TV, Canopy, Movie }
+    public enum CameraKind { Chase, Nose, Flyby, Free, Wing, Front, Impact, Cockpit, TV, Canopy, Movie, Mount }
 
     /// <summary>
     /// What a camera that only the director uses does during its shot. Slip: flies ahead and lets the aircraft pass close by. Vista: far away, a

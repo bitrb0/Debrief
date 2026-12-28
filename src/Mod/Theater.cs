@@ -46,17 +46,24 @@ namespace Debrief
         // Where the time goes, for the log.
         private readonly System.Diagnostics.Stopwatch watch = new System.Diagnostics.Stopwatch();
         private readonly string[] jobs = { "game", "models", "effects", "sound", "screen", "map", "ahead" };
-        private readonly double[,] spent = new double[2, 7]; private readonly double[] thisFrame = new double[7]; private int slowTold; private readonly double[] frames = new double[2], frameTime = new double[2]; private readonly float[] slowest = new float[2];
+        private readonly double[,] spent = new double[2, 7]; private readonly double[] thisFrame = new double[7]; private int slowTold, collections; private float nextTold; private readonly double[] frames = new double[2], frameTime = new double[2]; private readonly float[] slowest = new float[2];
         private void Spent(int job) { double ms = watch.Elapsed.TotalMilliseconds; spent[Film ? 1 : 0, job] += ms; thisFrame[job] += ms; watch.Restart(); }
 
         /// <summary>Writes down what a frame that took long was busy with.</summary>
         private void Tell(float seconds)
         {
-            if (begun && seconds > 0.07f && slowTold++ < 40)
-                Plugin.Log.LogInfo("A frame took " + (seconds * 1000f).ToString("0") + " ms at " + time.ToString("0.0") + " s. Debrief: " + string.Join(", ", jobs.Select((j, i) => (j, thisFrame[i])).Where(x => x.Item2 > 3).Select(x => x.j + " " + x.Item2.ToString("0"))) + ".");
-            Array.Clear(thisFrame, 0, thisFrame.Length);
+            if (begun && seconds > 0.07f && Time.unscaledTime > nextTold && slowTold++ < 400)
+            {
+                // At most one line in two seconds, so that a long replay is covered to its end.
+                nextTold = Time.unscaledTime + 2f; int collected = GC.CollectionCount(0); bool swept = collected != collections;
+                Plugin.Log.LogInfo("A frame took " + (seconds * 1000f).ToString("0") + " ms at " + time.ToString("0.0") + " s. Debrief: " + string.Join(", ", jobs.Select((j, i) => (j, thisFrame[i])).Where(x => x.Item2 > 3).Select(x => x.j + " " + x.Item2.ToString("0"))) + (swept ? " (memory was tidied up)" : "") + Cost.Tell(true) + ".");
+            }
+            else Cost.Tell(false);
+            collections = GC.CollectionCount(0); Array.Clear(thisFrame, 0, thisFrame.Length);
         }
 
+        /// <summary>Another place for the Canopy camera, only for the self-test.</summary>
+        private (Vector3 At, Vector3 Eye)? perch;
         private int turnOf; private Proof proof;
         /// <summary>
         /// Gets things ready that will be needed in a few seconds, one at a time and only when there is time for it. Before the first
@@ -65,7 +72,7 @@ namespace Debrief
         private void Ahead()
         {
             bool calm = Time.unscaledDeltaTime < 0.045f; if (begun && playing && !calm && turnOf++ % 6 != 0) return;
-            float t = time; if (puppets.Ahead(rec, t) && begun) return;
+            float t = time; if (puppets.Ahead(rec, t, begun && playing) && begun) return;
             if (effects.Ahead(t) || Fit()) return;
             if (proof != null && !playing) { try { if (proof.Work(GameBridge.Origin)) return; } catch (Exception e) { Plugin.Log.LogWarning("No pictures of the Canopy cameras: " + e.Message); } proof.Destroy(); proof = null; }
             Cut? next = null; if (director) foreach (var c in cuts) if (c.End > t && c.Start < t + 10f && c.Camera == CameraKind.TV && (c.Start > t || next == null)) { next = c; if (c.Start > t) break; }
@@ -115,8 +122,8 @@ namespace Debrief
                 rig.Shown = director ? showing : null; rig.Look = LookedAt; rig.Strike = Hit();
                 rig.Launcher = rig.Subject != null && rig.Subject.Kind == UnitKind.Missile && rig.Subject.Owner >= 0 && rig.Subject.Owner < rec.Tracks.Count && time < rig.Subject.Start + 8f ? rec.Tracks[rig.Subject.Owner] : null;
                 var origin = GameBridge.Origin;
-                rig.Input(Mathf.Min(Time.unscaledDeltaTime, 0.1f), !MouseOnPanel, dragging);
-                rig.Eye = rig.Kind == CameraKind.Cockpit ? puppets.EyeOf(rig.Subject) : null; rig.Perch = rig.Kind == CameraKind.Canopy ? puppets.PerchOf(rig.Subject) : null;
+                if (!Typing) rig.Input(Mathf.Min(Time.unscaledDeltaTime, 0.1f), !MouseOnPanel, dragging);
+                rig.Eye = rig.Kind == CameraKind.Cockpit ? puppets.EyeOf(rig.Subject) : null; rig.Perch = rig.Kind == CameraKind.Canopy ? perch ?? puppets.PerchOf(rig.Subject) : null;
                 rig.Place(time, origin, Film); Watchful();
                 stage.Aim(rig.World(origin), rig.Rotation, rig.Lens);
                 GameBridge.AfterCameraMoved();
@@ -124,7 +131,8 @@ namespace Debrief
                 // The world may just have been re-centred around the camera.
                 origin = GameBridge.Origin;
                 stage.Aim(rig.World(origin), rig.Rotation, rig.Lens);
-                U.Closer = Mathf.Clamp(Mathf.Tan(rig.Lens * 0.5f * Mathf.Deg2Rad) * 2.4f, 0.03f, 1f);
+                float half = Mathf.Tan(rig.Lens * 0.5f * Mathf.Deg2Rad); U.Closer = Mathf.Clamp(half * 2.4f, 0.03f, 1f);
+                U.Sight = rig.Rotation * Vector3.forward; U.Edge = Mathf.Cos(Mathf.Min(Mathf.Atan(half * 2.1f) + 0.06f, 3f));
                 var pilot = Pilot(); look.Show(Film, rig.Reach, rig.Lens, Through, Faint()); Spent(0);
                 // Trouble with one of these spoils part of the picture, which is no reason to end the replay.
                 if (trouble[0] < Enough) try { puppets.Show(rec, time, origin, stage.Camera.transform.position, Film); puppets.Sit(InCockpit ? rig.Subject : null, sounds != null ? sounds.Lights : default); Instruments(origin); } catch (Exception e) { Trouble(0, "models", e); }
@@ -171,7 +179,7 @@ namespace Debrief
         private void BeforeDrawing(ScriptableRenderContext context, List<Camera> cameras)
         {
             if (!Active || stage.Broken) return;
-            stage.Aim(rig.World(GameBridge.Origin), rig.Rotation, rig.Lens); stage.Inside(InCockpit, rig.Kind == CameraKind.Canopy && rig.Strike == null); Haze();
+            stage.Aim(rig.World(GameBridge.Origin), rig.Rotation, rig.Lens); stage.Inside(InCockpit, (rig.Kind == CameraKind.Canopy || rig.Kind == CameraKind.Mount) && rig.Strike == null); Haze();
         }
 
         /// <summary>
@@ -238,7 +246,7 @@ namespace Debrief
                 {
                     Vector3 from = U.V(a) + origin, way = U.V(b) - U.V(a); float far = way.magnitude;
                     // What is right at the target is the target.
-                    return far <= own || !Physics.Raycast(from + way / far * own, way, far - own, ~0, QueryTriggerInteraction.Ignore) && !(obstacles != null && obstacles.TreesBetween(U.V(b), U.V(a)));
+                    return far <= own || !CameraRig.Solid(from + way / far * own, way / far, far - own) && !(obstacles != null && obstacles.TreesBetween(U.V(b), U.V(a)));
                 });
             }
             return k;
@@ -250,7 +258,7 @@ namespace Debrief
             var trees = obstacles; var roofs = Roofs();
             return new Telecast(rec, analysis, StrikeOf, new Telecast.Land
             {
-                Height = (x, z) => CameraRig.Ground(new Vector3(x, 0f, z), GameBridge.Origin),
+                Height = (x, z) => CameraRig.Top(x, z, GameBridge.Origin),
                 Taken = at => trees.InTree(U.V(at)), Roofs = roofs,
                 Sees = (from, to, near) => Sees(U.V(from), U.V(to), near)
             });
@@ -260,7 +268,7 @@ namespace Debrief
         private List<Vec3> Roofs()
         {
             var found = new List<Vec3>(); var origin = GameBridge.Origin;
-            float Top(Vector3 at, float x, float z) => CameraRig.Ground(new Vector3(at.x + x, 0f, at.z + z), origin);
+            float Top(Vector3 at, float x, float z) => CameraRig.Top(at.x + x, at.z + z, origin);
             try
             {
                 foreach (var b in GameBridge.Standing().Values.SelectMany(l => l))
@@ -295,7 +303,7 @@ namespace Debrief
             {
                 if (Settings.FollowTarget.Value) show = analysis.TargetOf(rec, anchor, time) ?? anchor;
                 // The crew on the ground follows missiles in its own way.
-                if (Settings.RideMissiles.Value && rig.Kind != CameraKind.TV)
+                if (Settings.RideMissiles.Value && rig.Kind != CameraKind.TV && rig.Kind != CameraKind.Mount)
                 {
                     if (ridesFor != anchor) { ridesFor = anchor; rides = analysis.RidesOf(anchor, Settings.ImpactView.Value ? StrikeOf : (Func<Shot, Strike>)null); }
                     foreach (var r in rides) if (time >= r.Start && time < r.End) { show = r.Subject; break; }
@@ -439,7 +447,7 @@ namespace Debrief
         private bool Sees(Vector3 from, Vector3 to, float near)
         {
             Vector3 way = to - from; float far = way.magnitude - near; if (far <= 0f) return true;
-            return !Clouded(from.y, to.y) && !Physics.Raycast(from + GameBridge.Origin, way.normalized, far, ~0, QueryTriggerInteraction.Ignore) && !(obstacles != null && obstacles.Screened(from, to, near));
+            return !Clouded(from.y, to.y) && !CameraRig.Solid(from + GameBridge.Origin, way.normalized, far) && !(obstacles != null && obstacles.Screened(from, to, near));
         }
 
         /// <summary>Whether the clouds are between two heights. Where exactly there is a gap in them is not known, so any that are more than a few count.</summary>
@@ -608,7 +616,7 @@ namespace Debrief
             look = new Look(GameBridge.LookLayer);
             try { sounds = new Sounds(rec, puppets, effects, gates); } catch (Exception e) { Plugin.Log.LogError("This replay has no sound: " + e); }
             proof = new Proof(puppets, home);
-            Array.Clear(spent, 0, spent.Length); Array.Clear(frames, 0, 2); Array.Clear(frameTime, 0, 2); Array.Clear(slowest, 0, 2); Array.Clear(trouble, 0, 2); looking = 0; chosen = null; strikes.Clear(); chosenPlaces.Clear(); showing = lastShot = null; anchor = ridesFor = null; livesOf = null; blockedAt = float.NaN; lookOpen = false; PrepareMap(); opened.Clear(); rowsAt = -1f; following = false;
+            Array.Clear(spent, 0, spent.Length); Array.Clear(frames, 0, 2); Array.Clear(frameTime, 0, 2); Array.Clear(slowest, 0, 2); Array.Clear(trouble, 0, 2); looking = 0; chosen = null; strikes.Clear(); chosenPlaces.Clear(); showing = lastShot = null; anchor = ridesFor = null; livesOf = null; blockedAt = float.NaN; lookOpen = false; PrepareMap(); opened.Clear(); rowsAt = -1f; following = false; mounts = null; mountNow = mountNaming = mountDoomed = null; mountNew = false;
             Settings.HoldSaving(true); reflectionsAt = 0; mouseMovedAt = Time.unscaledTime; setup = false;
             picker = false; time = 0; playing = begun = false; reverse = false; speed = 3; map = false; panels = true;
             rig.Subject = rec.Tracks.Where(k => k.IsFlyer && k.Samples.Count > 1).OrderByDescending(k => k.Player != "" && k.Player == rec.LocalPlayer).ThenByDescending(k => k.Player != "").FirstOrDefault()
@@ -682,6 +690,7 @@ namespace Debrief
         private void Keys()
         {
             if (Input.GetMouseButtonDown(1) && !MouseOnPanel) dragging = true;
+            if (Typing) { if (!Input.GetMouseButton(1)) dragging = false; return; }
             if (!Input.GetMouseButton(1)) dragging = false;
 
             StepFrames();
@@ -707,6 +716,7 @@ namespace Debrief
             if (Input.GetKeyDown(KeyCode.Alpha7)) Use(CameraKind.Cockpit);
             if (Input.GetKeyDown(KeyCode.Alpha8)) Use(CameraKind.TV);
             if (Input.GetKeyDown(KeyCode.Alpha9)) Use(CameraKind.Canopy);
+            if (Input.GetKeyDown(KeyCode.K)) Use(CameraKind.Mount);
             if (Input.GetKeyDown(KeyCode.Alpha0)) ToggleDirector();
             if (Input.GetKeyDown(KeyCode.F)) following = !following;
             if (Input.GetKeyDown(KeyCode.C)) Settings.Cinematic.Value = !Film;
@@ -741,7 +751,7 @@ namespace Debrief
         }
 
         private void Jump(float to) => time = Mathf.Clamp(to, 0, rec.Duration);
-        private void Use(CameraKind kind) { director = false; if (kind == CameraKind.Free) rig.StartFree(); else { rig.Kind = kind; rig.ResetView(); } }
+        private void Use(CameraKind kind) { director = false; if (kind == CameraKind.Free) rig.StartFree(); else if (kind == CameraKind.Mount) UseMount(mountNow ?? OwnCameras.FirstOrDefault()); else { rig.Kind = kind; rig.ResetView(); } }
 
         private void Follow(Track k)
         {

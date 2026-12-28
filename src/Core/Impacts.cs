@@ -12,10 +12,11 @@ namespace Debrief.Core
 
         private const float Sudden = 0.08f;
 
-        public static List<Hit> On(Recording rec, Track k)
+        /// <param name="crashes">All crashes of the recording, if they are known already. In a long battle, finding them takes a while.</param>
+        public static List<Hit> On(Recording rec, Track k, IEnumerable<Crash> crashes = null)
         {
             var all = new List<Hit>(); if (k == null || k.Samples.Count == 0) return all;
-            float last = Math.Min(k.End, k.LastSample); foreach (var c in Crash.All(rec)) if (c.Track == k && c.First) last = Math.Min(last, c.T - 0.15f);
+            float last = Math.Min(k.End, k.LastSample); foreach (var c in crashes ?? Crash.All(rec)) if (c.Track == k && c.First) last = Math.Min(last, c.T - 0.15f);
             float near = k.Size * 0.6f + 4f;
             foreach (var r in rec.Tracers)
             {

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using Debrief.Core;
 using UnityEngine;
 
@@ -20,7 +21,7 @@ namespace Debrief
         private readonly Dictionary<Track, Warnings> known = new Dictionary<Track, Warnings>(); private readonly Dictionary<string, Warnings.Radar> radars = new Dictionary<string, Warnings.Radar>(); private readonly Dictionary<string, string> steers = new Dictionary<string, string>();
         private readonly Dictionary<string, AudioSource> loops = new Dictionary<string, AudioSource>(); private readonly AudioSource beeps, voice, calls; private readonly Func<string, AudioSource> speaker;
         private readonly List<Tape> tapes = new List<Tape>(); private AudioSource horn; private readonly Queue<AudioClip> waiting = new Queue<AudioClip>(); private float lowered = -99f;
-        private sealed class Talk { public Callouts When; public Callouts.Limits Limits; public readonly Dictionary<string, AudioClip> Sounds = new Dictionary<string, AudioClip>(); public readonly List<AudioClip> Engines = new List<AudioClip>(); }
+        private sealed class Talk { public volatile Callouts When; public bool Told; public Callouts.Limits Limits; public readonly Dictionary<string, AudioClip> Sounds = new Dictionary<string, AudioClip>(); public readonly List<AudioClip> Engines = new List<AudioClip>(); }
         private readonly Dictionary<Track, Talk> talks = new Dictionary<Track, Talk>();
         private float told = -99f, spoken = -99f, looked = -99f, urgent; private Track lookedFor; private readonly HashSet<Track> announced = new HashSet<Track>();
 
@@ -43,15 +44,21 @@ namespace Debrief
         {
             if (talks.TryGetValue(k, out var x)) return x; x = talks[k] = new Talk { Limits = new Callouts.Limits() };
             if (Model(k) is GameObject m && m != null) try { x.Limits = GameBridge.LimitsOf(m, x.Sounds, x.Engines); } catch (Exception e) { Plugin.Log.LogWarning("The cockpit voice of " + k.TypeLabel + " says less: " + e.Message); }
-            x.When = new Callouts(k, x.Limits); var l = x.Limits;
-            Plugin.Log.LogInfo("Cockpit voice of " + k.TypeLabel + ": stall above " + l.StallAngle.ToString("0") + " degrees, overspeed above " + l.Overspeed.ToString("0") + " m/s, gear up above " + l.GearSpeed.ToString("0") + " m/s, fuel below " + l.Fuel.ToString("0") + "%, " + l.Engines.Count + " engines, sounds: " + string.Join(" ", x.Sounds.Keys) + ". In this flight it speaks " + x.When.Calls.Count + " times.");
+            // Goes through the whole flight. Beside the picture, because for a flight of an hour it takes longer than a few frames may.
+            var limits = x.Limits; Task.Run(() => { try { x.When = new Callouts(k, limits); } catch (Exception e) { Plugin.Log.LogWarning("The cockpit voice is silent: " + e.Message); } });
             return x;
+        }
+
+        private static void Tell(Track k, Talk x)
+        {
+            x.Told = true; var l = x.Limits;
+            Plugin.Log.LogInfo("Cockpit voice of " + k.TypeLabel + ": stall above " + l.StallAngle.ToString("0") + " degrees, overspeed above " + l.Overspeed.ToString("0") + " m/s, gear up above " + l.GearSpeed.ToString("0") + " m/s, fuel below " + l.Fuel.ToString("0") + "%, " + l.Engines.Count + " engines, sounds: " + string.Join(" ", x.Sounds.Keys) + ". In this flight it speaks " + x.When.Calls.Count + " times.");
         }
 
         /// <summary>The voice and the stall horn.</summary>
         private void Speak(Track k, float t, float dt, bool jumped, float volume, float tempo, float over)
         {
-            var x = TalkOf(k); AudioClip Of(string key) => x.Sounds.TryGetValue(key, out var c) ? c : null;
+            var x = TalkOf(k); if (x.When == null) return; if (!x.Told) Tell(k, x); AudioClip Of(string key) => x.Sounds.TryGetValue(key, out var c) ? c : null;
             bool stalls = x.When.Sounds(t) && Of("horn") != null;
             if (stalls && horn == null) { horn = Taped(speaker("Stall horn")); horn.spatialBlend = 0f; horn.loop = true; horn.bypassListenerEffects = true; horn.outputAudioMixerGroup = voice.outputAudioMixerGroup; }
             if (stalls) { if (horn.clip != Of("horn")) horn.clip = Of("horn"); horn.volume = 0.5f * volume; horn.pitch = tempo; if (!horn.isPlaying) horn.Play(); } else if (horn != null && horn.isPlaying) horn.Stop();
@@ -90,11 +97,22 @@ namespace Debrief
             return steers[k.ModelKey] = s;
         }
 
+        private readonly Queue<(Track, Warnings)> ready = new Queue<(Track, Warnings)>(); private bool surveyed;
         private Warnings Of(Track k)
         {
+            lock (ready) while (ready.Count > 0) { var (whose, made) = ready.Dequeue(); known[whose] = made; }
             if (known.TryGetValue(k, out var w)) return w;
             float echo = 1f; if (Model(k) is GameObject m && m != null) foreach (var a in GameBridge.Find(m, "Aircraft")) { float x = GameBridge.Value(a, "RCS"); if (x > 0f) echo = x; }
-            return known[k] = new Warnings(rec, k, RadarOf, SeekerOf, echo);
+            // What everybody carries is looked up first, because only this thread may ask Unity. The rest is sums, and those run beside the picture.
+            if (!surveyed) { surveyed = true; foreach (var u in rec.Tracks) if (u.Kind == UnitKind.Missile) SeekerOf(u); else RadarOf(u); }
+            known[k] = null; Task.Run(() =>
+            {
+                Warnings made = null;
+                try { made = new Warnings(rec, k, u => radars.TryGetValue(u.ModelKey, out var r) ? r : default, u => steers.TryGetValue(u.ModelKey, out var s) ? s : "", echo); }
+                catch (Exception e) { Plugin.Log.LogWarning("No warnings for this aircraft: " + e.Message); }
+                if (made != null) lock (ready) ready.Enqueue((k, made));
+            });
+            return null;
         }
 
         /// <param name="k">The aircraft that the camera sits in, or nothing.</param>
@@ -104,7 +122,7 @@ namespace Debrief
         {
             foreach (var x in tapes) if (x != null && x.enabled != nose) x.enabled = nose;
             Missile = Terrain = false; if (k == null || !k.AliveAt(t)) { Quiet(); return; }
-            var w = Of(k); bool heard = volume > 0.01f && pace > 0f && pace < 4.1f;
+            var w = Of(k); if (w == null) { Quiet(); return; } bool heard = volume > 0.01f && pace > 0f && pace < 4.1f;
             Missile = w.Incoming(t) && Warnings.Lit(t);
             Ground(k, t, over, origin); Terrain = urgent > 0.2f;
             if (!heard) { Quiet(); return; }

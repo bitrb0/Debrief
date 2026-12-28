@@ -24,7 +24,7 @@ namespace Debrief
         private bool MouseOnPanel { get { var m = Mouse; foreach (var r in covered) if (r.Contains(m)) return true; return false; } }
 
         /// <summary>Whether the controls and the cursor show. In a clean picture both are only there while they are used.</summary>
-        private bool Stirred => panels && (!Film || setup || lookOpen || map || following || scrubbing) || Active && !begun || Time.unscaledTime - mouseMovedAt < 2.5f;
+        private bool Stirred => panels && (!Film || Typing || setup || lookOpen || map || following || scrubbing) || Active && !begun || Time.unscaledTime - mouseMovedAt < 2.5f;
 
         private void OnGUI()
         {
@@ -35,7 +35,7 @@ namespace Debrief
             GUI.matrix = Matrix4x4.Scale(new Vector3(Screen.width / W, Screen.width / W, 1));
             // Reading the mouse and keys does not need a picture, so only do the work for events that matter here.
             var kind = Event.current.type;
-            if (kind == EventType.Layout || (kind == EventType.KeyDown || kind == EventType.KeyUp) && !(picker && renaming != null)) return;
+            if (kind == EventType.Layout || (kind == EventType.KeyDown || kind == EventType.KeyUp) && !(picker && renaming != null || Active && Typing)) return;
             if (Active) watch.Restart();
             coveredNext.Clear(); var skin = GUI.skin; GUI.skin = Skin.Own;
             try
@@ -49,13 +49,13 @@ namespace Debrief
                     {
                         // A clean picture: the controls only show while the mouse moves.
                         if (map) DrawMap();
-                        if (Stirred) { if (following) DrawUnits(); DrawModes(); if (setup) DrawSetup(); if (lookOpen) DrawLook(); DrawZoom(); DrawBar(); }
+                        if (Stirred) { if (following) DrawUnits(); DrawModes(); DrawMounts(); if (setup) DrawSetup(); if (lookOpen) DrawLook(); DrawZoom(); DrawBar(); }
                     }
                     else
                     {
                         if (labels > 0) DrawLabels();
                         if (map) DrawMap();
-                        DrawUnits(); DrawReadout(); DrawLists(); DrawModes(); if (setup) DrawSetup(); if (lookOpen) DrawLook(); DrawZoom(); DrawBar();
+                        DrawUnits(); DrawReadout(); DrawLists(); DrawModes(); DrawMounts(); if (setup) DrawSetup(); if (lookOpen) DrawLook(); DrawZoom(); DrawBar();
                     }
                     if (message != "")
                     {
@@ -525,8 +525,8 @@ namespace Debrief
             if (Button(At(76), "Exit")) { Leave(); GUIUtility.ExitGUI(); }
         }
 
-        private static readonly CameraKind[] cameras = { CameraKind.Chase, CameraKind.Nose, CameraKind.Flyby, CameraKind.Free, CameraKind.Wing, CameraKind.Front, CameraKind.Cockpit, CameraKind.TV, CameraKind.Canopy };
-        private static readonly string[] cameraNames = cameras.Select(k => k.ToString()).ToArray();
+        private static readonly CameraKind[] cameras = { CameraKind.Chase, CameraKind.Nose, CameraKind.Flyby, CameraKind.Free, CameraKind.Wing, CameraKind.Front, CameraKind.Cockpit, CameraKind.TV, CameraKind.Canopy, CameraKind.Mount };
+        private static readonly string[] cameraNames = cameras.Select(k => k == CameraKind.Mount ? "Custom" : k.ToString()).ToArray();
 
         // ---- left: units ----
 

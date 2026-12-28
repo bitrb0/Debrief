@@ -86,6 +86,9 @@ namespace Debrief
             Need("GameAssets", "targetCam", "targetScreenCanvas"); Need("TargetCam", "camMountForward", "camMountRear"); Need("TargetScreenUI", "typeText", "pilotText", "distance", "heading", "altitude", "rel_altitude", "speed", "rel_speed", "noLock", "magText", "modeText", "bearingText", "gridText", "bearingImg", "targetLockBox", "bottomLeft", "targetBoxSprite", "friendlyBoxSprite", "gunCCIPDisplay", "aimingBoxBgd", "aimingBoxImg", "aimingDotImg");
             Need("Canopy", "canopyHinges", "openSpeed"); Need("DynamicMap", "i", "gridLabels"); Need("GridLabels"); Note("GridLabels.GetGridPosition", MethodOf("GridLabels", "GetGridPosition") != null); Need("ColorTheme", "HudUnitFriendly", "HudUnitHostile");
             foreach (var n in new[] { "DistanceReading", "WeightReading", "PowerToWeightReading" }) Note("UnitConverter." + n, MethodOf("UnitConverter", n) != null); if (level != null) Note("LevelInfo.GetAmbientLight", Member(level, "GetAmbientLight") != null);
+            // Air brakes and wings that swing (0.10.0).
+            Need("Airbrake", "transforms", "maxAngle", "openSpeed", "deployWithReverseThrust"); var swing = Need("SwingWingController", "rotators", "lockingControlSurfaces", "axisRemapLower", "axisRemapUpper");
+            foreach (var n in new[] { "part", "anchor", "counterRotators", "minAngle", "maxAngle", "rotationSpeed" }) Note("SwingWingController.RotatorInput." + n, swing?.GetNestedType("RotatorInput", Any)?.GetField(n, Any) != null);
             // What the voice in the cockpit goes by (0.9.3).
             Need("AoADisplay", "hornThreshold", "velocityThreshold", "stallHorn", "stallVoice"); Need("SpeedGauge", "overspeedVoice"); Need("GearIndicator", "raiseGearVoice", "lowerGearVoice"); Need("PhysicalFuelGauge", "warnThreshold", "lowFuelClip"); Need("AircraftParameters", "physicalHUDExtras", "takeoffSpeed", "aircraftName");
             Need("Turbojet", "criticalParts", "damageThreshold", "failureMessageAudio"); Need("TurbineEngine", "criticalParts", "criticalDamageThreshold", "failureMessageAudio"); Need("DuctedFan", "criticalParts", "criticalDamageThreshold", "failureMessageAudio"); Need("Turbofan", "criticalParts", "failureMessageAudio"); Need("PropFan", "part", "failureMessageAudio"); Need("RotorShaft", "failureMessageAudio");
@@ -560,6 +563,9 @@ namespace Debrief
             foreach (var o in List(Read(u, "weaponManager"), "targetList")) if (o is Component c) return GameId(c);
             return 0;
         }
+
+        /// <summary>Everybody the pilot has selected.</summary>
+        public static IEnumerable<uint> AimsOf(Component u) { foreach (var o in List(Read(u, "weaponManager"), "targetList")) if (o is Component c) yield return GameId(c); }
 
         /// <summary>In the order in which they sit on a unit, which is the same for the unit and for its model.</summary>
         public static Component[] TurretsOf(GameObject from) => new List<Component>(Find(from, "Turret")).ToArray();

@@ -8,12 +8,11 @@ namespace Debrief
 {
     /// <summary>
     /// A screen for the back seat of a trainer. The game only made one for the front seat, and the back seat has a plain black panel. For the Canopy
-    /// camera a smaller copy of the front screen is put there. It sits where the front one sits seen from the front pilot, moved so that it lies on
-    /// the panel. The shape of that panel is read from the graphics card, because the game keeps no other copy of it.
+    /// camera a smaller copy of the front screen is put there. It lies on the first flat place in front of the second pilot,
+    /// or hangs in front of them where there is none. The shape of that panel is read from the graphics card, because the game keeps no other copy of it.
     /// </summary>
     internal static class Rear
     {
-        private const float Smaller = 0.75f;
         private static readonly string[] twoSeats = { "trainer", "VTOLTrainer1" };
 
         /// <returns>The new screen, switched off, or nothing when this aircraft needs none or when no good place was found.</returns>
@@ -25,27 +24,68 @@ namespace Debrief
             Vector3 first = default, second = default; float most = float.NegativeInfinity, least = float.PositiveInfinity;
             foreach (var p in GameBridge.Find(model, "Pilot")) { var at = Own(p.transform.position); if (at.z > most) { most = at.z; first = at; } if (at.z < least) { least = at.z; second = at; } }
             if (!(most - least > 0.6f && most - least < 4f)) return null;
-            var shift = second - first; var from = Own(eye.position) + shift; var box = f.sharedMesh.bounds; var at4 = root.worldToLocalMatrix * front.transform.localToWorldMatrix; var middle = at4.MultiplyPoint3x4(box.center) + shift;
-            var panel = new List<Vector3>();
+            var from = Own(eye.position) + second - first; var box = f.sharedMesh.bounds; var turn = root.worldToLocalMatrix * front.transform.localToWorldMatrix;
+            var panel = new List<Vector3>(); int all = 0;
             foreach (var m in root.GetComponentsInChildren<MeshFilter>(true))
             {
-                string n = m.name.ToLowerInvariant(); if (!n.StartsWith("cockpit_r") || n.Contains("lod") || m.sharedMesh == null) continue;
-                var place = root.worldToLocalMatrix * m.transform.localToWorldMatrix; foreach (var v in Corners(m.sharedMesh)) panel.Add(place.MultiplyPoint3x4(v));
-            }
-            float near = float.PositiveInfinity; int hits = 0;
-            for (int x = -1; x <= 1; x++)
-                for (int y = -1; y <= 1; y++)
+                string n = m.name.ToLowerInvariant(); if (!n.StartsWith("cockpit_") || n.Contains("lod") || n.Contains("simple") || m.sharedMesh == null) continue;
+                var place = root.worldToLocalMatrix * m.transform.localToWorldMatrix; var three = new Vector3[3]; int at = 0;
+                List<Vector3> points; try { points = new List<Vector3>(Corners(m.sharedMesh)); } catch (Exception e) { Plugin.Log.LogWarning("The shape of " + m.name + " is not known: " + e.Message); continue; }
+                foreach (var v in points)
                 {
-                    // The thinnest side of the box is the front of the screen.
-                    var e = box.extents; var corner = e.x <= e.y && e.x <= e.z ? new Vector3(0f, e.y * y, e.z * x) : e.y <= e.z ? new Vector3(e.x * x, 0f, e.z * y) : new Vector3(e.x * x, e.y * y, 0f);
-                    var to = middle + at4.MultiplyVector(corner) * Smaller; float d = Meets(panel, from, to - from); if (d < 0.3f || d > 2.2f) continue; hits++; near = Mathf.Min(near, d);
+                    three[at++] = place.MultiplyPoint3x4(v); if (at < 3) continue; at = 0; all++;
+                    // Only what is within reach in front of the second pilot.
+                    var low = Vector3.Min(Vector3.Min(three[0], three[1]), three[2]) - from; var high = Vector3.Max(Vector3.Max(three[0], three[1]), three[2]) - from;
+                    if (high.x > -0.5f && low.x < 0.5f && high.y > -0.9f && low.y < 0.25f && high.z > 0.2f && low.z < 1.6f) panel.AddRange(three);
                 }
-            Plugin.Log.LogInfo("Back seat of " + model.name + ": " + panel.Count / 3 + " triangles, " + hits + " of 9 rays meet the panel, the nearest at " + near.ToString("0.00") + ".");
-            if (hits < 6 || near < 0.55f || near > 1.7f) return null;
-            near *= 0.985f; var copy = Object.Instantiate(front.gameObject, front.transform.parent, false); copy.name = "Debrief rear screen";
-            for (int i = copy.transform.childCount - 1; i >= 0; i--) Object.DestroyImmediate(copy.transform.GetChild(i).gameObject);
-            var c = copy.transform; c.localScale = front.transform.localScale * (Smaller * near); c.position += root.TransformPoint(from + (middle - from) * near) - c.TransformPoint(box.center);
+            }
+            // The front screen: its two long sides and the way it faces, which is towards the first pilot.
+            var axes = new[] { turn.MultiplyVector(Vector3.right * box.extents.x), turn.MultiplyVector(Vector3.up * box.extents.y), turn.MultiplyVector(Vector3.forward * box.extents.z) }; Array.Sort(axes, (a, b) => a.sqrMagnitude.CompareTo(b.sqrMagnitude));
+            var right = Mathf.Abs(axes[1].x) > Mathf.Abs(axes[2].x) ? axes[1] : axes[2]; var up = right == axes[1] ? axes[2] : axes[1]; if (right.x < 0f) right = -right; if (up.y < 0f) up = -up;
+            var faces = Vector3.Cross(up, right).normalized; if (Vector3.Dot(faces, Own(eye.position) - turn.MultiplyPoint3x4(box.center)) < 0f) faces = -faces;
+            var found = Seat(panel, from, right.magnitude, up.magnitude);
+            Plugin.Log.LogInfo("Back seat of " + model.name + ": " + all + " triangles, " + panel.Count / 3 + " in front of the second pilot. The screen " + (found.OnPanel ? "lies on the panel" : "hangs free, because no flat place was found") + ", " + (found.At - from).magnitude.ToString("0.00") + " m from the eyes and " + (from.y - found.At.y).ToString("0.00") + " m below them, at " + (found.Size * 100f).ToString("0") + "% of its size.");
+            var copy = Object.Instantiate(front.gameObject, front.transform.parent, false); copy.name = "Debrief rear screen";
+            for (int k = copy.transform.childCount - 1; k >= 0; k--) Object.DestroyImmediate(copy.transform.GetChild(k).gameObject);
+            var c = copy.transform; c.localScale = front.transform.localScale * found.Size;
+            var by = Quaternion.LookRotation(found.Faces, Vector3.Cross(found.Faces, Vector3.Cross(Vector3.up, found.Faces))) * Quaternion.Inverse(Quaternion.LookRotation(faces, up));
+            c.rotation = root.rotation * by * Quaternion.Inverse(root.rotation) * c.rotation; c.position += root.TransformPoint(found.At) - c.TransformPoint(box.center);
             var own = copy.GetComponent<Renderer>(); own.enabled = false; return own;
+        }
+
+        internal struct Spot { public Vector3 At, Faces; public float Size; public bool OnPanel; }
+        /// <summary>
+        /// Looks for a flat place in front of a pilot that is large enough: straight ahead, from a little below the eyes to far down. Where there is none,
+        /// the screen hangs in the air at arm's length, turned towards the pilot, so that there is one in any case.
+        /// </summary>
+        /// <param name="wide">Half the width of the screen, and tall half its height, in metres.</param>
+        internal static Spot Seat(List<Vector3> panel, Vector3 from, float wide, float tall)
+        {
+            float To(Vector3 at) { var way = at - from; float d = Meets(panel, from, way); return d < 0f ? float.PositiveInfinity : d * way.magnitude; }
+            var best = default(Spot); float least = float.MaxValue;
+            for (int down = 8; down <= 52; down += 4)
+            {
+                var way = Quaternion.Euler(down, 0f, 0f) * Vector3.forward; float d = Meets(panel, from, way); if (d < 0.38f || d > 1.35f) continue;
+                Vector3 middle = from + way * d, side = Vector3.Cross(Vector3.up, way).normalized, above = Vector3.Cross(way, side);
+                // How it is tilted follows from the places just beside.
+                Vector3 Beside(Vector3 step) { var w = way * d + step; float x = Meets(panel, from, w); return x < 0f ? middle + step : from + w * x; }
+                var flat = Vector3.Cross(Beside(above * 0.05f) - Beside(-above * 0.05f), Beside(side * 0.05f) - Beside(-side * 0.05f)).normalized; if (Vector3.Dot(flat, way) > 0f) flat = -flat;
+                flat.x = 0f; flat = flat.sqrMagnitude > 0.1f ? flat.normalized : -way; if (Vector3.Dot(flat, way) > -0.4f) flat = -way;
+                var upward = Vector3.Cross(flat, side).normalized; if (upward.y < 0f) upward = -upward;
+                foreach (float size in new[] { 0.75f, 0.6f, 0.48f })
+                {
+                    // Forward until no corner is behind anything, but not far: then it would stand on a stick.
+                    float lift = 0.012f; int lies = 0;
+                    for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) { var at = middle + side * (x * wide * size) + upward * (y * tall * size); float off = (at - from).magnitude - To(at); if (off > 0f) lift = Mathf.Max(lift, off + 0.012f); if (Mathf.Abs(off) < 0.06f) lies++; }
+                    if (lift > 0.09f) continue;
+                    float cost = Mathf.Abs(down - 24f) * 0.02f + (0.75f - size) * 1.5f + (9 - lies) * 0.12f + lift * 3f; if (cost >= least) continue;
+                    least = cost; best = new Spot { At = middle + flat * lift, Faces = flat, Size = size, OnPanel = true };
+                }
+            }
+            if (best.OnPanel) return best;
+            var ahead = Quaternion.Euler(24f, 0f, 0f) * Vector3.forward; float room = 0.68f;
+            for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) { var w = (ahead * 0.68f + Vector3.right * (x * wide * 0.6f) + Vector3.up * (y * tall * 0.6f)).normalized; float d = Meets(panel, from, w); if (d > 0.3f) room = Mathf.Min(room, d - 0.02f); }
+            return new Spot { At = from + ahead * room, Faces = -ahead, Size = 0.6f * room / 0.68f };
         }
 
         /// <returns>How many lengths of the way it is to the first triangle, or -1.</returns>

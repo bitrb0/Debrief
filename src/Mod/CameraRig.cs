@@ -78,8 +78,8 @@ namespace Debrief
         /// <summary>1 is the normal view, less is closer.</summary>
         public float Zoom
         {
-            get => Kind == CameraKind.Free ? freeLens / 50f : strike != null ? hitZoom : zoom;
-            set { value = Mathf.Clamp(value, Closest, Widest); if (Kind == CameraKind.Free) Lens = freeLens = value * 50f; else if (strike != null) hitZoom = value; else zoom = value; }
+            get => Kind == CameraKind.Mount ? mountLens / 50f : Kind == CameraKind.Free ? freeLens / 50f : strike != null ? hitZoom : zoom;
+            set { value = Mathf.Clamp(value, Closest, Widest); if (Kind == CameraKind.Mount) mountLens = value * 50f; else if (Kind == CameraKind.Free) Lens = freeLens = value * 50f; else if (strike != null) hitZoom = value; else zoom = value; }
         }
 
         public void StartFree()
@@ -88,6 +88,15 @@ namespace Debrief
             var e = Rotation.eulerAngles;
             freeYaw = e.y; freePitch = e.x > 180 ? e.x - 360 : e.x; freeLens = Mathf.Clamp(Lens, 10f, 80f);
         }
+
+        // A camera of the player's own, as the aircraft that it is fixed to sees it.
+        private Vector3 mountAt; private Quaternion mountTurn = Quaternion.identity; private float mountLens = 65f, mountPace = 4f;
+        public (Vector3 At, Quaternion Turn, float Lens) Fixed => (mountAt, mountTurn, mountLens);
+        public void Fix(Vector3 at, Quaternion turn, float lens) { Kind = CameraKind.Mount; mountAt = at; mountTurn = turn; mountLens = Mathf.Clamp(lens, 5f, 100f); }
+        /// <summary>Fixes the free camera, right where it is now, to something that moves.</summary>
+        public void Attach(Core.Pose to) { var back = Quaternion.Inverse(U.Q(to.Rot)); Fix(back * (Position - U.V(to.Pos)), back * Rotation, Lens); }
+        /// <summary>Straightens it, so that the wings of the aircraft and the picture are parallel.</summary>
+        public void LevelMount() { var e = mountTurn.eulerAngles; mountTurn = Quaternion.Euler(e.x, e.y, 0f); }
 
         /// <summary>The free camera at one place, looking at another.</summary>
         public void Stand(Vector3 place, Vector3 look) { Position = place; Rotation = Quaternion.LookRotation(look - place); StartFree(); freeLens = 50f; }
@@ -100,6 +109,13 @@ namespace Debrief
             Vector3 mouse = UnityEngine.Input.mousePosition;
             if (looking && wasLooking) { dx = (mouse.x - lastMouse.x) * 0.12f; dy = (mouse.y - lastMouse.y) * 0.12f; }
             wasLooking = looking; lastMouse = mouse;
+            if (Kind == CameraKind.Mount)
+            {
+                mountTurn = Quaternion.AngleAxis(dx, Vector3.up) * mountTurn * Quaternion.AngleAxis(-dy, Vector3.right); mountTurn.Normalize();
+                if (UnityEngine.Input.GetKey(KeyCode.LeftControl)) mountLens = Mathf.Clamp(mountLens * Mathf.Pow(0.9f, wheel), 5f, 100f); else mountPace = Mathf.Clamp(mountPace * Mathf.Pow(1.25f, wheel), 0.1f, 100f);
+                var step = new Vector3(Axis(KeyCode.D, KeyCode.A), Axis(KeyCode.E, KeyCode.Q), Axis(KeyCode.W, KeyCode.S));
+                mountAt = Vector3.ClampMagnitude(mountAt + mountTurn * step * mountPace * (UnityEngine.Input.GetKey(KeyCode.LeftShift) ? 4f : 1f) * dt, 600f); return;
+            }
             if (Kind != CameraKind.Free)
             {
                 yaw = Mathf.DeltaAngle(0f, yaw + dx); pitch = Mathf.Clamp(pitch - dy, -80f, 80f);
@@ -128,7 +144,7 @@ namespace Debrief
 
         public void Place(float t, Vector3 origin, bool film)
         {
-            Arrange(t, origin, film); if (!film || strike != null || Kind == CameraKind.Canopy || Settings.Shake.Value <= 0.01f) return;
+            Arrange(t, origin, film); if (!film || strike != null || Kind == CameraKind.Canopy || Kind == CameraKind.Mount || Settings.Shake.Value <= 0.01f) return;
             foreach (var q in Quakes) if (t > q.Impact && t < q.Impact + 60f) { float blow = q.Blow(t, Vector3.Distance(Position, U.V(q.Middle(t)))); if (blow > 0.02f) Rotation *= Shiver(t, Settings.Shake.Value * 2.2f * blow * Lens / 50f); }
         }
 
@@ -141,6 +157,7 @@ namespace Debrief
             inside = follows && Roofed(middle, origin);
             if (follows) Follow(Mathf.Clamp(t, Subject.Start, Mathf.Min(Subject.End, Mathf.Max(Subject.LastSample, Subject.Start))), origin);
             if (Subject != null && Subject.Samples.Count > 0) Reach = Vector3.Distance(Position, U.V(Subject.At(t).Pos));
+            if (follows && Kind == CameraKind.Mount) return;
             if (follows && Kind == CameraKind.Canopy && Perch != null) return;   // rigid: it does not tremble, and nothing pushes it away
             if (follows && Seated(t)) { if (film && Settings.Shake.Value > 0.01f) Rotation *= Tremble(t); return; }
             if (follows && !inside && !filming && Obstacles != null && (Kind == CameraKind.Chase || Kind == CameraKind.Wing || Kind == CameraKind.Front || Kind == CameraKind.Cockpit || Kind == CameraKind.TV || Kind == CameraKind.Movie)) Dodge(t, middle, origin);
@@ -253,6 +270,7 @@ namespace Debrief
             Rotation *= Shiver(t, amount);
         }
 
+        private int undergroundTold;
         private Telecast.Stand Crewed(float t) => float.IsNaN(ShotFrom) ? Crew.At(Subject, t, Settings.RideMissiles.Value) : Crew.At(Subject, t, ShotFrom, ShotTo, Shown, Group);
 
         /// <summary>Lets the crew look for its next place a little at a time.</summary>
@@ -271,7 +289,10 @@ namespace Debrief
         private bool Broadcast(float t, bool film)
         {
             var stand = Crewed(t); if (!stand.Works) return false;
-            var v = Crew.Show(stand, t); Position = U.V(v.Place); Lens = Mathf.Clamp(v.Lens * zoom, 0.3f, 90f); Reach = v.Distance;
+            var v = Crew.Show(stand, t); Position = U.V(v.Place);
+            // Whatever the plan says, nobody films from below the ground.
+            float floor = Ground(Position + Vector3.up * 200f, GameBridge.Origin) + 0.3f; if (Position.y < floor) { if (undergroundTold++ < 5) Plugin.Log.LogWarning("The TV camera was " + (floor - Position.y).ToString("0") + " m below the ground at " + t.ToString("0") + " s and was lifted."); Position.y = floor; }
+            Rotation = Quaternion.identity; Lens = Mathf.Clamp(v.Lens * zoom, 0.3f, 90f); Reach = v.Distance;
             Rotation = Quaternion.LookRotation(U.V(v.Way)) * Quaternion.Euler(pitch, yaw, 0f);
             float hands = Settings.Shake.Value * 4f; if (hands < 0.05f) return true;
             // Hands: a slow drift, small corrections, a tremble. All of it in parts of the picture, because a long lens shows more of it.
@@ -376,6 +397,7 @@ namespace Debrief
                     Lens = Mathf.Clamp(EyeLens * this.zoom, 10f, 100f);
                     break;
                 }
+                case CameraKind.Mount: Bolt(at, rot * mountAt); Rotation = rot * mountTurn; Lens = mountLens; break;
                 case CameraKind.Canopy:
                 {
                     // Bolted to the aircraft: behind the shoulder of the pilot, just outside the glass. In a closed cabin it is between the seats.
@@ -706,6 +728,31 @@ namespace Debrief
             foreach (var hit in Physics.RaycastAll(from, Vector3.down, 8000f, ~0, QueryTriggerInteraction.Ignore))
                 if (hit.rigidbody == null) best = Mathf.Max(best, hit.point.y - origin.y);
             return best > at.y + 1500f ? 0f : best;
+        }
+
+        /// <summary>Whether land or a building is in the way. Ships are not: they have a solid deck for wheels to stand on, and nothing else asks for it.</summary>
+        internal static bool Solid(Vector3 from, Vector3 way, float far)
+        {
+            for (int i = 0; i < 12 && far > 0f; i++)
+            {
+                if (!Physics.Raycast(from, way, out var hit, far, ~0, QueryTriggerInteraction.Ignore)) return false;
+                if (hit.rigidbody == null) return true;
+                float on = hit.distance + 0.5f; from += way * on; far -= on;
+            }
+            return false;
+        }
+
+        /// <summary>The height of the ground, or of the building on it, at a place on the map. Unlike Ground it does not need to know about how high that is, so it also works on a high plain.</summary>
+        internal static float Top(float x, float z, Vector3 origin)
+        {
+            float best = 0f; int ground = GameBridge.GroundLayers;
+            foreach (var hit in Physics.RaycastAll(new Vector3(x + origin.x, 9000f + origin.y, z + origin.z), Vector3.down, 9500f, ~0, QueryTriggerInteraction.Ignore))
+            {
+                float high = hit.point.y - origin.y;
+                // That high up only the land itself counts.
+                if (hit.rigidbody == null && high > best && (high < 1000f || (ground & 1 << hit.collider.gameObject.layer) != 0)) best = high;
+            }
+            return best;
         }
     }
 }

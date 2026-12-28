@@ -10,12 +10,13 @@ namespace Debrief.Core
     //   "DBRF", format version (int32), header block, then any number of data blocks.
     //   Block = compressed length (int32), checksum of the compressed bytes (uint32), compressed bytes.
     // Each block stands alone, so a crash can only lose the last couple of seconds.
-    internal enum Op : byte { Track = 1, Sample = 2, Destroyed = 3, Removed = 4, Links = 5, Clock = 6, End = 7, Identity = 8, LocalPlayer = 9, Controls = 10, Loadout = 11, Spent = 12, Tracer = 13, Piece = 14, PieceState = 15, PieceSample = 16, Burning = 17, Aim = 18, Step = 19, PieceStep = 20, Sky = 21, Flare = 22, Turret = 23, Status = 24, Detonation = 25, Razed = 26, Lock = 27, Beam = 28 }
+    internal enum Op : byte { Track = 1, Sample = 2, Destroyed = 3, Removed = 4, Links = 5, Clock = 6, End = 7, Identity = 8, LocalPlayer = 9, Controls = 10, Loadout = 11, Spent = 12, Tracer = 13, Piece = 14, PieceState = 15, PieceSample = 16, Burning = 17, Aim = 18, Step = 19, PieceStep = 20, Sky = 21, Flare = 22, Turret = 23, Status = 24, Detonation = 25, Razed = 26, Lock = 27, Beam = 28, Picks = 29 }
+    // From format 11 on, Step and PieceStep only stand in the main part of a block. Who moved and how is in its columns.
 
     public static class ReplayFile
     {
         public const string Extension = ".debrief";
-        public const int FormatVersion = 10;
+        public const int FormatVersion = 11;
         internal static readonly byte[] Magic = { (byte)'D', (byte)'B', (byte)'R', (byte)'F' };
         private const int MaxBlock = 64 * 1024 * 1024;
 
@@ -30,7 +31,7 @@ namespace Debrief.Core
         {
             using (var packed = new MemoryStream())
             {
-                using (var z = new DeflateStream(packed, CompressionLevel.Fastest, true)) z.Write(raw, 0, length);
+                using (var z = new DeflateStream(packed, CompressionLevel.Optimal, true)) z.Write(raw, 0, length);
                 byte[] bytes = packed.ToArray();
                 var w = new BinaryWriter(to);
                 w.Write(bytes.Length); w.Write(Checksum(bytes, bytes.Length)); w.Write(bytes);
@@ -39,7 +40,8 @@ namespace Debrief.Core
         }
 
         // Null when the file ends here or the rest is damaged.
-        private static BinaryReader ReadBlock(BinaryReader r)
+        private static BinaryReader ReadBlock(BinaryReader r) { var raw = ReadRaw(r); return raw == null ? null : new BinaryReader(raw, Encoding.UTF8); }
+        private static MemoryStream ReadRaw(BinaryReader r)
         {
             try
             {
@@ -51,7 +53,7 @@ namespace Debrief.Core
                 var raw = new MemoryStream();
                 using (var z = new DeflateStream(new MemoryStream(bytes), CompressionMode.Decompress)) z.CopyTo(raw);
                 raw.Position = 0;
-                return new BinaryReader(raw, Encoding.UTF8);
+                return raw;
             }
             catch (EndOfStreamException) { return null; }
         }
@@ -87,8 +89,8 @@ namespace Debrief.Core
         {
             var file = new BinaryReader(stream);
             var rec = ReadHeader(file);
-            BinaryReader b;
-            while (!rec.Complete && (b = ReadBlock(file)) != null) ReadOps(b, rec);
+            MemoryStream b;
+            while (!rec.Complete && (b = ReadRaw(file)) != null) { Columns c = null; var main = rec.Format >= 11 ? Columns.Unpack(b, out c) : new BinaryReader(b, Encoding.UTF8); ReadOps(main, c, rec); }
             foreach (var t in rec.Tracks) if (t.Samples.Count > 0) rec.Duration = Math.Max(rec.Duration, t.LastSample);
             rec.Tracers.Sort((x, y) => x.Start.CompareTo(y.Start));
             Arrival.Fit(rec);
@@ -108,7 +110,7 @@ namespace Debrief.Core
             return list[i];
         }
 
-        private static void ReadOps(BinaryReader r, Recording rec)
+        private static void ReadOps(BinaryReader r, Columns c, Recording rec)
         {
             float clock = 0;
             while (r.BaseStream.Position < r.BaseStream.Length)
@@ -128,8 +130,8 @@ namespace Debrief.Core
                     case Op.Destroyed: Get(rec, r.ReadInt32()).DestroyedAt = clock; break;
                     case Op.Removed: Get(rec, r.ReadInt32()).RemovedAt = clock; break;
                     case Op.Sample: ReadSample(r, Get(rec, r.ReadUInt16() | r.ReadByte() << 16), clock); break;
-                    case Op.Step: ReadStep(r, Get(rec, Motion.Get(r)), clock); break;
-                    case Op.PieceStep: { var pieces = Get(rec, Motion.Get(r)).Pieces; int i = Motion.Get(r); if (i < 0 || i >= pieces.Count) throw new InvalidDataException("The recording refers to a part it never described."); ReadStep(r, pieces[i].Path, clock); break; }
+                    case Op.Step: ReadStep(r, c, Get(rec, c != null ? c.Last += Motion.Get(c.From[Columns.Who]) : Motion.Get(r)), clock); break;
+                    case Op.PieceStep: { var pieces = Get(rec, c != null ? c.Last += Motion.Get(c.From[Columns.Who]) : Motion.Get(r)).Pieces; int i = Motion.Get(c != null ? c.From[Columns.Who] : r); if (i < 0 || i >= pieces.Count) throw new InvalidDataException("The recording refers to a part it never described."); ReadStep(r, c, pieces[i].Path, clock); break; }
                     case Op.Piece: Get(rec, r.ReadInt32()).Pieces.Add(new Piece { Name = r.ReadString() }); break;
                     case Op.PieceState:
                     {
@@ -172,6 +174,7 @@ namespace Debrief.Core
                         d.Armed = (bits & 1) != 0; d.HitArmor = (bits & 2) != 0; d.HitGround = (bits & 4) != 0; rec.Detonations.Add(d); break;
                     }
                     case Op.Lock: { var k = Get(rec, Motion.Get(r)); k.Locks.Add(new KeyValuePair<float, int>(clock, r.ReadInt32())); break; }
+                    case Op.Picks: { var k = Get(rec, Motion.Get(r)); var all = new int[r.ReadByte()]; for (int i = 0; i < all.Length; i++) all[i] = Motion.Get(r); k.Picks.Add(new KeyValuePair<float, int[]>(clock, all)); break; }
                     case Op.Beam: rec.Beams.Add(new Beam { T = clock, Unit = Motion.Get(r), Number = r.ReadByte(), Power = r.ReadByte() / 100f, Target = r.ReadInt32(), Hits = r.ReadBoolean(), End = ReadVec(r) }); break;
                     case Op.Razed: rec.Razed.Add(new Razed { T = clock, Place = ReadVec(r) }); break;
                     case Op.End: rec.Complete = true; return;
@@ -182,9 +185,9 @@ namespace Debrief.Core
 
         private static Vec3 ReadVec(BinaryReader r) => new Vec3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
 
-        private static void ReadStep(BinaryReader r, Track track, float clock)
+        private static void ReadStep(BinaryReader r, Columns c, Track track, float clock)
         {
-            var s = (track.Motion ?? (track.Motion = new Motion())).Read(r, out float until); s.T = clock;
+            var s = (track.Motion ?? (track.Motion = new Motion())).Read(r, c, out float until); s.T = clock;
             // It sat still until this moment: repeat the last sample so playback does not drift across the pause.
             if (!float.IsNaN(until) && track.Samples.Count > 0) Held(track, s, until);
             track.Samples.Add(s);
@@ -244,7 +247,7 @@ namespace Debrief.Core
     /// <summary>Writes a recording as it happens. Not thread safe: call it from one thread.</summary>
     public sealed class ReplayWriter : IDisposable
     {
-        private sealed class State { public readonly Motion Motion = new Motion(); public Sample Last; public float LastSeen; public bool Any, Destroyed, Removed, Fine; public int Owner = -1, Target = -1, Aim = -1, Lock = -2; public sbyte[] Controls; public string Loadout = ""; public byte[] Spent; public string Status = ""; public readonly Dictionary<int, (float, float)> Turrets = new Dictionary<int, (float, float)>(); public readonly List<State> Pieces = new List<State>(); }
+        private sealed class State { public readonly Motion Motion = new Motion(); public Sample Last, Before; public float LastSeen; public bool Any, Destroyed, Removed, Fine; public int Owner = -1, Target = -1, Aim = -1, Lock = -2; public sbyte[] Controls; public string Loadout = ""; public byte[] Spent; public int[] Picks = new int[0]; public string Status = ""; public readonly Dictionary<int, (float, float)> Turrets = new Dictionary<int, (float, float)>(); public readonly List<State> Pieces = new List<State>(); }
 
         private readonly Stream file;
         private readonly MemoryStream block = new MemoryStream();
@@ -306,7 +309,7 @@ namespace Debrief.Core
         /// <summary>Adds a position. Returns false when nothing changed and it was left out.</summary>
         public bool AddSample(int track, Vec3 pos, Quat rot, SampleFlags flags)
         {
-            return Put(states[track], pos, rot, flags, () => { w.Write((byte)Op.Step); Motion.Put(w, track); });
+            return Put(states[track], pos, rot, flags, () => { w.Write((byte)Op.Step); Who(track); });
         }
 
         private bool Put(State s, Vec3 pos, Quat rot, SampleFlags flags, Action head)
@@ -317,7 +320,7 @@ namespace Debrief.Core
             if (still) { s.LastSeen = clock; return false; }
             bool held = s.Any && s.LastSeen > s.Last.T;
             head();
-            s.Motion.Write(w, blocks, pos, rot, flags, held ? s.LastSeen : float.NaN);
+            s.Motion.Write(columns, blocks, pos, rot, flags, held ? s.LastSeen : float.NaN);
             s.Last = new Sample { T = clock, Pos = pos, Rot = rot, Flags = flags };
             s.LastSeen = clock; s.Any = true;
             return true;
@@ -339,8 +342,23 @@ namespace Debrief.Core
             w.Write((sbyte)Math.Round(float.IsNaN(health) ? 0 : Math.Max(-100f, Math.Min(100f, health))));
         }
 
-        public bool AddPieceSample(int track, int piece, Vec3 pos, Quat rot) =>
-            Put(states[track].Pieces[piece], pos, rot, 0, () => { w.Write((byte)Op.PieceStep); Motion.Put(w, track); Motion.Put(w, piece); });
+        /// <summary>
+        /// Debris falls the same way for a while. A place that follows from the two before it to within a few centimetres is left out, because
+        /// playing it back puts it there anyway. In a large battle there are hundreds of pieces in the air.
+        /// </summary>
+        public bool AddPieceSample(int track, int piece, Vec3 pos, Quat rot)
+        {
+            var s = states[track].Pieces[piece];
+            if (s.Any && s.Before.T > 0f && pos.IsFinite && clock - s.Last.T < 0.34f && s.LastSeen <= s.Last.T && s.Last.T - s.Before.T < 0.5f)
+            {
+                float step = s.Last.T - s.Before.T, on = clock - s.Last.T;
+                if (step > 0.01f && Vec3.Distance(s.Last.Pos + (s.Last.Pos - s.Before.Pos) * (on / step), pos) < 0.12f && Quat.AngleDegrees(rot.Normalized, s.Last.Rot) < 6f && Math.Abs(Quat.AngleDegrees(s.Last.Rot, s.Before.Rot) / step - Quat.AngleDegrees(rot.Normalized, s.Last.Rot) / on) < 12f) return false;
+            }
+            var was = s.Last; if (!Put(s, pos, rot, 0, () => { w.Write((byte)Op.PieceStep); Who(track); Motion.Put(columns.To[Columns.Who], piece); })) return false;
+            s.Before = was; return true;
+        }
+        private readonly Columns columns = new Columns();
+        private void Who(int track) { Motion.Put(columns.To[Columns.Who], track - columns.Last); columns.Last = track; }
 
         public void AddBurning(int track, int piece, string effect, Vec3 offset, Quat turn, Vec3 place)
         {
@@ -436,6 +454,13 @@ namespace Debrief.Core
         public void SetAim(int track, int target)
         { var s = states[track]; if (s.Aim == target) return; s.Aim = target; w.Write((byte)Op.Aim); w.Write(track); w.Write(target); }
 
+        /// <summary>Everybody the pilot has selected, first to last.</summary>
+        public void SetPicks(int track, List<int> targets)
+        {
+            var s = states[track]; int n = Math.Min(targets.Count, 255); bool same = s.Picks.Length == n; for (int i = 0; i < n && same; i++) same = s.Picks[i] == targets[i]; if (same) return;
+            s.Picks = targets.GetRange(0, n).ToArray(); w.Write((byte)Op.Picks); Motion.Put(w, track); w.Write((byte)n); foreach (int i in s.Picks) Motion.Put(w, i);
+        }
+
         public void MarkDestroyed(int track)
         { var s = states[track]; if (s.Destroyed) return; s.Destroyed = true; w.Write((byte)Op.Destroyed); w.Write(track); }
 
@@ -449,7 +474,8 @@ namespace Debrief.Core
         {
             if (block.Length == 0) return;
             w.Flush();
-            ReplayFile.WriteBlock(file, block.GetBuffer(), (int)block.Length);
+            // The header is a plain block, so that every version can tell what it is.
+            if (blocks == 0) ReplayFile.WriteBlock(file, block.GetBuffer(), (int)block.Length); else { var all = columns.Pack(block, out int length); ReplayFile.WriteBlock(file, all, length); }
             file.Flush();
             BytesWritten = file.CanSeek ? file.Length : BytesWritten + block.Length;
             block.SetLength(0); blocks++;

@@ -92,6 +92,7 @@ namespace Debrief
                 if (list.Count > 0 && r.Start - list[list.Count - 1].To < 0.35f) { var b = list[list.Count - 1]; b.To = r.Start; list[list.Count - 1] = b; }
                 else list.Add(new Burst { From = r.Start, To = r.Start });
             }
+            try { Masks(); } catch (Exception e) { Plugin.Log.LogWarning("No breath: " + e.Message); }
         }
 
         private Guard guard; private Alarms alarms; private Wheels wheels; private readonly Lasers beams; private readonly Gates gates;
@@ -110,6 +111,15 @@ namespace Debrief
             if (how == 0) GameBridge.SetHearing(22000f, 1f); else if (how == 1) GameBridge.SetHearing(1900f, 0.6f); else GameBridge.SetHearing(1200f, 0.34f);
         }
 
+        /// <summary>The recorded breaths, read once when the replay opens. Doing it at the first look through the nose camera held up the picture.</summary>
+        private void Masks()
+        {
+            mask = Channel("Mask", 1.9f); mask.volume = 0f; bedCalm = Channel("Cockpit", 1.12f); bedFast = Channel("Cockpit fast", 1.12f);
+            rounds = new AudioClip[Breath.Lengths.Length][];
+            for (int i = 0; i < rounds.Length; i++) { rounds[i] = new AudioClip[Breath.Lengths[i].Length]; for (int j = 0; j < rounds[i].Length; j++) rounds[i][j] = Recorded(((Breath.Kind)i).ToString().ToLowerInvariant() + (j + 1)); }
+            bedCalm.clip = Recorded("bed calm"); bedFast.clip = Recorded("bed fast"); bedCalm.loop = bedFast.loop = true;
+        }
+
         /// <summary>
         /// What the recorder in the nose hears: the pilot in the mask, and the noise of the cockpit around them, both from a real recording.
         /// The noise grows with the speed and the load. A jump into the middle of a breath begins in the middle of it.
@@ -123,10 +133,7 @@ namespace Debrief
             if (mask == null)
             {
                 if (!hear) return;
-                mask = Channel("Mask", 1.9f); mask.volume = 0f; bedCalm = Channel("Cockpit", 1.12f); bedFast = Channel("Cockpit fast", 1.12f);
-                rounds = new AudioClip[Breath.Lengths.Length][];
-                for (int i = 0; i < rounds.Length; i++) { rounds[i] = new AudioClip[Breath.Lengths[i].Length]; for (int j = 0; j < rounds[i].Length; j++) rounds[i][j] = Recorded(((Breath.Kind)i).ToString().ToLowerInvariant() + (j + 1)); }
-                bedCalm.clip = Recorded("bed calm"); bedFast.clip = Recorded("bed fast"); bedCalm.loop = bedFast.loop = true;
+                Masks();
             }
             float load = hear ? of.Load(t) : 1f, hard = Mathf.Clamp01(Mathf.InverseLerp(110f, 330f, speed) * 0.8f + Mathf.InverseLerp(2f, 7f, load) * 0.5f);
             Bed(bedCalm, hear ? Mathf.Sqrt(1f - hard) * bed * volume : 0f); Bed(bedFast, hear ? Mathf.Sqrt(hard) * bed * volume : 0f);
@@ -166,7 +173,7 @@ namespace Debrief
         /// <param name="dead">For how long the camera has been without a signal, or less than 0.</param>
         public void Show(float t, float pace, Vector3 origin, Vector3 ear, Track seat, Track shown, bool attached, float dead, Breath pilot = null, bool nose = false, Track warned = null, float over = 0f, bool muted = false)
         {
-            this.muted = muted; if (Static(dead, pace)) { Hush(); alarms?.Mute(); wheels?.Mute(); gates?.Show(t, 0f, 0f, ear, Speaker); last = t; return; }
+            Cost.Begin(); this.muted = muted; if (Static(dead, pace)) { Hush(); alarms?.Mute(); wheels?.Mute(); gates?.Show(t, 0f, 0f, ear, Speaker); last = t; return; }
             // The game has recordings of its own for the pilot's seat, and lets the canopy take the edge off what comes from outside.
             inside = seat; Hear(seat != null ? 1 : nose ? 2 : 0);
             float volume = muted ? 0f : Settings.Volume.Value, dt = t - last;
@@ -178,7 +185,7 @@ namespace Debrief
             foreach (var v in voices) v.Used = false;
             if (!quiet)
             {
-                near.Clear(); humming.Clear(); ranges.Clear(); wishes.Clear(); Tame();
+                near.Clear(); humming.Clear(); ranges.Clear(); wishes.Clear(); Tame(); Cost.Was("level");
                 foreach (var k in rec.Tracks)
                 {
                     bool hums = !(k.IsFlyer || k.Kind == UnitKind.Missile || firing.ContainsKey(k));
@@ -191,9 +198,9 @@ namespace Debrief
                 near.Sort((a, b) => a.Key.CompareTo(b.Key)); humming.Sort((a, b) => a.Key.CompareTo(b.Key));
                 for (int i = 0; i < near.Count && i < Units; i++) Play(near[i].Value, near[i].Key, t, dt, jumped, pace, volume, origin, ear, earSpeed);
                 for (int i = 0; i < humming.Count && i < Others; i++) Play(humming[i].Value, humming[i].Key, t, dt, jumped, pace, volume, origin, ear, earSpeed);
-                Choose(t, dt, jumped, volume);
+                Cost.Was("engines"); Choose(t, dt, jumped, volume); Cost.Was("choice");
                 range.Clear(); foreach (var r in ranges) range[r.Key] = r.Value;
-                if (!jumped) Bang(t, pace, volume, origin, ear);
+                if (!jumped) Bang(t, pace, volume, origin, ear); Cost.Was("bangs");
             }
             else { range.Clear(); near.Clear(); }
             foreach (var v in voices)
@@ -203,16 +210,16 @@ namespace Debrief
                 if (!quiet && v.Out.isPlaying && v.Out.volume > 0.01f) { v.Out.volume = Mathf.MoveTowards(v.Out.volume, 0f, Time.unscaledDeltaTime * 20f); if (v.Out.volume > 0.01f) continue; }
                 v.Out.Stop(); v.Track = null; v.Loop = null;
             }
-            Breathe(pilot, shown != null ? U.V(shown.At(t).Vel).magnitude : 0f, t, !quiet, pace, volume, seat != null);
-            try { alarms?.Show(warned, t, dt, jumped, pace, volume, over, origin, nose); }
+            Cost.Was("quiet"); Breathe(pilot, shown != null ? U.V(shown.At(t).Vel).magnitude : 0f, t, !quiet, pace, volume, seat != null);
+            Cost.Was("breath"); try { alarms?.Show(warned, t, dt, jumped, pace, volume, over, origin, nose); }
             catch (Exception e) { Plugin.Log.LogWarning("The warnings in the cockpit are off: " + e); alarms.Mute(); alarms = null; }
-            try { wheels?.Show(near, warned, t, dt, jumped, pace, volume, origin); }
+            Cost.Was("alarms"); try { wheels?.Show(near, warned, t, dt, jumped, pace, volume, origin); }
             catch (Exception e) { Plugin.Log.LogWarning("The wheels are silent: " + e); wheels.Mute(); wheels = null; }
-            try { gates?.Show(t, pace, volume, ear, Speaker); } catch (Exception e) { if (gateTrouble++ < 3) Plugin.Log.LogWarning("Trouble with a hangar door: " + e); }
-            if (!quiet && !jumped) Struck(shown, attached, t, dt, pace, volume, origin, ear);
+            Cost.Was("wheels"); try { gates?.Show(t, pace, volume, ear, Speaker); } catch (Exception e) { if (gateTrouble++ < 3) Plugin.Log.LogWarning("Trouble with a hangar door: " + e); }
+            Cost.Was("doors"); if (!quiet && !jumped) Struck(shown, attached, t, dt, pace, volume, origin, ear);
             try { around?.Show(t, quiet ? 0f : volume * gain, origin, ear, jumped ? Vector3.zero : earSpeed, inside != null); }
             catch (Exception e) { Plugin.Log.LogWarning("The sound of wind and water is off: " + e.Message); around.Destroy(); around = null; }
-            last = t;
+            Cost.Was("wind and knocks"); last = t;
         }
 
         /// <summary>
@@ -256,7 +263,7 @@ namespace Debrief
         private void Struck(Track k, bool attached, float t, float dt, float pace, float volume, Vector3 origin, Vector3 ear)
         {
             if (k == null || !k.IsFlyer || dt <= 0f) return;
-            if (!struck.TryGetValue(k, out var hits)) struck[k] = hits = Impacts.On(rec, k);
+            if (!struck.TryGetValue(k, out var hits)) struck[k] = hits = Impacts.On(rec, k, crashes);
             int n = 0;
             foreach (var h in hits)
             {

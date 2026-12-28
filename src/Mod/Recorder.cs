@@ -21,7 +21,7 @@ namespace Debrief
         private readonly HashSet<int> partsKnown = new HashSet<int>();   // units whose parts are in the list above
         private readonly List<Part> flying = new List<Part>();
         private bool oddFrame;
-        private ReplayWriter writer;
+        private ReplayWriter writer; private readonly List<int> picks = new List<int>();
         private object mission; private string missionName = "", mapName = "";
         private float clock, nextFast, nextSlow, nextIdentity, nextSky;
         private int errors, nameTries;
@@ -184,7 +184,7 @@ namespace Debrief
                 {
                     var c = GameBridge.InputsOf(u);
                     if (c != null) writer.SetControls(s.Track, GameBridge.Value(c, "pitch"), GameBridge.Value(c, "roll"), GameBridge.Value(c, "yaw"), GameBridge.Value(c, "throttle"), GameBridge.Value(c, "brake"), GameBridge.Value(c, "customAxis1"));
-                    if (slow) { Weapons(u, s); var (weapon, rounds, fuel, flares) = GameBridge.StatusOf(u); writer.SetStatus(s.Track, weapon, rounds, fuel, flares); writer.SetAim(s.Track, TrackOf(GameBridge.AimOf(u))); }
+                    if (slow) { Weapons(u, s); var (weapon, rounds, fuel, flares) = GameBridge.StatusOf(u); writer.SetStatus(s.Track, weapon, rounds, fuel, flares); writer.SetAim(s.Track, TrackOf(GameBridge.AimOf(u))); picks.Clear(); foreach (uint id in GameBridge.AimsOf(u)) { int who = TrackOf(id); if (who >= 0 && picks.Count < 60) picks.Add(who); } writer.SetPicks(s.Track, picks); }
                 }
                 if (slow && !down && s.Turrets.Length > 0)
                     for (int i = 0; i < s.Turrets.Length; i++) if (s.Turrets[i] != null) writer.SetTurret(s.Track, i, GameBridge.Value(s.Turrets[i], "traverseAngle"), GameBridge.Value(s.Turrets[i], "elevationAngle"));

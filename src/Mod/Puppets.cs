@@ -68,6 +68,31 @@ namespace Debrief
             return true;
         }
 
+        private readonly HashSet<string> decks = new HashSet<string>(); private Recording decksOf;
+        /// <summary>Which ships somebody stands on or rolls over. Those keep what the game bumps into, so that wheels find the deck.</summary>
+        private void FindDecks(Recording rec)
+        {
+            var ships = rec.Tracks.FindAll(k => k.Kind == UnitKind.Ship && k.Size > 60f && k.Samples.Count > 0); if (ships.Count == 0) return;
+            foreach (var k in rec.Tracks)
+            {
+                if (!k.IsFlyer) continue;
+                for (float t = k.Start + 0.1f; t < k.LastSample; t += 5f)
+                {
+                    var p = k.At(t); if (p.Pos.Y > 60f || p.Vel.Length > 90f) continue;
+                    foreach (var s in ships) if (!decks.Contains(s.ModelKey) && s.ExistsAt(t) && Vec3.Distance(s.At(t).Pos, p.Pos) < s.Size * 0.6f) decks.Add(s.ModelKey);
+                }
+            }
+            if (decks.Count > 0) Plugin.Log.LogInfo("Ships with a deck to stand on: " + string.Join(", ", decks) + ".");
+        }
+
+        /// <summary>Moves the ships first and tells the physics about it, which stands still in a replay and would not notice.</summary>
+        private void Decks(Recording rec, float t, Vector3 origin)
+        {
+            bool any = false;
+            foreach (var k in rec.Tracks) if (k.Kind == UnitKind.Ship && decks.Contains(k.ModelKey) && k.ExistsAt(t) && made.TryGetValue(k, out var g) && g != null) { var p = k.At(t); g.transform.SetPositionAndRotation(U.V(p.Pos) + origin, U.Q(p.Rot)); any = true; }
+            if (any) Physics.SyncTransforms();
+        }
+
         private readonly HashSet<Track> absent = new HashSet<Track>();
         /// <summary>Finds the recorded buildings that do not stand on the map now, because another mission put them there or they were destroyed since.</summary>
         public int FindAbsent(Recording rec)
@@ -90,6 +115,8 @@ namespace Debrief
             // When the game slides its world along, it pushes this folder away as well, after a while by tens of kilometres. What is in it is then only
             // placed to within some millimetres, a little different in every frame, and a camera inside the cabin sees that as a tremble.
             if (root.transform.position != Vector3.zero) { root.transform.position = Vector3.zero; shifted = true; }
+            if (decksOf != rec) { decksOf = rec; FindDecks(rec); }
+            if (decks.Count > 0) Decks(rec, t, origin);
             foreach (var track in rec.Tracks)
             {
                 if (track.Kind == UnitKind.Building && !absent.Contains(track)) continue;   // the map's own buildings stay in place
@@ -111,10 +138,10 @@ namespace Debrief
                 if (g == null) continue;
                 moving.TryGetValue(track, out var rig);
                 var p = track.At(t);
-                if (rig != null && rig.HasSmoke) rig.Drift(t, origin, film && (track.Kind == UnitKind.Missile || visible) && (U.V(p.Pos) + origin - eye).sqrMagnitude * U.Closer * U.Closer < (track.Kind == UnitKind.Missile ? 9e8f : 3.6e7f));
+                if (rig != null && rig.HasSmoke) rig.Drift(t, origin, film && (track.Kind == UnitKind.Missile || visible) && U.Looks(U.V(p.Pos) + origin - eye) < (track.Kind == UnitKind.Missile ? 9e8f : 3.6e7f));
                 if (g.activeSelf != visible) g.SetActive(visible);
                 if (!visible) { parked.Remove(track); continue; }
-                Vector3 at = U.V(p.Pos); var turn = U.Q(p.Rot); float far = (at + origin - eye).sqrMagnitude * U.Closer * U.Closer;
+                Vector3 at = U.V(p.Pos); var turn = U.Q(p.Rot); float far = U.Looks(at + origin - eye);
                 // Most ground units stand still. Moving hundreds of models to where they already are costs a lot, so that is skipped.
                 bool still = !shifted && parked.TryGetValue(track, out var was) && was.Key == at && was.Value == turn;
                 if (!still) { g.transform.SetPositionAndRotation(at + origin, turn); parked[track] = new KeyValuePair<Vector3, Quaternion>(at, turn); }
@@ -124,19 +151,27 @@ namespace Debrief
             if (pilots != null) try { pilots.Show(t, origin, eye); } catch (System.Exception e) { pilots.Destroy(); pilots = null; Plugin.Log.LogWarning("Pilots are off for this replay: " + e); }
         }
 
-        private Queue<Track> awaited; private readonly HashSet<string> keys = new HashSet<string>();
+        private List<Track> awaited; private float nextMade; private readonly HashSet<string> keys = new HashSet<string>();
         /// <summary>Makes one model that will be needed soon. The first of each kind takes longest, so all of those come first.</summary>
         /// <returns>Whether there was anything to do.</returns>
-        public bool Ahead(Recording rec, float t)
+        /// <param name="busy">While it plays, only what is needed within the next half minute is made, with a pause after each. In a big battle there are a hundred of them, and one per frame was a row of dropped frames.</param>
+        public bool Ahead(Recording rec, float t, bool busy)
         {
             if (awaited == null)
             {
-                awaited = new Queue<Track>(); var order = new List<Track>(rec.Tracks); order.Sort((a, b) => a.Start.CompareTo(b.Start));
-                foreach (var k in order) if (k.Samples.Count > 0 && k.Kind != UnitKind.Building && !(pilots != null && pilots.Has(k)) && keys.Add(KeyOf(k))) awaited.Enqueue(k);
+                awaited = new List<Track>(); var order = new List<Track>(rec.Tracks); order.Sort((a, b) => a.Start.CompareTo(b.Start));
+                foreach (var k in order) if (k.Samples.Count > 0 && k.Kind != UnitKind.Building && !(pilots != null && pilots.Has(k)) && keys.Add(KeyOf(k))) awaited.Add(k);
             }
-            while (awaited.Count > 0) { var k = awaited.Dequeue(); if (templates.ContainsKey(KeyOf(k))) continue; Build(k); return true; }
+            if (busy && Time.unscaledTime < nextMade) return false;
+            for (int i = 0; i < awaited.Count; i++)
+            {
+                var k = awaited[i]; if (templates.ContainsKey(KeyOf(k))) { awaited.RemoveAt(i--); continue; }
+                if (busy && k.Start > t + 30f) break;
+                if (busy && k.End < t) continue;
+                awaited.RemoveAt(i); Build(k); nextMade = Time.unscaledTime + 0.4f; return true;
+            }
             foreach (var k in rec.Tracks)
-                if (k.Start > t && k.Start < t + 6f && k.Samples.Count > 0 && k.Kind != UnitKind.Building && !made.ContainsKey(k) && !(pilots != null && pilots.Has(k))) { var g = made[k] = Make(k); if (g != null) g.SetActive(false); return true; }
+                if (k.Start > t && k.Start < t + 6f && k.Samples.Count > 0 && k.Kind != UnitKind.Building && !made.ContainsKey(k) && !(pilots != null && pilots.Has(k))) { var g = made[k] = Make(k); if (g != null) g.SetActive(false); nextMade = Time.unscaledTime + 0.05f; return true; }
             return false;
         }
 
@@ -248,7 +283,8 @@ namespace Debrief
                     foreach (var kv in GameBridge.Paint(g, track.ModelKey, track.Side)) kv.Key.sharedMaterial = kv.Value;
                 }
                 rig = Rig.Of(g, track.IsFlyer ? GameBridge.Arm(g, track.Loadout) : new List<GameObject>(), track.IsFlyer || track.Kind == UnitKind.Missile, track.Kind == UnitKind.Vehicle);
-                Shell.Strip(g); Shell.Quiet(g);
+                bool deck = decks.Contains(track.ModelKey); Shell.Strip(g, null, c => deck && c is Collider col && !col.isTrigger); Shell.Quiet(g);
+                if (deck) { var body = g.AddComponent<Rigidbody>(); body.isKinematic = true; body.useGravity = false; body.interpolation = RigidbodyInterpolation.None; }
                 g.transform.localPosition = Vector3.zero; g.transform.localRotation = Quaternion.identity;
                 g.SetActive(true);
                 return g;
@@ -329,6 +365,17 @@ namespace Debrief
         public static Quaternion Q(Quat q) => new Quaternion(q.X, q.Y, q.Z, q.W);
         /// <summary>A long lens brings things closer: 0.1 means that they look as if they were at a tenth of their distance.</summary>
         public static float Closer = 1f;
+        /// <summary>Where the camera looks, and the cosine of how far to the side the picture reaches.</summary>
+        public static Vector3 Sight = Vector3.forward; public static float Edge = -1f;
+        /// <summary>
+        /// How far away something looks, squared. A long lens only brings closer what is in the picture. When it counted for everything, a
+        /// TV camera zoomed in on one aircraft had to work out every fire and explosion of a whole battle, most of them behind it.
+        /// </summary>
+        public static float Looks(Vector3 way)
+        {
+            float far = way.sqrMagnitude; if (Closer >= 1f || far < 1f) return far;
+            return Vector3.Dot(way, Sight) > Edge * Mathf.Sqrt(far) ? far * Closer * Closer : far;
+        }
         private static Shader flat;
         /// <summary>Always included in Unity games, needs no lighting and supports see-through colours.</summary>
         public static Shader FlatShader => flat != null ? flat : flat = Shader.Find("Sprites/Default") ?? Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("UI/Default");

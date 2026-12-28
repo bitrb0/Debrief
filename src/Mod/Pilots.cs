@@ -49,7 +49,7 @@ namespace Debrief
             world.position = origin; int fresh = 0;
             foreach (var p in all)
             {
-                var k = p.Track; bool on = k.ExistsAt(t) && (U.V(k.At(t).Pos) + origin - eye).sqrMagnitude * U.Closer * U.Closer < Reach * Reach;
+                var k = p.Track; bool on = k.ExistsAt(t) && U.Looks(U.V(k.At(t).Pos) + origin - eye) < Reach * Reach;
                 if (on && !p.Tried)
                 {
                     if (fresh++ >= 1) continue;

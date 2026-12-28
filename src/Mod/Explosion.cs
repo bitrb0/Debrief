@@ -97,7 +97,7 @@ namespace Debrief
             shown = age;
             if (cloud != null)
             {
-                cloud.Pose(age); if (!kitchen.Done) kitchen.Work(age + 2f, kitchen.Ready < age ? 22 : 5); kitchen.Show(age);
+                cloud.Pose(age); if (!kitchen.Done) Cooking(age); kitchen.Show(age);
             }
             foreach (var l in lights)
             {
@@ -106,6 +106,16 @@ namespace Debrief
                 l.Light.intensity = l.Strength * Mathf.Max(0f, bright); l.Light.enabled = bright > 0f; if (l.Shade != null) l.Light.color = l.Shade.Evaluate(age); if (l.On != null) l.Light.transform.position = l.On.position + Vector3.up * l.Offset;
             }
             shock?.Show(age, eye);
+        }
+
+        // All clouds in the picture share this much time in one frame. Each on its own took it before, and after a jump to a moment with seven of them a frame lasted six times as long as it should.
+        private const double Shared = 9; private static int cooked = -1; private static double used;
+        private void Cooking(float age)
+        {
+            if (cooked != Time.frameCount) { cooked = Time.frameCount; used = 0; }
+            // One that is almost up to date goes on in any case, because that takes next to nothing and it would stop moving otherwise.
+            double may = Shared - used; if (may < 0.5) { if (age - kitchen.Ready > 1f || kitchen.Ready > age + 0.3f) return; may = 0.5; }
+            var watch = System.Diagnostics.Stopwatch.StartNew(); kitchen.Work(age + 2f, may); used += watch.Elapsed.TotalMilliseconds;
         }
 
         public string Smoke() => cloud == null ? "" : Mushroom.Smoke(cloud.Systems, cloud.GroundZero + world.position);

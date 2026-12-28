@@ -19,7 +19,7 @@ namespace Debrief
         private readonly bool managerOn, cockpitOn;
         private readonly Transform parent;
         private readonly Vector3 localPos; private readonly Quaternion localRot;
-        private readonly float fov, near;
+        private readonly float fov, near, far;
         private readonly CursorLockMode cursorLock; private readonly bool cursorVisible;
         public readonly Camera Camera;
 
@@ -37,7 +37,7 @@ namespace Debrief
             manager = GameBridge.CameraManager; managerOn = manager != null && manager.enabled;
             cockpit = GameBridge.CockpitCamera; cockpitOn = cockpit != null && cockpit.enabled;
             var t = camera.transform;
-            parent = t.parent; localPos = parent != null ? t.localPosition : t.position - GameBridge.Origin; localRot = t.localRotation; fov = camera.fieldOfView; near = camera.nearClipPlane;
+            parent = t.parent; localPos = parent != null ? t.localPosition : t.position - GameBridge.Origin; localRot = t.localRotation; fov = camera.fieldOfView; near = camera.nearClipPlane; far = camera.farClipPlane;
         }
 
         /// <summary>Kept apart from the constructor, so Close() can undo it even when it fails half way.</summary>
@@ -73,6 +73,8 @@ namespace Debrief
             if (cockpit != null) cockpit.enabled = false;
             Camera.transform.SetParent(null, true);
             Camera.nearClipPlane = 0.3f;
+            // The game draws nothing beyond 80 km. That is enough from a cockpit, but not for a camera that looks at the whole battle.
+            Camera.farClipPlane = Mathf.Max(far, 260000f); Plugin.Log.LogInfo("The game draws up to " + (far / 1000f).ToString("0") + " km away, the replay up to " + (Camera.farClipPlane / 1000f).ToString("0") + " km.");
             GameBridge.CameraMode = GameBridge.OutsideCameraMode;
             Hold();
         }
@@ -143,7 +145,7 @@ namespace Debrief
                 var t = Camera.transform;
                 t.SetParent(parent, false);
                 t.localPosition = parent != null ? localPos : localPos + GameBridge.Origin; t.localRotation = localRot;
-                Camera.fieldOfView = fov; Camera.nearClipPlane = near;
+                Camera.fieldOfView = fov; Camera.nearClipPlane = near; Camera.farClipPlane = far;
             }
             if (cockpit != null) cockpit.enabled = cockpitOn;
             Patches.CameraHeld = false;

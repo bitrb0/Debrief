@@ -126,7 +126,7 @@ namespace Debrief
                 if (s.Falls != null) { s.FallsAt = s.Falls.position - world.position; s.FallsTurn = s.Falls.rotation; s.Topple = new Vector3(Any(), 0f, Any()).normalized; }
             }
             // Dust that nobody is near enough to see is not worth its cost, and neither is that of the hundredth house.
-            if (dusty < MostDust && (s.At - eye).sqrMagnitude * U.Closer * U.Closer < 4e7f)
+            if (dusty < MostDust && U.Looks(s.At - eye) < 4e7f)
                 foreach (var d in dust.Take(4))
                 {
                     var like = GameBridge.Dust(d.Kind); if (like == null || d.For <= 0f) continue; dusty++;

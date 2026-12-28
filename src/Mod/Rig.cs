@@ -13,7 +13,7 @@ namespace Debrief
         /// <summary>Two rods with a joint between them, which follow the wheel up and down.</summary>
         private struct Knee { public Transform Top, Bottom, Elbow; public float Upper, Lower; }
         private struct Spin { public Transform T; public Vector3 Axis; public Quaternion Rest; public float Speed; }
-        private struct Surface { public Transform T, Upper, Lower; public Quaternion Rest, SplitRest; public float Pitch, Roll, Yaw, Servo, MaxSplit, YawSplit; public bool Flap; }
+        private struct Surface { public Transform T, Upper, Lower; public Quaternion Rest, SplitRest; public float Pitch, Roll, Yaw, Servo, MaxSplit, YawSplit; public bool Flap, Locks; }
         private struct Burner { public Renderer Flame, Glow; public Material Metal; public float From, To, FlameBright, GlowBright, Heat; }
         private struct Smoke { public ParticleSystem System; public Transform Nozzle; public Func<Track, SmokePlan> Plan; }
         private struct SmokePlan { public float Rate, Gap; public bool Attached, Carried, Swept, Shimmers, Hollow; public Func<float, float, Plume.Puff> Emit; }
@@ -25,6 +25,8 @@ namespace Debrief
         private struct Nozzle { public Transform T; public Vector3 Angle, Gain; public float TopSpeed; }
         /// <summary>Something that turns or slides with one number: an engine duct that swivels, its doors and panels.</summary>
         private struct Mover { public Transform T; public Func<Track, float, (Vector3? Turn, Vector3? Place)> At; }
+        /// <summary>A wing that swings, or a fin that folds, around an anchor in the hull. Its place is known from there.</summary>
+        private struct Swing { public Transform T, Anchor; public Vector3 Pos; public Quaternion Rest; public float Least, Most, Speed, Lower, Upper; public (Transform T, Quaternion Still)[] Against; }
         private struct Lid { public Transform T; public float Angle, Speed; }
         private struct Grip { public Transform T; public float Range; public bool Stick, Slides; }
         private sealed class Gear
@@ -49,7 +51,7 @@ namespace Debrief
         private readonly List<GameObject> weapons = new List<GameObject>();
         private readonly List<Wheel> wheels = new List<Wheel>(); private readonly List<Steering> steerings = new List<Steering>(); private readonly List<Nozzle> nozzles = new List<Nozzle>();
         private readonly List<Lid> lids = new List<Lid>(); private float lidShown = 0f, leaves = float.NaN;
-        private readonly List<Mover> movers = new List<Mover>(); private readonly List<Tower> towers = new List<Tower>(); private Aiming aiming; private Renderer belt; private Material links; private Vector2 beltRest; private readonly List<Grip> grips = new List<Grip>();
+        private readonly List<Mover> movers = new List<Mover>(); private readonly List<Swing> swings = new List<Swing>(); private readonly List<Tower> towers = new List<Tower>(); private Aiming aiming; private Renderer belt; private Material links; private Vector2 beltRest; private readonly List<Grip> grips = new List<Grip>();
         private readonly List<Renderer> inside = new List<Renderer>(), outside = new List<Renderer>(); private Transform eye; private Rolling rolling; private bool seated; private bool[] before; private readonly List<Renderer> alarmed = new List<Renderer>(), low = new List<Renderer>();
         private List<Laser> lasers = new List<Laser>();
         /// <summary>The hangars in it, if it is a building or a carrier.</summary>
@@ -81,7 +83,7 @@ namespace Debrief
             if (!moves) return rig;
             rig.weapons.AddRange(weapons);
             // Each group on its own: a mod aircraft built in an unusual way may lose one of them, not all.
-            Try(rig.ReadGears, model); Try(rig.ReadBlades, model); Try(rig.ReadSurfaces, model); Try(rig.ReadEngines, model); Try(rig.ReadVapor, model); Try(rig.ReadMotors, model); Try(rig.ReadVectoring, model); Try(rig.ReadCabin, model); Try(rig.ReadCanopy, model);
+            Try(rig.ReadGears, model); Try(rig.ReadBlades, model); Try(rig.ReadSurfaces, model); Try(rig.ReadSwings, model); Try(rig.ReadBrakes, model); Try(rig.ReadEngines, model); Try(rig.ReadVapor, model); Try(rig.ReadMotors, model); Try(rig.ReadVectoring, model); Try(rig.ReadCabin, model); Try(rig.ReadCanopy, model);
             return rig;
         }
 
@@ -158,10 +160,65 @@ namespace Debrief
         private static float Late(float t, float rate, float most, Func<float, float> wish)
         {
             if (rate <= 0f) return wish(t);
-            float back = Mathf.Min(5f, most / rate + 0.1f), step = back / 20f, now = wish(t - back);
+            float back = Mathf.Min(7f, most / rate + 0.1f), step = back / 20f, now = wish(t - back);
             for (int i = 1; i <= 20; i++) now = Mathf.MoveTowards(now, wish(t - back + i * step), rate * step);
             return now;
         }
+        private static float Swept(Track k, float t)
+        {
+            if (k.ControlsAt(t, out var c)) return c.Axis;
+            // Old recordings do not say it. Left alone, the game does it by speed.
+            var p = k.At(t); return Mathf.InverseLerp(0.5f, 0.9f, p.Vel.Length / Mathf.Max(290f, 340f - p.Pos.Y * 0.004f));
+        }
+
+        /// <summary>Wings that swing back at high speed.</summary>
+        private void ReadSwings(GameObject model)
+        {
+            var locked = new HashSet<Transform>();
+            foreach (var c in GameBridge.Find(model, "SwingWingController"))
+            {
+                float lower = GameBridge.Value(c, "axisRemapLower"), upper = GameBridge.Value(c, "axisRemapUpper"); if (upper <= lower) upper = lower + 1f;
+                foreach (var o in GameBridge.List(c, "lockingControlSurfaces")) if (GameBridge.Place(o, "visibleMesh") is Transform mesh) locked.Add(mesh);
+                foreach (var r in GameBridge.List(c, "rotators"))
+                {
+                    if (!(GameBridge.Place(r, "part") is Transform t) || !(GameBridge.Place(r, "anchor") is Transform anchor) || anchor.IsChildOf(t)) continue;
+                    var against = new List<(Transform, Quaternion)>(); foreach (var o in GameBridge.List(r, "counterRotators")) if (o is Transform p) against.Add((p, p.localRotation));
+                    swings.Add(new Swing { T = t, Anchor = anchor, Pos = anchor.InverseTransformPoint(t.position), Rest = Quaternion.Inverse(anchor.rotation) * t.rotation, Least = GameBridge.Value(r, "minAngle"), Most = GameBridge.Value(r, "maxAngle"),
+                        Speed = GameBridge.Value(r, "rotationSpeed"), Lower = lower, Upper = upper, Against = against.ToArray() });
+                }
+            }
+            for (int i = 0; i < surfaces.Count; i++) if (locked.Contains(surfaces[i].T)) { var s = surfaces[i]; s.Locks = true; surfaces[i] = s; }
+            if (swings.Count > 0) Plugin.Log.LogInfo(model.name + " has " + swings.Count + " parts that swing or fold.");
+        }
+
+        /// <summary>Air brakes that are flaps of their own. The others are control surfaces that split.</summary>
+        private void ReadBrakes(GameObject model)
+        {
+            foreach (var b in GameBridge.Find(model, "Airbrake"))
+            {
+                float most = GameBridge.Value(b, "maxAngle"), speed = GameBridge.Value(b, "openSpeed"); bool reverse = GameBridge.Read(b, "deployWithReverseThrust") is bool r && r;
+                float Out(Track k, float t) => Late(t, speed, 1f, s => { var c = Stick(k, s); return c.Throttle <= 0.005f || reverse && c.Axis < 0.5f ? 1f : 0f; });
+                foreach (var o in GameBridge.List(b, "transforms"))
+                    if (o is Transform t) { var rest = t.localRotation; movers.Add(new Mover { T = t, At = (k, s) => ((rest * Quaternion.Euler(Out(k, s) * most, 0f, 0f)).eulerAngles, null) }); }
+            }
+        }
+
+        /// <summary>For the self-test: how far the wings are back and the brakes are open, in degrees.</summary>
+        internal float WingNow, BrakeNow;
+
+        /// <summary>Puts the wings where they were. Whatever came off flies on its own.</summary>
+        private void Sweep(Track track, float t)
+        {
+            WingNow = 0f;
+            foreach (var w in swings)
+            {
+                if (limbs.Exists(l => l.T == w.T && l.Story.FliesAt(t))) continue;
+                float angle = Late(t, w.Speed, Mathf.Abs(w.Most - w.Least), s => Mathf.Lerp(w.Least, w.Most, Mathf.InverseLerp(w.Lower, w.Upper, Swept(track, s))));
+                WingNow = Mathf.Max(WingNow, Mathf.Abs(angle - w.Least)); w.Anchor.localEulerAngles = new Vector3(0f, 0f, angle); w.T.SetPositionAndRotation(w.Anchor.TransformPoint(w.Pos), w.Anchor.rotation * w.Rest);
+                foreach (var (p, rest) in w.Against) if (p != null && !limbs.Exists(l => l.T == p && l.Story.FliesAt(t))) p.localRotation = rest * Quaternion.Euler(0f, 0f, -angle);
+            }
+        }
+
         private static Controls Stick(Track k, float t) => k.ControlsAt(t, out var c) ? c : new Controls { Axis = 1f, Throttle = 0.75f };
 
         /// <summary>Exhausts that move with the stick, and engines that swivel for a short take-off or a hover. The numbers and formulas are the game's.</summary>
@@ -561,6 +618,7 @@ namespace Debrief
             foreach (var w in wheels) { var c = w; c.T = M(w.T); if (c.T != null) rig.wheels.Add(c); }
             foreach (var s in steerings) { var c = s; c.T = M(s.T); if (c.T != null) rig.steerings.Add(c); }
             foreach (var n in nozzles) { var c = n; c.T = M(n.T); if (c.T != null) rig.nozzles.Add(c); }
+            foreach (var w in swings) { var c = w; c.T = M(w.T); c.Anchor = M(w.Anchor); c.Against = Array.ConvertAll(w.Against, a => (M(a.T), a.Still)); if (c.T != null && c.Anchor != null) rig.swings.Add(c); }
             foreach (var m in movers) { var c = m; c.T = M(m.T); if (c.T != null) rig.movers.Add(c); }
             foreach (var g in grips) { var c = g; c.T = M(g.T); if (c.T != null) rig.grips.Add(c); }
             foreach (var r in inside) if (C(r) is Renderer own && own != null) rig.inside.Add(own);
@@ -600,7 +658,7 @@ namespace Debrief
 
         public void Pose(Track track, float t, Vector3 origin)
         {
-            Break(t, origin); foreach (var l in lasers) l.Show(track, t, origin);
+            Break(t, origin); if (swings.Count > 0) Sweep(track, t); foreach (var l in lasers) l.Show(track, t, origin);
             for (int i = 0; i < weapons.Count; i++)
                 if (weapons[i] != null) { bool there = !track.IsSpent(i, t); if (weapons[i].activeSelf != there) weapons[i].SetActive(there); }
             foreach (var s in spins) s.T.localRotation = s.Rest * Quaternion.AngleAxis(Mathf.Repeat(t * s.Speed, 360f), s.Axis);
@@ -613,7 +671,7 @@ namespace Debrief
             if (lids.Count > 0) lidShown = Opened(track, t, lids[0].Speed);
             Burn(track, t);
             bool down = track.GearDown(t, out float since);
-            if (surfaces.Count > 0 && track.ControlsAt(t - 0.05f, out var c)) Steer(c, down, since);
+            if (surfaces.Count > 0 && track.ControlsAt(t - 0.05f, out var c)) Steer(track, t, c, down, since);
             Roll(track, t, down, since); Vector(track, t, down);
             foreach (var g in gears)
             {
@@ -652,9 +710,9 @@ namespace Debrief
             // The game measures from the foot. Starting a little higher finds the ground also when a wheel would be below it.
             float lift = Mathf.Min(0.5f, g.Travel), best = float.PositiveInfinity;
             if (down.y < -0.5f)
-                foreach (var hit in Physics.RaycastAll(from - down * lift, down, lift + g.Travel, ~0, QueryTriggerInteraction.Ignore)) if (hit.rigidbody == null) best = Mathf.Min(best, hit.distance - lift);
+                foreach (var hit in Physics.RaycastAll(from - down * lift, down, lift + g.Travel, ~0, QueryTriggerInteraction.Ignore)) if (hit.rigidbody == null || hit.rigidbody.isKinematic && hit.rigidbody.name.StartsWith("Replay ")) best = Mathf.Min(best, hit.distance - lift);
             if (!float.IsPositiveInfinity(best)) pressed = Mathf.Clamp(g.Travel - best, 0f, g.Travel);
-            // On the deck of a ship there is nothing solid in a replay. Standing still says enough: half way down, as a loaded leg is.
+            // On a deck that has nothing solid, standing still says enough: half way down, as a loaded leg is.
             else { var v = track.At(t).Vel; pressed = v.Length < 40f && Mathf.Abs(v.Y) < 0.4f && track.At(t - 0.7f).Vel.Length < 45f && Mathf.Abs(track.At(t - 0.7f).Vel.Y) < 0.4f ? g.Travel * 0.5f : 0f; }
             // Without ground below it the leg is not pushed in at once, and neither does it drop at once.
             bool first = g.Pressed < 0f; float was = g.Pressed; g.Pressed = first ? pressed : Mathf.Lerp(was, pressed, float.IsPositiveInfinity(best) ? 0.15f : 0.6f);
@@ -740,17 +798,19 @@ namespace Debrief
             }
         }
 
-        private void Steer(Controls c, bool gearDown, float since)
+        private void Steer(Track track, float t, Controls c, bool gearDown, float since)
         {
+            BrakeNow = 0f;
             foreach (var s in surfaces)
             {
                 float angle;
                 if (s.Flap) { float way = s.Pitch > 0 ? Mathf.Clamp01(since * s.Servo / s.Pitch) : 1f; angle = -s.Pitch * (gearDown ? way : 1f - way); }
                 else angle = c.Pitch * s.Pitch + c.Roll * s.Roll + c.Yaw * s.Yaw;
+                if (s.Locks && swings.Count > 0 && Mathf.InverseLerp(swings[0].Lower, swings[0].Upper, Swept(track, t)) > 0f) angle = 0f;   // locked while the wings are back
                 s.T.localRotation = s.Rest * Quaternion.AngleAxis(angle, Vector3.right);
                 if (s.MaxSplit <= 0) continue;
-                float split = Mathf.Clamp((c.Throttle <= 0.005f ? s.MaxSplit : 0f) + s.YawSplit * c.Yaw * s.MaxSplit, 0f, s.MaxSplit);
-                s.Upper.localRotation = s.SplitRest * Quaternion.AngleAxis(split, Vector3.right); s.Lower.localRotation = s.SplitRest * Quaternion.AngleAxis(-split, Vector3.right);
+                float split = Late(t, s.Servo, s.MaxSplit, x => { var h = Stick(track, x); return Mathf.Clamp((h.Throttle <= 0.005f ? s.MaxSplit : 0f) + s.YawSplit * h.Yaw * s.MaxSplit, 0f, s.MaxSplit); });
+                BrakeNow = Mathf.Max(BrakeNow, split); s.Upper.localRotation = s.SplitRest * Quaternion.AngleAxis(split, Vector3.right); s.Lower.localRotation = s.SplitRest * Quaternion.AngleAxis(-split, Vector3.right);
             }
         }
 

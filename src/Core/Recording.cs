@@ -152,6 +152,15 @@ namespace Debrief.Core
             return lo == 0 ? -1 : Aims[lo - 1].Value;
         }
 
+        /// <summary>Everybody the pilot had selected from each moment on, in the order in which they were selected. Empty for recordings from before 0.10.0, which only know the first.</summary>
+        public readonly List<KeyValuePair<float, int[]>> Picks = new List<KeyValuePair<float, int[]>>();
+        public int[] PicksAt(float t)
+        {
+            int lo = 0, hi = Picks.Count;
+            while (lo < hi) { int mid = (lo + hi) / 2; if (Picks[mid].Key <= t) lo = mid + 1; else hi = mid; }
+            return lo == 0 ? new int[0] : Picks[lo - 1].Value;
+        }
+
         /// <summary>For missiles: whom they really steered at from each moment on, -1 for nobody. Empty for recordings from before 0.9.2, which only know the last one.</summary>
         public readonly List<KeyValuePair<float, int>> Locks = new List<KeyValuePair<float, int>>();
         /// <summary>Whether this missile steers at somebody at this moment. Nothing when the recording does not say.</summary>
@@ -298,12 +307,14 @@ namespace Debrief.Core
         {
             if (gear == null)
             {
-                gear = new List<KeyValuePair<float, bool>>();
+                // Finished first and then handed over, because two threads may ask at the same time.
+                var made = new List<KeyValuePair<float, bool>>();
                 foreach (var s in Samples)
                 {
                     bool d = (s.Flags & SampleFlags.GearDown) != 0;
-                    if (gear.Count == 0 || gear[gear.Count - 1].Value != d) gear.Add(new KeyValuePair<float, bool>(s.T, d));
+                    if (made.Count == 0 || made[made.Count - 1].Value != d) made.Add(new KeyValuePair<float, bool>(s.T, d));
                 }
+                gear = made;
             }
             since = float.PositiveInfinity;
             bool down = gear.Count > 0 && gear[0].Value;

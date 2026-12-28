@@ -252,39 +252,44 @@ namespace Debrief
         /// <summary>Boxes around others: the selected target, enemies on the radar, friends, and missiles in both directions. Red is hostile and blue is friendly.</summary>
         private void Marks(Track k, Core.Pose p, bool cockpit, Vector2 middle, bool ahead)
         {
-            var target = analysis.TargetOf(rec, k, time); int coming = 0; looks = 0; float soonest = float.MaxValue; named.Clear();
+            var target = analysis.TargetOf(rec, k, time); var targets = analysis.TargetsOf(rec, k, time); int coming = 0; looks = 0; float soonest = float.MaxValue; named.Clear();
             // Many aircraft in one place would write their names over each other. The target has the first word, and after that whoever still finds room.
             bool Room(Vector2 where) { foreach (var x in named) if (Mathf.Abs(x.x - where.x) < 120f && Mathf.Abs(x.y - where.y) < 21f) return false; named.Add(where); return true; }
-            if (target != null && target.ExistsAt(time) && Seen(U.V(target.At(time).Pos) - rig.Position, out var first)) { named.Add(first + new Vector2(0, 34f)); named.Add(first - new Vector2(0, 34f)); if (!cockpit) { named.Add(first - new Vector2(0, 60f)); named.Add(first + new Vector2(0, 60f)); } }
+            // Those that are close together on the screen share one label.
+            var seen = new List<Track>(); var spots = new List<(float X, float Y)>();
+            foreach (var u in targets) if (u.AliveAt(time) && Vec3.Distance(u.At(time).Pos, p.Pos) >= 5f && Seen(U.V(u.At(time).Pos) - rig.Position, out var spot) && spot.x >= 40 && spot.x <= W - 40 && spot.y >= 40 && spot.y <= viewH - 40) { seen.Add(u); spots.Add((spot.x, spot.y)); }
+            var groups = Cluster.Of(spots, cockpit ? 100f : 150f, cockpit ? 62f : 118f);
+            foreach (var g in groups) { var area = Around(spots, g, 20f); float x = area.center.x; named.Add(new Vector2(x, area.yMax + 14f)); named.Add(new Vector2(x, area.yMin - 14f)); if (!cockpit) { named.Add(new Vector2(x, area.yMin - 40f)); named.Add(new Vector2(x, area.yMax + 40f)); } }
             foreach (var u in rec.Tracks)
             {
                 if (u == k || !u.AliveAt(time)) continue;
                 bool threat = u.Kind == UnitKind.Missile && Warnings.Hunts(u, k, time); bool hostile = Against(u, k), mine = u.Kind == UnitKind.Missile && u.Owner == k.Index, ground = u.Kind == UnitKind.Vehicle || u.Kind == UnitKind.Ship;
-                if (u != target && !threat && !mine && !u.IsFlyer && !(ground && hostile)) continue;
+                bool wanted = targets.Contains(u); if (!wanted && !threat && !mine && !u.IsFlyer && !(ground && hostile)) continue;
                 var q = u.At(time); var way = U.V(q.Pos - p.Pos); float far = way.magnitude; if (far < 5f) continue;
                 if (threat) { coming++; float close = -Vec3.Dot(q.Vel - p.Vel, (q.Pos - p.Pos).Normalized); if (close > 1f) soonest = Mathf.Min(soonest, far / close); }
-                else if (u != target && !mine && (far > (hostile ? 40000f : 15000f) || ground && far > 12000f || hostile && !Tracked(k, u))) continue;
+                else if (!wanted && !mine && (far > (hostile ? 40000f : 15000f) || ground && far > 12000f || hostile && !Tracked(k, u))) continue;
                 var old = hudColor; hudColor = threat ? new Color(1f, 0.28f, 0.22f, 1f) : hostile ? Hostile : u.Side != "" || mine ? Friendly : hudColor;
                 if (!Seen(U.V(q.Pos) - rig.Position, out var at) || at.x < 40 || at.x > W - 40 || at.y < 40 || at.y > viewH - 40)
                 {
                     // Out of the picture: an arrow at the edge of the glass.
-                    if ((u == target || threat) && ahead)
+                    if ((wanted || threat) && ahead)
                     {
                         var v = Quaternion.Inverse(rig.Rotation) * way; var d = new Vector2(v.x, -v.y).normalized; float ring = cockpit ? 150f * glass : 215f; var tip = middle + d * ring; var side = new Vector2(-d.y, d.x);
                         Stroked(middle + d * (ring - 35f), tip, threat ? 3f : 2f); Stroked(tip, tip - d * 12f + side * 8f); Stroked(tip, tip - d * 12f - side * 8f);
                     }
                     hudColor = old; continue;
                 }
+                if (wanted && !threat) { hudColor = old; continue; }   // these come last, on top of the others
                 // Far more is on the radar than fits in a picture, so small and distant things get small marks.
-                float r = u == target ? 20f : ground ? 6f : 12f;
+                float r = ground ? 6f : 12f;
                 if (threat) { Stroked(at + new Vector2(0, -14), at + new Vector2(13, 10)); Stroked(at + new Vector2(13, 10), at + new Vector2(-13, 10)); Stroked(at + new Vector2(-13, 10), at + new Vector2(0, -14)); }
                 else if (mine) { Stroked(at + new Vector2(0, -8), at + new Vector2(8, 0)); Stroked(at + new Vector2(8, 0), at + new Vector2(0, 8)); Stroked(at + new Vector2(0, 8), at + new Vector2(-8, 0)); Stroked(at + new Vector2(-8, 0), at + new Vector2(0, -8)); }
-                else if (hostile || u == target) Box(new Rect(at.x - r, at.y - r, r * 2, r * 2), u == target ? 2.4f : 1.6f); else Ring(at, 6f, 10);
-                if (u == target || threat || !ground && far < (hostile ? 40000f : 8000f) && Room(at + new Vector2(0, r + 14))) Say(at.x, at.y + r + (u == target && !cockpit ? 22 : 14), Far(far), 1, u == target || threat ? 1f : 0.8f);
-                if (u == target || hostile && u.IsFlyer && far < 20000f && Room(at - new Vector2(0, r + 14))) Say(at.x, at.y - r - (u == target && !cockpit ? 22 : 14), u.TypeLabel, 1, u == target ? 1f : 0.8f);
-                if (u == target && !cockpit) Targeted(k, u, at, r);
+                else if (hostile) Box(new Rect(at.x - r, at.y - r, r * 2, r * 2), 1.6f); else Ring(at, 6f, 10);
+                if (threat || !ground && far < (hostile ? 40000f : 8000f) && Room(at + new Vector2(0, r + 14))) Say(at.x, at.y + r + 14, Far(far), 1, threat ? 1f : 0.8f);
+                if (hostile && u.IsFlyer && far < 20000f && Room(at - new Vector2(0, r + 14))) Say(at.x, at.y - r - 14, u.TypeLabel, 1, 0.8f);
                 hudColor = old;
             }
+            foreach (var g in groups) Targeted(k, p, g.ConvertAll(i => seen[i]), g.ConvertAll(i => spots[i]), target, cockpit);
             if (!cockpit || coming == 0) return;
             var was = hudColor; hudColor = new Color(1f, 0.32f, 0.25f, 0.55f + 0.45f * Mathf.Cos(time * 12f));
             Say(W / 2, viewH / 2 - 190, "MISSILE" + (coming > 1 ? " x" + coming : "") + (soonest < 60f ? "  " + soonest.ToString("0") + " s" : ""), 1); hudColor = was;
