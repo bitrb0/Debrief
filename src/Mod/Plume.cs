@@ -32,7 +32,7 @@ namespace Debrief
         private readonly Func<float, float, Puff> emit;   // time, chance 0..1
         private readonly Vector3 offset, direction;
         private readonly bool attached, carried, swept;
-        private readonly Quaternion facing, shape; private readonly float cone;
+        private readonly bool spun; private readonly Quaternion facing, shape; private readonly float cone;
         private readonly float rate, longest;
         private readonly Left[] puffs;
         private readonly ParticleSystem.Particle[] shown;
@@ -79,7 +79,9 @@ namespace Debrief
             main.simulationSpace = ParticleSystemSimulationSpace.World; main.maxParticles = puffs.Length; main.playOnAwake = false;
             var emission = system.emission; emission.enabled = false;
             var collision = system.collision; collision.enabled = false;
-            system.GetComponent<ParticleSystemRenderer>().enabled = true;
+            var drawn = system.GetComponent<ParticleSystemRenderer>(); drawn.enabled = true;
+            // The game draws some smoke stretched along its speed. Smoke that hangs in the air has none, and each puff would shrink to a thin line.
+            if (!attached && drawn.renderMode == ParticleSystemRenderMode.Stretch) { drawn.renderMode = ParticleSystemRenderMode.Billboard; drawn.alignment = ParticleSystemRenderSpace.View; spun = true; }
             system.gameObject.SetActive(true);
             system.Play(false); system.Pause(false);
         }
@@ -150,7 +152,7 @@ namespace Debrief
                 shown[n++] = new ParticleSystem.Particle
                 {
                     position = pos + origin, velocity = vel, startLifetime = lives, remainingLifetime = lives - age, startColor = c, randomSeed = seed | 1u,
-                    startSize = float.IsNaN(puff.Puff.Size) ? size.At(chance) : puff.Puff.Size, rotation = turn.At(chance2) * Mathf.Rad2Deg
+                    startSize = float.IsNaN(puff.Puff.Size) ? size.At(chance) : puff.Puff.Size, rotation = spun ? chance2 * 360f : turn.At(chance2) * Mathf.Rad2Deg
                 };
             }
             system.SetParticles(shown, n);

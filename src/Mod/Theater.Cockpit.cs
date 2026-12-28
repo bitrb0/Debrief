@@ -26,7 +26,13 @@ namespace Debrief
 
         private void Instruments(Vector3 origin)
         {
-            if (!InCockpit) { mirror?.Rest(); Seek(origin); return; }
+            Cabin(origin);
+            if (!InCockpit)
+            {
+                if (cabinOf == null) mirror?.Rest();
+                else { Fit(); if (mirror != null) { var own = rig.Subject; var at = own.At(time); try { mirror.Show(Read(own, at, U.Q(at.Rot)), time, false, null, null, 0f, 0f, rig.Lens); } catch (Exception e) { noMirror = own.ModelKey; mirror.Destroy(); mirror = null; Plugin.Log.LogWarning("The screens in the cabin stay dark: " + e.Message); } } }
+                Seek(origin); return;
+            }
             Fit(); Seek(origin); if (mirror == null) return;
             var k = rig.Subject; var p = k.At(time); var rot = U.Q(p.Rot); float s = Screen.width / W;
             Vector2? Dot(Vector3 way) => Seen(way, out var at) ? new Vector2(at.x * s, Screen.height - at.y * s) : (Vector2?)null;
@@ -38,7 +44,25 @@ namespace Debrief
             try { mirror.Show(Read(k, p, rot), time, Settings.Hud.Value, middle, Dot(U.V(p.Vel)), lean, levelNow, rig.Lens); }
             catch (Exception e) { noMirror = k.ModelKey; mirror.Destroy(); mirror = null; Plugin.Log.LogWarning("The game's instruments stopped working, so the drawn ones are used: " + e); }
         }
-        private void NoInstruments() { mirror?.Destroy(); mirror = null; noMirror = null; carried.Clear(); machines.Clear(); NoSeeker(); hudMostOf = null; }
+        private Track cabinOf; private Light lamp, shine;
+        /// <summary>
+        /// The Canopy camera stands inside the cabin of a large aircraft, behind the pilots. No light of the game gets in there, so a lamp hangs under the
+        /// roof and the screens light up what is in front of them. All of it is there only while the camera is.
+        /// </summary>
+        private void Cabin(Vector3 origin)
+        {
+            var k = rig.Subject; var perch = rig.Kind == CameraKind.Canopy && rig.Strike == null && k != null && k.AliveAt(time) ? rig.Perch : null; bool there = perch != null && perch.Value.At.x == 0f;
+            there = puppets.Look(there ? k : null); cabinOf = there ? k : null;
+            if (lamp == null && there) { Light Lamp(string name, Color c, float range) { var l = new GameObject("Debrief " + name).AddComponent<Light>(); l.type = LightType.Point; l.color = c; l.range = range; l.shadows = LightShadows.None; return l; } lamp = Lamp("cabin lamp", new Color(1f, 0.93f, 0.82f), 4.5f); shine = Lamp("cabin screens", new Color(0.55f, 0.9f, 1f), 2.2f); }
+            if (lamp == null) return; if (lamp.gameObject.activeSelf != there) { lamp.gameObject.SetActive(there); shine.gameObject.SetActive(there); } if (!there) return;
+            var p = k.At(time); var rot = U.Q(p.Rot); var (at, eye) = perch.Value; float hour = rec.Skies.Count > 0 ? rec.SkyAt(time).Hour : 12f, day = Mathf.Clamp01(Mathf.Min(hour - 5f, 19f - hour) / 2f);
+            // Bright enough to see something next to the daylight in the windows, and at night just enough to make out the pilots.
+            lamp.transform.position = U.V(p.Pos) + origin + rot * new Vector3(0f, at.y + 0.02f, eye.z - 0.35f); lamp.intensity = Mathf.Lerp(0.12f, 0.75f, day) * Settings.CabinLight.Value;
+            shine.transform.position = U.V(p.Pos) + origin + rot * new Vector3(0f, eye.y - 0.12f, eye.z + 0.45f); shine.intensity = Mathf.Lerp(0.1f, 0.3f, day) * Settings.CabinLight.Value;
+        }
+        private void NoCabin() { if (puppets != null) puppets.Look(null); cabinOf = null; if (lamp != null) UnityEngine.Object.Destroy(lamp.gameObject); if (shine != null) UnityEngine.Object.Destroy(shine.gameObject); lamp = shine = null; }
+
+        private void NoInstruments() { NoCabin(); mirror?.Destroy(); mirror = null; noMirror = null; carried.Clear(); machines.Clear(); NoSeeker(); hudMostOf = null; }
 
         private Reading Read(Track k, Core.Pose p, Quaternion rot)
         {

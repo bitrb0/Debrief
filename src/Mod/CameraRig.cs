@@ -301,7 +301,8 @@ namespace Debrief
             float zoom = this.zoom * Settings.Distance.Value, high = Settings.Height.Value, side = Settings.Side.Value;
             var kind = Kind;
             if (kind == CameraKind.Flyby && (inside || vel.magnitude < 15f && Subject.IsFlyer)) kind = CameraKind.Chase;   // nothing to fly by
-            if (kind == CameraKind.Cockpit && !Seated(t) || kind == CameraKind.TV || kind == CameraKind.Canopy && Perch == null || kind == CameraKind.Movie && (Framing.Move == Move.None || float.IsNaN(ShotFrom) || vel.magnitude < 15f || !Clear(size, zoom, origin))) kind = CameraKind.Chase;
+            if (kind == CameraKind.Cockpit && !Seated(t) || kind == CameraKind.TV || kind == CameraKind.Canopy && Perch == null ) kind = CameraKind.Chase;
+            if (kind == CameraKind.Movie) { if (Framing.Move == Move.None || float.IsNaN(ShotFrom)) kind = CameraKind.Chase; else if (!Clear(size, zoom, origin)) kind = inside ? CameraKind.Chase : CameraKind.Flyby; }
             float turned = Framing.Turn + (float.IsNaN(ShotFrom) ? 0f : Framing.Drift * (t - ShotFrom));
             switch (kind)
             {
@@ -472,11 +473,11 @@ namespace Debrief
         /// <summary>The middle and the size of what belongs in the picture: the subject, its whole formation, or the whole place of its crash.</summary>
         private Vector3 Whole(float t, Vector3 at, ref float size)
         {
-            if (t > Subject.DestroyedAt - 2f || Downs != null && Downs.ContainsKey(Subject))
+            if (t > Subject.DestroyedAt - 4f || Downs != null && Downs.ContainsKey(Subject))
             {
                 // A wreck that falls needs room as well: pieces and fire are all around it.
                 if (Subject.IsFlyer && t > Subject.DestroyedAt) size *= 1f + 0.8f * Mathf.SmoothStep(0f, 1f, (t - Subject.DestroyedAt - 0.5f) / 3f);
-                if (Downs != null && Downs.TryGetValue(Subject, out var end) && t > end.T - 1.2f) { size = Mathf.Max(size, end.Room(t) * 0.5f); return U.V(end.Aim(t)); }
+                if (Downs != null && Downs.TryGetValue(Subject, out var end) && t > (float.IsNaN(end.Blow) ? end.T : end.Blow) - 1.2f) { size = Mathf.Max(size, end.Room(t) * 0.5f); return U.V(end.Aim(t)); }
                 if (t > Subject.DestroyedAt) return at;
             }
             if (Group == null || Group.Lead != Subject || Look != null && Kind == CameraKind.Chase) return at;
@@ -490,20 +491,25 @@ namespace Debrief
         private Quaternion Course(float t)
         {
             var way = Vector3.zero; for (int i = -4; i <= 4; i++) way += U.V(Subject.At(Mathf.Clamp(t + i * 0.25f, Subject.Start, Subject.LastSample)).Vel) * (5 - Mathf.Abs(i));
-            return way.sqrMagnitude > 1f ? Quaternion.LookRotation(way) : Quaternion.LookRotation(Level(t, U.Q(Subject.At(t).Rot)));
+            float fast = way.magnitude / 25f; if (fast > 13f) return Quaternion.LookRotation(way);
+            // What rolls or hovers points somewhere, but hardly goes there.
+            var points = Quaternion.LookRotation(Level(t, U.Q(Subject.At(t).Rot))); return fast < 5f ? points : Quaternion.Slerp(points, Quaternion.LookRotation(way), (fast - 5f) / 8f);
         }
 
-        private (Track, float, float, Move, float, float) filmKey; private bool filmClear; private float filmSide = 1f, filmLift;
+        private (Track, float, float, Move, float, float) filmKey; private bool filmClear; private Move filmMove; private float filmSide = 1f, filmLift;
         /// <summary>
         /// Goes along the whole way of a move before it begins: on the usual side, or else on the other one, and higher from beginning to end
-        /// where a hill would touch it. A camera that jumps over a hill half way looks worse than none.
+        /// where a hill would touch it. A camera that jumps over a hill half way looks worse than none. Where there is no room for a move, another
+        /// one may still fit.
         /// </summary>
         private bool Clear(float size, float zoom, Vector3 origin)
         {
             var key = (Subject, ShotFrom, ShotTo, Framing.Move, zoom, Settings.Lens.Value); if (key.Equals(filmKey)) return filmClear;
             filmKey = key; filmClear = false; float usual = Mathf.FloorToInt(ShotFrom) % 2 == 0 ? 1f : -1f, end = Mathf.Min(ShotTo, Subject.LastSample);
+            foreach (var move in new[] { Framing.Move, Move.Vista, Move.Reveal, Move.Top, Move.Slip })
             foreach (float side in new[] { usual, -usual })
             {
+                if (filmClear || move == Move.Pair && Group == null) break; filmMove = move;
                 float lift = 0f; bool free = true;
                 for (int pass = 0; pass < 2 && free; pass++)
                     for (int i = 0; i <= 12 && free; i++)
@@ -521,7 +527,7 @@ namespace Debrief
         private void Film(float t, Vector3 at, float size, float zoom, float side, float lift)
         {
             float whole = Mathf.Max(1f, ShotTo - ShotFrom), u = Mathf.Clamp01((t - ShotFrom) / whole), soft = Mathf.SmoothStep(0f, 1f, u); var course = Course(t); var high = Vector3.up * lift;
-            switch (Framing.Move)
+            switch (filmMove)
             {
                 case Move.Slip:
                 {
@@ -546,6 +552,38 @@ namespace Debrief
                     // From below the tail, up over the back, until the land ahead lies open.
                     var place = new Vector3(side * 0.35f * (1f - soft), Mathf.Lerp(-0.32f, 0.5f, soft), Mathf.Lerp(-1.25f, -1.75f, soft)) * size * zoom * 0.85f;
                     Position = at + course * place + high; Rotation = Quaternion.LookRotation(at + course * new Vector3(0f, size * 0.05f, size * Mathf.Lerp(0.4f, 3f, soft)) - Position, Vector3.up);
+                    break;
+                }
+                case Move.Reveal:
+                {
+                    // Close to the nose at first, and then out in front of it, until all of it and the land behind it are in the picture.
+                    var place = Vector3.Lerp(new Vector3(side * 0.62f, 0.1f, 1.02f), new Vector3(side * 1.45f, 0.42f, 2.5f), soft) * size * zoom;
+                    Position = at + course * place + high; Rotation = Quaternion.LookRotation(at + course * new Vector3(0f, 0f, size * Mathf.Lerp(0.28f, 0f, soft)) - Position, Vector3.up);
+                    break;
+                }
+                case Move.Top:
+                {
+                    // From right above, with the land going by below it, down to its side. The picture turns from its way to the horizon.
+                    var place = Vector3.Slerp(new Vector3(side * 0.12f, 2.1f, -0.2f), new Vector3(side * 1.35f, 0.75f, 0.7f), soft) * size * zoom;
+                    Position = at + course * place + high; Rotation = Quaternion.LookRotation(at - Position, Vector3.Slerp(course * Vector3.forward, Vector3.up, Mathf.SmoothStep(0f, 1f, u * 1.15f)));
+                    break;
+                }
+                case Move.Under:
+                {
+                    // Ahead of it and a little lower, slower than it, until it goes past overhead.
+                    var place = new Vector3(side * Mathf.Lerp(0.75f, 1f, soft), -0.62f, Mathf.Lerp(2.4f, -1.3f, Mathf.Lerp(u, soft, 0.5f))) * size * zoom;
+                    Position = at + course * place + high; Rotation = Quaternion.LookRotation(at - Position, Vector3.up);
+                    break;
+                }
+                case Move.Pair:
+                {
+                    // On the far side of the one, so that the other stands right behind it, and with a long lens, which makes both large.
+                    var one = U.V(Subject.At(t).Pos); var other = Group.Second; var two = U.V(other.At(Mathf.Clamp(t, other.Start, other.LastSample)).Pos); float own = Mathf.Clamp(Subject.Size, 3f, 300f), gap = Vector3.Distance(one, two);
+                    var way = (one - two).normalized; way = Vector3.ProjectOnPlane(way, Vector3.up); way = way.sqrMagnitude > 0.02f ? way.normalized : course * Vector3.right; var across = Vector3.Cross(Vector3.up, way);
+                    float back = Mathf.Clamp(gap * 0.4f, own * 2.4f, 130f) * zoom; Position = one + way * back + across * (side * own * Mathf.Lerp(0.85f, 1.25f, soft)) + Vector3.up * (own * 0.3f) + high;
+                    Vector3 near = (one - Position).normalized, there = (two - Position).normalized; float apart = Vector3.Angle(near, there);
+                    Lens = Mathf.Clamp(2f * Mathf.Atan(own * 0.72f / back) * Mathf.Rad2Deg + apart * 0.5f, 6f, 70f);
+                    Rotation = Quaternion.LookRotation(Vector3.RotateTowards(near, there, Mathf.Min(apart * 0.5f, Lens * 0.35f) * Mathf.Deg2Rad, 0f), Vector3.up);
                     break;
                 }
                 default:

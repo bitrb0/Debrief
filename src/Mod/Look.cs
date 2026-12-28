@@ -40,18 +40,19 @@ namespace Debrief
             catch (Exception e) { Plugin.Log.LogWarning("Motion blur and depth of field are not available: " + (e.InnerException ?? e).Message); }
         }
 
-        private bool broken, gunShown; private float strainShown;
+        private bool broken; private Picture shown = Picture.Eye; private float strainShown;
         /// <param name="strain">How much of the sight a pilot loses under load, 0 to 1: the edges go dark first, then the colors.</param>
-        /// <param name="gun">The picture of an old gun camera: pale, greenish and soft.</param>
-        public void Show(bool film, float distance, float lens, bool gun, float strain = 0f)
+        /// <param name="through">The picture of an old gun camera is pale, greenish and soft. That of a seeker has no color, and a radar sees nothing of the land.</param>
+        public void Show(bool film, float distance, float lens, Picture through, float strain = 0f)
         {
             if (broken) return;
-            try { Apply(film, distance, lens, gun, strain); }
+            try { Apply(film, distance, lens, through, strain); }
             catch (Exception e) { broken = true; Plugin.Log.LogWarning("The film look is off: " + e); Restore(); if (host != null) host.SetActive(false); }
         }
 
-        private void Apply(bool film, float distance, float lens, bool gun, float strain)
+        private void Apply(bool film, float distance, float lens, Picture through, float strain)
         {
+            bool gun = through != Picture.Eye, movie = through == Picture.Film;
             if (host != null) host.SetActive(gun || strain > 0f || film && (Settings.MotionBlur.Value > 0.01f || Settings.Focus.Value > 0.01f));
             if (film)
             {
@@ -60,10 +61,11 @@ namespace Debrief
                 Override(focus, "mode", f > 0.01f ? 2 : 0);   // 2 is the camera-like one
                 Override(focus, "focusDistance", Mathf.Max(0.5f, distance)); Override(focus, "aperture", Mathf.Lerp(16f, 1f, f)); Override(focus, "focalLength", Mathf.Clamp(12f / Mathf.Tan(lens * 0.5f * Mathf.Deg2Rad) * (1f + 4f * f), 1f, 300f));
             }
-            if (gun != gunShown || Mathf.Abs(strain - strainShown) > 0.004f || strain == 0f && strainShown != 0f)
+            if (through != shown || Mathf.Abs(strain - strainShown) > 0.004f || strain == 0f && strainShown != 0f)
             {
-                bool switched = gun != gunShown; gunShown = gun; strainShown = strain;
-                Override(tone, "saturation", Mathf.Lerp(gun ? -62f : 0f, -92f, strain)); Override(tone, "contrast", gun ? -14f : 0f); Override(tone, "postExposure", (gun ? 0.12f : 0f) - 0.9f * strain * strain); Override(tone, "colorFilter", gun ? new Color(0.84f, 1f, 0.88f, 1f) : Color.white);
+                bool switched = gun != (shown != Picture.Eye); shown = through; strainShown = strain;
+                float bright = through == Picture.Film ? 0.12f : through == Picture.Heat ? -1.5f : through == Picture.Dark ? -4.2f : 0f;
+                Override(tone, "saturation", Mathf.Lerp(movie ? -62f : gun ? -100f : 0f, gun && !movie ? -100f : -92f, strain)); Override(tone, "contrast", movie ? -14f : through == Picture.Television ? 24f : through == Picture.Heat ? 38f : 0f); Override(tone, "postExposure", bright - 0.9f * strain * strain); Override(tone, "colorFilter", movie ? new Color(0.84f, 1f, 0.88f, 1f) : through == Picture.Dark ? new Color(0.55f, 1f, 0.7f, 1f) : Color.white);
                 Override(grain, "intensity", gun ? 0.55f : 0f); Override(grain, "response", 0.5f); Override(edge, "intensity", Mathf.Lerp(gun ? 0.34f : 0f, 0.68f, strain)); Override(edge, "smoothness", Mathf.Lerp(0.55f, 0.9f, strain)); Override(split, "intensity", gun ? 0.35f : 0f);
                 if (!gun && switched) { Override(blur, "intensity", 0f); Override(focus, "mode", 0); }
             }

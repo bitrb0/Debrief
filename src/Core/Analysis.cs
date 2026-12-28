@@ -175,9 +175,11 @@ namespace Debrief.Core
     /// <summary>
     /// What a camera that only the director uses does during its shot. Slip: flies ahead and lets the aircraft pass close by. Vista: far away, a
     /// small aircraft in a wide land. Rise: comes up from below the tail and shows what is ahead. Away: in front of the aircraft, looking back
-    /// past it at what it hit or at what is after it.
+    /// past it at what it hit or at what is after it. Reveal: begins close to the nose and backs off in front of it. Top: from right above, with the
+    /// land rushing past underneath, down to its side. Under: ahead and below, until it passes over the camera. Pair: with a long lens past one
+    /// aircraft at the one that flies beside it.
     /// </summary>
-    public enum Move { None, Slip, Vista, Rise, Away }
+    public enum Move { None, Slip, Vista, Rise, Away, Reveal, Top, Under, Pair }
 
     /// <summary>A place for the camera around its subject. All zero is the normal place.</summary>
     public struct Framing

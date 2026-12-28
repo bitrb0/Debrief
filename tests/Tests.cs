@@ -208,7 +208,14 @@ static class Tests
             // An aircraft that falls onto a hill, and a piece that rolls on.
             var falls = Fly(t => t < 10 ? new Vec3(0, 500 - 50 * t, 100 * t) : new Vec3(0, 0, 1000 + 8 * (t - 10)), until: 30f); falls.DestroyedAt = 9f; var rec3 = new Recording(); rec3.Tracks.Add(falls);
             var down = Downfall.All(Crash.All(rec3)); Check(down.ContainsKey(falls), "a crash is found"); var end = down[falls]; Near(end.T, 10, .4, "at the right moment");
-            Near((end.Aim(5) - falls.At(5).Pos).Length, 0, .01, "before it the aircraft is in the middle"); Check(Vec3.Distance(end.Aim(28), end.At) < 90 && Vec3.Distance(falls.At(28).Pos, end.At) > 130, "after it the place of the crash, not the piece"); Check(end.Room(5) == 0 && end.Room(20) > 100, "with room for all of it");
+            Near((end.Aim(5) - falls.At(5).Pos).Length, 0, .01, "before it the aircraft is in the middle"); Check(Vec3.Distance(end.Aim(11.6f), end.At) < 40, "at the crash its place"); Check(Vec3.Distance(end.Aim(28), falls.At(28).Pos) < 25, "and in the end the wreck, not an empty field"); Check(end.Room(5) == 0 && end.Room(11.6f) > 60 && end.Room(28) < 50, "with room for all of it, and closer later");
+            Check(float.IsNaN(end.Blow), "no blow before a plain crash");
+            // One that catches a mast three seconds before it comes down.
+            var mast = Fly(t => t < 6 ? new Vec3(0, 200, 240 * t) : t < 10 ? new Vec3(0, 200 - 12.5f * (t - 6) * (t - 6), 1440 + 90 * (t - 6)) : new Vec3(0, 0, 1800 + 4 * (t - 10)), until: 30f); mast.DestroyedAt = 6.5f; var rec4 = new Recording(); rec4.Tracks.Add(mast);
+            var struck4 = Downfall.All(Crash.All(rec4))[mast]; Near(struck4.Blow, 6, .3, "the first blow"); Near(struck4.T, 10, .4, "and the crash after it"); Check(struck4.Room(6.2f) > 40 && struck4.Room(4) == 0, "the picture opens for the first blow");
+            var parked = new Recording(); parked.Tracks.Add(Fly(t => new Vec3(0, 0, 3 * t))); parked.Tracks.Add(Fly(t => new Vec3(40, 0, 3 * t), index: 1)); Check(Formation.Of(parked, parked.Tracks[0], 5, 14) == null, "two that roll beside each other are no formation");
+            var both = new Recording { Duration = 40f }; for (int i = 0; i < 2; i++) { int n = i; both.Tracks.Add(Fly(t => new Vec3(180 * n, 1000, 180 * t), index: i)); } var ofBoth = Director.Plan(both, Analysis.Of(both), new DirectorOptions { Dynamic = true, Star = both.Tracks[0] });
+            Check(ofBoth.Any(c => c.Framing.Move == Move.Pair) && ofBoth.Where(c => c.Framing.Move == Move.Pair).All(c => c.Group != null), "a formation gets the long lens: " + string.Join(", ", ofBoth.Select(c => $"{c.Start:0}-{c.End:0} {c.Camera} {c.Framing.Move} {c.Group != null}")));
             // A missile whose motor burns for four seconds.
             var shot = Fly(t => new Vec3(0, 1000, t < 4 ? 200 * t + 80 * t * t : 200 * t + 1280 + 640 * (t - 4) - 5 * (t - 4) * (t - 4)), UnitKind.Missile, index: 5, size: 3f); shot.Owner = 0; rec2.Tracks.Add(shot);
             float burnt = Analysis.Of(rec2).Shots[0].Burnt; Check(burnt > 3.4f && burnt < 5f, "the motor stops after four seconds, found " + burnt);
@@ -486,6 +493,8 @@ static class Tests
         {
             var cuts = Director.Plan(rec, an, new DirectorOptions { Dynamic = true, Star = rec.Tracks[0] });
             Check(cuts.Where(c => c.Camera == CameraKind.Movie).All(c => c.Framing.Move != Move.None && c.End - c.Start > 2.4f && c.End - c.Start < 14f && c.Subject.IsFlyer && (c.Framing.Move != Move.Away || c.Shot != null)), "film moves suit what they show");
+            var only = new DirectorOptions { Dynamic = true, Star = rec.Tracks[0] }; only.Angles.Clear(); only.Angles.Add(CameraKind.Movie); var moves = Director.Plan(rec, an, only); float part = moves.Where(c => c.Camera == CameraKind.Movie).Sum(c => c.End - c.Start), air = moves.Where(c => c.Subject.IsFlyer && c.Subject.AliveAt(c.End - 0.1f)).Sum(c => c.End - c.Start);
+            Check(part > air * 0.7f && moves.Where(c => c.Camera == CameraKind.Movie).Select(c => c.Framing.Move).Distinct().Count() >= 3, $"with only film moves ticked there is little else: {part:0} of {air:0} s in the air"); for (int i = 1; i < moves.Count; i++) Check(Math.Abs(moves[i].Start - moves[i - 1].End) < 0.02f, "without a gap at " + moves[i].Start);
             var plain = new DirectorOptions { Dynamic = true, Star = rec.Tracks[0] }; plain.Angles.Remove(CameraKind.Movie); Check(Director.Plan(rec, an, plain).All(c => c.Camera != CameraKind.Movie), "and can be turned off");
             for (int i = 1; i < cuts.Count; i++) if (Math.Abs(cuts[i].Start - cuts[i - 1].End) > .02f) Check(false, $"no gap in the film at {cuts[i].Start:0.0}");
         }
@@ -530,6 +539,10 @@ static class Tests
             var held = Flies(true); float before = Jerk(held); int n = Hiccups.Smooth(held); Check(n == 1 && before > .4f && Jerk(held) < .06f, $"a skipped step is smoothed ({n}: {before:0.00} to {Jerk(held):0.000} m)");
             Check(Vec3.Distance(held.At(1).Pos, Flies(true).At(1).Pos) < .001f && Vec3.Distance(held.At(12).Pos, Flies(true).At(12).Pos) < .001f, "only near the step"); Check(Hiccups.Smooth(Flies(false)) == 0, "braking is left alone");
         }
+        double Skew(float[] v, out double crest) { double m = v.Average(x => (double)x), sd = Math.Sqrt(v.Average(x => (x - m) * (x - m))); crest = v.Max(x => Math.Abs(x)) / sd; return v.Average(x => Math.Pow((x - m) / sd, 3)); }
+        // What tells a crackle from wind: sharp peaks to one side, far above the rest.
+        foreach (bool distant in new[] { false, true }) Check(Skew(Noise.Crackle(24000, 9f, distant, 61), out double tall) > .8 && tall > 7, "the afterburner crackles" + (distant ? " from afar" : "")); Check(Math.Abs(Skew(Noise.Wind(24000, 9f, 1), out _)) < .4, "and wind does not");
+        var inhale = Noise.Breathe(24000, .95f, true, false, 41); float Loud(int from, int to) => (float)Math.Sqrt(inhale.Skip(from).Take(to - from).Average(x => x * x)); Check(Loud(1500, 4000) > .6f * Loud(9000, 14000), "a breath begins at once and does not swell like a wave");
         foreach (var noise in new[] { Noise.Breathe(24000, 1.35f, true, false, 41), Noise.Breathe(24000, 1.6f, false, false, 42), Noise.Breathe(24000, 1.1f, false, true, 44), Noise.Blow(24000, 2.6f, 3), Noise.Static(24000, 7f, 21) }) Check(noise.Max(x => Math.Abs(x)) <= 1f && noise.Any(x => Math.Abs(x) > .8f) && !noise.Any(float.IsNaN), "made sounds use the whole range");
     }
 }

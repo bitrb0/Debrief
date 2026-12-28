@@ -307,6 +307,7 @@ namespace Debrief
             Slide("Sound volume", Settings.Volume, 0f, 1f, Percent(Settings.Volume.Value));
             Slide("Distant haze", Settings.Haze, 0f, 1f, Settings.Haze.Value < 0.005f ? "off" : Percent(Settings.Haze.Value));
             Slide("Trail width", Settings.TrailWidth, 0.3f, 4f, Settings.TrailWidth.Value.ToString("0.0") + "x");
+            y += 4; if (Check(new Rect(x, y, 436, 32), "Hide clouds in Tactical", Settings.HideClouds.Value)) Settings.HideClouds.Value = !Settings.HideClouds.Value;
             if (Button(new Rect(x, r.yMax - 54, 140, 34), "Reset sliders")) { Settings.ResetSliders(); Replan(); }
             Write(new Rect(x + 156, r.yMax - 54, 300, 36), "Shake, blur and far detail only work in Cinematic. More far detail costs frame rate.", Skin.WrapSmall, Skin.Muted);
 

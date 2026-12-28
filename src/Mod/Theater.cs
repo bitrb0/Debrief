@@ -101,7 +101,7 @@ namespace Debrief
             {
                 if (stage.Broken) { Plugin.Log.LogInfo("The map was unloaded, so the replay closed."); Close(); return; }
                 Tell(Time.unscaledDeltaTime); watch.Restart(); frames[Film ? 1 : 0]++; frameTime[Film ? 1 : 0] += Time.unscaledDeltaTime * 1000.0; slowest[Film ? 1 : 0] = Mathf.Max(slowest[Film ? 1 : 0], Time.unscaledDeltaTime * 1000f);
-                Patches.Clock = time; stage.Hold(); if (rec.Skies.Count > 0) GameBridge.SetSky(rec.SkyAt(time)); Haze();
+                Patches.Clock = time; stage.Hold(); Skies(); Haze();
                 if (Input.mousePosition != mouseWas || Input.GetMouseButton(0)) { mouseWas = Input.mousePosition; mouseMovedAt = Time.unscaledTime; }
                 float pace = playing ? speeds[speed] * HitPace() * (reverse ? -1 : 1) : 0f;
                 if (playing)
@@ -125,7 +125,7 @@ namespace Debrief
                 origin = GameBridge.Origin;
                 stage.Aim(rig.World(origin), rig.Rotation, rig.Lens);
                 U.Closer = Mathf.Clamp(Mathf.Tan(rig.Lens * 0.5f * Mathf.Deg2Rad) * 2.4f, 0.03f, 1f);
-                var pilot = Pilot(); look.Show(Film, rig.Reach, rig.Lens, GunCamera, Faint()); Spent(0);
+                var pilot = Pilot(); look.Show(Film, rig.Reach, rig.Lens, Through, Faint()); Spent(0);
                 // Trouble with one of these spoils part of the picture, which is no reason to end the replay.
                 if (trouble[0] < Enough) try { puppets.Show(rec, time, origin, stage.Camera.transform.position, Film); puppets.Sit(InCockpit ? rig.Subject : null, sounds != null ? sounds.Lights : default); Instruments(origin); } catch (Exception e) { Trouble(0, "models", e); }
                 Spent(1);
@@ -173,6 +173,15 @@ namespace Debrief
         /// that is shown. Unity takes over the haze before it starts to draw, so this has to be done before that as well: doing it
         /// only then showed the full amount in every frame in which the game had just set it.
         /// </summary>
+        private void Skies()
+        {
+            bool clear = !Film && Settings.HideClouds.Value;
+            if (rec.Skies.Count > 0) { var s = rec.SkyAt(time); if (clear) s.Clouds = 0f; GameBridge.SetSky(s); return; }
+            // A recording without weather is shown under the sky of the mission, whose clouds have to come back afterwards.
+            if (!(skyBefore is Sky was)) return; if (clear) was.Clouds = 0f; else if (!cleared) return; cleared = clear; GameBridge.SetSky(was);
+        }
+        private bool cleared;
+
         private void Haze()
         {
             float now = RenderSettings.fogDensity; if (haze < 0f || now != haze) hazeBefore = now;

@@ -151,8 +151,18 @@ namespace Debrief
         public void Sit(Track track, (bool Missile, bool Terrain) lights = default)
         {
             var rig = track != null && moving.TryGetValue(track, out var r) ? r : null;
-            if (rig != seat) seat?.Sit(false);
+            if (rig != null && rig == cabin) Look(null); if (rig != seat) seat?.Sit(false);
             seat = rig; seat?.Sit(true); seat?.Light(lights.Missile, lights.Terrain);
+        }
+
+        private Rig cabin;
+        /// <summary>Shows the inside of a cabin in full while a camera stands in it behind the pilots, who stay where they are.</summary>
+        /// <returns>Whether that aircraft can be shown.</returns>
+        public bool Look(Track track)
+        {
+            var rig = track != null && moving.TryGetValue(track, out var r) && r != seat ? r : null;
+            if (rig != cabin) cabin?.Visit(false);
+            cabin = rig; cabin?.Visit(true); return cabin != null;
         }
 
         private readonly Dictionary<Track, bool> fell = new Dictionary<Track, bool>();

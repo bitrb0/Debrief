@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Debrief.Core;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -104,7 +105,7 @@ namespace Debrief
         private void Hear(int how)
         {
             if (muffled == how) return; muffled = how;
-            if (how == 0) GameBridge.SetHearing(22000f, 1f); else if (how == 1) GameBridge.SetHearing(8000f, 0.7f); else GameBridge.SetHearing(1500f, 0.62f);
+            if (how == 0) GameBridge.SetHearing(22000f, 1f); else if (how == 1) GameBridge.SetHearing(1900f, 0.6f); else GameBridge.SetHearing(1500f, 0.62f);
         }
 
         /// <summary>The breath of the pilot, as it would be heard on the radio channel that is recorded with the picture.</summary>
@@ -116,8 +117,8 @@ namespace Debrief
             {
                 mask = Speaker("Mask"); mask.spatialBlend = 0f; mask.volume = 1f; mask.bypassListenerEffects = true;
                 // The microphone sits in the mask, so what muffles the engines must not muffle the breath.
-                mask.outputAudioMixerGroup = GameBridge.MixerNamed("InterfaceMixer") ?? mixer; mask.gameObject.AddComponent<Boost>().Gain = 2.4f;
-                puffs[Breath.Kind.In] = Made("breath in", Noise.Breathe(Rate, 1.35f, true, false, 41)); puffs[Breath.Kind.Out] = Made("breath out", Noise.Breathe(Rate, 1.6f, false, false, 42));
+                mask.outputAudioMixerGroup = GameBridge.MixerNamed("InterfaceMixer") ?? mixer; mask.gameObject.AddComponent<Boost>().Gain = 1.5f;
+                puffs[Breath.Kind.In] = Made("breath in", Noise.Breathe(Rate, 0.95f, true, false, 41)); puffs[Breath.Kind.Out] = Made("breath out", Noise.Breathe(Rate, 1.15f, false, false, 42));
                 puffs[Breath.Kind.Gasp] = Made("gasp", Noise.Breathe(Rate, 0.5f, true, true, 43)); puffs[Breath.Kind.Strain] = Made("strain", Noise.Breathe(Rate, 1.1f, false, true, 44));
             }
             mask.pitch = Mathf.Clamp(pace, 0.4f, 1.6f);
@@ -332,7 +333,7 @@ namespace Debrief
                 voices.Add(free = new Voice { Out = Speaker("Voice") }); free.Boost = free.Out.gameObject.AddComponent<Boost>();
             }
             free.Boost.Gain = l.Boost; free.Track = k; free.Loop = l; free.Fresh = true;
-            Copy(l.Like, free.Out); free.Out.minDistance *= l.Reach; free.Out.maxDistance *= l.Far; free.Out.clip = l.Clip; free.Out.loop = !l.Once && l.Shots == null;
+            Copy(l.Like, free.Out, l.Shots == null && k == inside); free.Out.minDistance *= l.Reach; free.Out.maxDistance *= l.Far; free.Out.clip = l.Clip; free.Out.loop = !l.Once && l.Shots == null;
             free.Out.volume = 0; if (l.Shots != null) return free;
             free.Out.Play();
             // Two of the same engine must not run in step.
@@ -347,12 +348,13 @@ namespace Debrief
             return s;
         }
 
-        private void Copy(AudioSource from, AudioSource to)
+        private void Copy(AudioSource from, AudioSource to, bool clear)
         {
             to.spatialBlend = 1f; to.spread = from.spread; to.priority = from.priority; to.rolloffMode = from.rolloffMode;
             to.minDistance = Mathf.Max(from.minDistance, 1f); to.maxDistance = from.maxDistance;
             if (from.rolloffMode == AudioRolloffMode.Custom) to.SetCustomCurve(AudioSourceCurveType.CustomRolloff, from.GetCustomCurve(AudioSourceCurveType.CustomRolloff));
-            to.outputAudioMixerGroup = from.outputAudioMixerGroup != null ? from.outputAudioMixerGroup : mixer;
+            // The own machine is recorded from the seat. Only what comes from outside has to pass the canopy.
+            to.outputAudioMixerGroup = clear ? GameBridge.MixerNamed("InterfaceMixer") ?? mixer : from.outputAudioMixerGroup != null ? from.outputAudioMixerGroup : mixer;
         }
 
         // ---- explosions ----
@@ -434,7 +436,7 @@ namespace Debrief
             if (s == null) s = shots[nextShot++ % shots.Count];
             // Air takes the high tones out of a far bang.
             s.GetComponent<AudioLowPassFilter>().cutoffFrequency = Mathf.Clamp(22000f / Mathf.Max(after, 0.01f), 1600f, 22000f); s.bypassListenerEffects = true; s.GetComponent<Boost>().Gain = boost;
-            Copy(like, s); if (boost > 1f && like != close && like != far) s.minDistance *= 2.5f; s.transform.position = at; s.clip = clip;
+            Copy(like, s, false); if (boost > 1f && like != close && like != far) s.minDistance *= 2.5f; s.transform.position = at; s.clip = clip;
             s.volume = Mathf.Clamp01(loud * volume * Mathf.Max(gain, 0.8f)); s.pitch = Mathf.Clamp((pitch + Mathf.Repeat(when * 7.31f, 0.3f) - 0.15f) * Mathf.Clamp(pace, 0.4f, 1.5f), 0.1f, 3f); s.Play(); if (late > 0.15f) s.time = Mathf.Min(late, clip.length * 0.9f);
         }
 
@@ -474,7 +476,7 @@ namespace Debrief
         }
 
         /// <summary>The tearing crackle behind a jet at high power is what one feels in the chest, so it is a little stronger than in the game.</summary>
-        private const float Crackle = 2.2f;
+        private const float Crackle = 1.7f;
 
         // Engines answer a little late, as in the game.
         private static float Power(Track k, float t)
@@ -517,9 +519,9 @@ namespace Debrief
                     if (list.Count > 0 && !seated) list[list.Count - 1].Far = 1.6f;
                     if (seated || torn) continue; torn = true;
                     // The part of it that is felt in the feet. The game has nothing like it, so it is made, and one is enough for all engines of an aircraft.
-                    float Fury(Track k, float t, Ear ear) => Mathf.Clamp01((Power(k, t) - from + 0.04f) / Mathf.Max(0.04f, (to - from) * 0.5f)) * Mathf.Lerp(0.3f, 1f, Mathf.SmoothStep(0f, 1f, (ear.Behind - 0.15f) / 0.45f));
-                    list.Add(new Loop { Like = open, Clip = crackle, Play = (k, t, ear) => (Fury(k, t, ear) * (1f - Mathf.SmoothStep(0f, 1f, (ear.Distance - 500f) / 1500f)), 1f), Boost = 3.2f, Doppler = Mild });
-                    list.Add(new Loop { Like = open, Clip = rolling, Play = (k, t, ear) => (Fury(k, t, ear) * Mathf.Lerp(0.45f, 1f, (ear.Distance - 300f) / 1200f), 1f), Boost = 4.5f, Doppler = Mild });
+                    float Fury(Track k, float t, Ear ear) => Mathf.Clamp01((Power(k, t) - from + 0.04f) / Mathf.Max(0.04f, (to - from) * 0.5f)) * Mathf.Lerp(0.05f, 1f, Mathf.SmoothStep(0f, 1f, (ear.Behind - 0.3f) / 0.5f));
+                    list.Add(new Loop { Like = open, Clip = crackle, Play = (k, t, ear) => (Fury(k, t, ear) * (1f - Mathf.SmoothStep(0f, 1f, (ear.Distance - 500f) / 1500f)), 1f), Boost = 1.6f, Doppler = Mild });
+                    list.Add(new Loop { Like = open, Clip = rolling, Play = (k, t, ear) => (Fury(k, t, ear) * Mathf.Lerp(0.25f, 1f, (ear.Distance - 500f) / 1500f), 1f), Boost = 1.5f, Doppler = Mild });
                 }
             foreach (var e in GameBridge.Find(model, "TurbineEngine"))
             {
@@ -563,12 +565,14 @@ namespace Debrief
             if (seated) { Add(list, GameBridge.Speaker(a, "turbineAirAudio"), GameBridge.Clip(a, "turbineAirInteriorSound"), (k, t, ear) => (Rpm(k, t) * Rpm(k, t), low + wide * Rpm(k, t))); return; }
             float Rush(Track k, float t) { float v = k.At(t).Vel.Length; return (0.5f + 0.5f * Power(k, t)) * Mathf.Min(v * v * 0.0001f, 1f) * loud; }
             float Ahead(Ear ear) => Mathf.Lerp(1f, 0.01f, ear.Behind);
+            // A jet without an afterburner has only this to be heard by, and from a kilometre away it still drowns out a voice.
+            bool burns = GameBridge.Find(a.gameObject, "JetNozzle").Any(n => GameBridge.List(n, "afterburners").Any()); void Farther() { if (list.Count > 0) list[list.Count - 1].Far = 1.5f; }
             Add(list, GameBridge.Speaker(a, "turbineAirAudio"), GameBridge.Clip(a, "turbineAirExteriorSound"), (k, t, ear) => (Rpm(k, t) * Rpm(k, t) * loud * ear.Within(526f), low + wide * Power(k, t)));
             Add(list, GameBridge.Speaker(a, "exhaustAirMinAudio"), null, (k, t, ear) => { float p = Power(k, t); return ((1f - Mathf.Pow(1f - p, 4f) - p) * 2.1f * ear.Behind * ear.Within(526f), 1f); });
-            Add(list, GameBridge.Speaker(a, "exhaustAirMaxAudio"), null, (k, t, ear) => (Power(k, t) * ear.Behind * loud * ear.Within(1100f), 1f), ear => Mathf.Max(1f - 2f * ear.Behind, 0.01f), 1f, Crackle);
+            Add(list, GameBridge.Speaker(a, "exhaustAirMaxAudio"), null, (k, t, ear) => (Power(k, t) * ear.Behind * loud * ear.Within(1100f), 1f), ear => Mathf.Max(1f - 2f * ear.Behind, 0.01f), 1f, burns ? Crackle : 3.3f);
             Add(list, GameBridge.Speaker(a, "intakeAirAudio"), null, (k, t, ear) => (Rush(k, t) * (1f - ear.Behind) * ear.Within(1100f), 1f), ear => 1f - Ahead(ear));
-            Add(list, GameBridge.Speaker(a, "intakeAirDistantAudio"), null, (k, t, ear) => (Rush(k, t) * (1f - ear.Behind) * (1f - ear.Within(526f)), 1f), ear => 1f - Ahead(ear));
-            Add(list, GameBridge.Speaker(a, "exhaustAirDistantAudio"), null, (k, t, ear) => (Rush(k, t) * ear.Behind * (1f - ear.Within(526f)), 1f), Ahead, 1f, Crackle);
+            Add(list, GameBridge.Speaker(a, "intakeAirDistantAudio"), null, (k, t, ear) => (Rush(k, t) * (1f - ear.Behind) * (1f - ear.Within(526f)), 1f), ear => 1f - Ahead(ear), 1f, burns ? 2f : 4f); Farther();
+            Add(list, GameBridge.Speaker(a, "exhaustAirDistantAudio"), null, (k, t, ear) => (Rush(k, t) * ear.Behind * (1f - ear.Within(526f)), 1f), Ahead, 1f, burns ? 3f : 5.5f); Farther();
         }
 
         /// <summary>A wreck, or an aircraft without wheels, that slides over the ground. The game plays this up to a hundred metres away; a camera with a long lens is further off.</summary>

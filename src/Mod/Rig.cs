@@ -325,6 +325,27 @@ namespace Debrief
             for (int i = 0; i < outside.Count; i++) if (outside[i] != null) outside[i].enabled = !on && before[i];
         }
 
+        private bool visited; private List<(Renderer R, bool On, int Layer)> swapped;
+        /// <summary>
+        /// For a camera inside a cabin. From outside the game draws only a black shell in the shape of the cabin. Here each part of that shell is swapped
+        /// for the real one, and the screens are added. The pilots and everything else stay as they are.
+        /// </summary>
+        public void Visit(bool on)
+        {
+            if (visited == on || on && seated) return; visited = on;
+            if (!on) { if (swapped != null) foreach (var s in swapped) if (s.R != null) { s.R.enabled = s.On; s.R.gameObject.layer = s.Layer; } swapped = null; return; }
+            swapped = new List<(Renderer, bool, int)>(); void Put(Renderer r, bool shown, int layer) { swapped.Add((r, r.enabled, r.gameObject.layer)); r.enabled = shown; r.gameObject.layer = layer; }
+            foreach (var real in inside)
+            {
+                if (real == null) continue; bool screen = Array.Exists(real.sharedMaterials, m => m != null && m.name.StartsWith("tacScreen")); Renderer shell = null;
+                foreach (var o in outside) if (o != null && o.name == real.name + "_simple" && o.transform.parent == real.transform.parent) { shell = o; break; }
+                if (shell == null) foreach (var o in outside) if (o != null && o != real && o.name.EndsWith("_simple") && (o.localBounds.center - real.localBounds.center).sqrMagnitude < 0.01f && (o.localBounds.size - real.localBounds.size).sqrMagnitude < 0.04f) { shell = o; break; }
+                if (shell == null && !screen) continue;
+                // On the layer of the shell, because the one of the real cabin is only drawn for whoever sits in the seat.
+                int layer = shell != null ? shell.gameObject.layer : 0; Put(real, true, layer); if (shell != null && shell.enabled) Put(shell, false, layer);
+            }
+        }
+
         private void ReadBlades(GameObject model)
         {
             void Swap(object filter, object mesh) { if (filter is MeshFilter f && f != null && mesh is Mesh n && n != null) f.sharedMesh = n; }

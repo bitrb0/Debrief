@@ -39,7 +39,8 @@ namespace Debrief.Core
             var all = new List<Track> { k }; all.AddRange(found.OrderBy(f => f.Far).Take(Most - 1).Select(f => f.Other)); return new Formation(k, all);
         }
 
-        private static bool Flies(Track k, float t) => k.Samples.Count > 1 && t >= k.Start && t <= k.LastSample && k.AliveAt(t);
+        // Two that are parked or roll beside each other are no formation, only neighbors.
+        private static bool Flies(Track k, float t) => k.Samples.Count > 1 && t >= k.Start && t <= k.LastSample && k.AliveAt(t) && k.At(t).Vel.Length > 25f;
 
         /// <summary>The middle of all of them.</summary>
         public Vec3 Centre(float t) { var sum = new Vec3(0, 0, 0); foreach (var m in Members) sum += Place(m, t); return sum * (1f / Members.Count); }

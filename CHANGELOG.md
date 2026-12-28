@@ -6,7 +6,8 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 
 | Version | Date (US Eastern) | Recording format | Main change | Result in the game |
 | --- | --- | --- | --- | --- |
-| 0.8.3 | 27 Dec 2026 | 8 | Cockpit warnings, violent afterburner, formations, wide crash views, no more empty sky | Not tested yet |
+| 0.8.4 | 27 Dec 2026 | 8 | Missiles show what their seeker sees, crackling afterburner, new film moves, clear sky in Tactical | Not tested yet |
+| 0.8.3 | 27 Dec 2026 | 8 | Cockpit warnings, violent afterburner, formations, wide crash views, no more empty sky | Mostly passed; missile smoke still drawn as thin lines, crash view opened too late and ended on an empty field, afterburner too loud and like wind, breath like surf, film moves mostly looked like the chase camera |
 | 0.8.2 | 27 Dec 2026 | 8 | Smoother flight and film moves, pilot's breath in the nose camera, haze as in the game | Mostly passed; breathing barely audible, afterburner too tame, crackling with two aircraft taxiing, cameras followed missiles into empty sky, odd missile smoke |
 | 0.8.1 | 27 Dec 2026 | 8 | Film moves for the director, crashes that end where they happen, no crackling | Passed; film moves were choppy, sat too far away and came too often, clouds looked poor without haze, odd vapor cones and heat haze, the Canopy camera still jittered a little |
 | 0.8.0 | 27 Dec 2026 | 8 | Target camera, Canopy camera, loud explosions and hits, moving canopies | Mostly passed; target camera rolled with the aircraft, one crash looked odd, hit sounds without a hit, some crackling, camera buttons squeezed |
@@ -32,6 +33,20 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 **Sharing recordings:** a version opens its own recording format and all older ones, but not newer ones. Everyone watching a recording should have the version that made it, or a later one.
 
 ## Versions
+
+### 0.8.4
+- **Added:** riding a missile in the Nose camera shows what its own guidance sees: a TV picture with a target box, a heat picture where engines and flares shine, a radar screen with echoes, a receiver that hears enemy radars, or a steering mark. The disconnect screen is unchanged.
+- **Added:** four film moves: a pull-back from the nose, a view from above, a pass under the aircraft, and a long lens that lines up two aircraft in formation.
+- **Added:** "Hide clouds in Tactical", on by default.
+- **Added:** light and working screens in the cabins of large aircraft, for the Canopy camera. They only run while that camera is in use.
+- **Changed:** the afterburner is made of single sharp cracks over a low rumble, is much quieter in total, and can hardly be heard from in front.
+- **Changed:** jets without an afterburner are far louder from a distance.
+- **Changed:** the pilot's breath sounds like an oxygen mask on an intercom. In Cockpit, sound from outside is muffled, and the aircraft's own sounds stay clear.
+- **Changed:** the crash view opens at the first violent blow, for example against a wind turbine, and closes in on the wreck at the end.
+- **Changed:** the Nose display has units on its numbers, and names of aircraft no longer cover each other.
+- **Changed:** when only a few director angles are ticked, film moves get a larger share. With "Movie moves" alone, nearly every flying shot is one.
+- **Fixed:** missile smoke drawn as thin lines, now for the actual cause: the game stretches these puffs by their speed, and smoke that hangs in the air has none.
+- **Fixed:** aircraft parked or taxiing next to each other no longer count as a formation.
 
 ### 0.8.3
 - **Added:** radar pings, missile alarms and the terrain warning in Nose and Cockpit, with flashing warning lights in Cockpit.

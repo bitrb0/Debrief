@@ -69,24 +69,29 @@ namespace Debrief.Core
         }
 
         /// <summary>
-        /// What a jet with its afterburner lit does to the air: no smooth roar, but thousands of small shocks, each a sharp push and a longer
-        /// swing back, in bursts that tear and rattle, over a rumble that is felt in the ground.
+        /// What a jet with its afterburner lit does to the air: a deep rumble, and over it single sharp shocks that come in clusters, like cloth that is
+        /// torn. Each shock is a sudden push and a longer, softer swing back. The shocks have to stand far above the rest: a steady rush, or anything
+        /// that presses the peaks down, turns it into the sound of wind.
         /// </summary>
-        /// <param name="far">From some kilometres away: the sharpest edges are gone, and the bursts roll.</param>
+        /// <param name="far">From some kilometres away: the sharpest edges are gone, and the clusters roll.</param>
         public static float[] Crackle(int rate, float seconds, bool far, int seed)
         {
-            var chance = new Random(seed + 7); var deep = new Low(120f, rate); var deeper = new Low(150f, rate); var floor = new Low(38f, rate); var body = new Low(far ? 260f : 420f, rate); var under = new Low(80f, rate); var tear = new Low(far ? 900f : 3400f, rate); var slow = new Low(far ? 3.2f : 6.5f, rate); var round = new Low(far ? 1300f : 7000f, rate);
-            float push = 0f, swing = 0f, tail = (float)Math.Exp(-1.0 / (rate * (far ? 0.0022 : 0.0009))), back = (float)Math.Exp(-1.0 / (rate * (far ? 0.011 : 0.006)));
+            var chance = new Random(seed + 7); var deep = new Low(far ? 110f : 140f, rate); var deeper = new Low(far ? 130f : 180f, rate); var floor = new Low(32f, rate); var body = new Low(far ? 240f : 520f, rate); var under = new Low(90f, rate); var slow = new Low(far ? 1.6f : 2.6f, rate); var round = new Low(far ? 2100f : 9500f, rate);
+            float push = 0f, swing = 0f, tail = (float)Math.Exp(-1.0 / (rate * (far ? 0.0021 : 0.00085))), back = (float)Math.Exp(-1.0 / (rate * (far ? 0.009 : 0.0042))), rush = 0f, calm = (float)Math.Exp(-1.0 / (rate * (far ? 0.06 : 0.035)));
             return Made(rate, seconds, seed, (white, t) =>
             {
-                // How wild it is at this moment: never even, never the same twice.
-                float wild = Math.Max(0.12f, Math.Min(1.6f, 0.62f + slow.Next(white) * (far ? 34f : 24f)));
-                if (chance.NextDouble() < (far ? 95.0 : 190.0) * wild / rate) { float hard = (float)Math.Pow(chance.NextDouble(), 2.2) * wild; push += hard; swing += hard * 0.13f; }
-                push *= tail; swing *= back; float shocks = round.Next(push - swing);
-                float d = deeper.Next(deep.Next(white)); d -= floor.Next(d); float b = body.Next(white); b -= under.Next(b); float s = tear.Next(white) - b;
-                float all = shocks * 2.1f + d * (far ? 3.4f : 2.2f) + b * 1.2f * (0.4f + wild) + s * (far ? 0.05f : 0.16f) * wild;
-                // Pressed together, so that it is loud all the time and not only at its peaks.
-                return (float)Math.Tanh(all * (far ? 2.2f : 2f));
+                float wild = Math.Max(0.45f, Math.Min(1.5f, 0.95f + slow.Next(white) * (far ? 38f : 30f)));
+                // A cluster begins, and for some hundredths of a second one shock follows the other.
+                if (chance.NextDouble() < (far ? 6.0 : 11.0) * wild / rate) rush = 0.5f + 0.9f * (float)chance.NextDouble();
+                rush *= calm;
+                if (chance.NextDouble() < (6.0 + (far ? 130.0 : 300.0) * rush) / rate)
+                {
+                    // Most are small, a few are very big.
+                    float hard = 0.16f * (float)Math.Min(3.4, Math.Pow(1.0 - chance.NextDouble(), -0.55)) * (0.75f + 0.25f * wild); push += hard; swing += hard * (far ? 0.23f : 0.2f);
+                }
+                push *= tail; swing *= back; float shocks = round.Next(push - swing); shocks *= 1.35f / (1f + 0.45f * Math.Abs(shocks));
+                float d = deeper.Next(deep.Next(white)); d -= floor.Next(d); float b = body.Next(white); b -= under.Next(b);
+                return shocks * (far ? 1.25f : 1f) + d * (far ? 1.5f : 0.85f) * (0.8f + 0.2f * wild) + b * (far ? 0.35f : 0.26f) * (0.7f + 0.5f * rush);
             });
         }
 
@@ -120,20 +125,30 @@ namespace Debrief.Core
             return Made(rate, seconds, seed, (white, t) => { float x = bright.Next(white); return (x - floor.Next(x)) * (0.85f + 0.1f * Wave(t, seconds, 7, 1f) + 0.05f * Wave(t, seconds, 31, 0f)); });
         }
 
-        /// <summary>One breath through an oxygen mask: air through a narrow hose and a valve. In is higher and has the click of the valve, out is lower.</summary>
+        /// <summary>
+        /// One breath through an oxygen mask, as the intercom carries it: nothing low and nothing high, only the narrow hiss of a hose. In opens with a
+        /// click of the valve, holds, and stops at once. Out is lower and dies away, and the valve flutters in it. A breath that swells and falls softly
+        /// over the whole range sounds like a wave on a beach.
+        /// </summary>
         public static float[] Breathe(int rate, float seconds, bool inward, bool strained, int seed)
         {
-            var random = new Random(seed); var top = new Low(inward ? 3600f : 1900f, rate); var top2 = new Low(inward ? 4200f : 2300f, rate); var floor = new Low(inward ? 750f : 330f, rate); var hollow = new Low(inward ? 1300f : 620f, rate); var throat = new Low(240f, rate);
-            var made = new float[(int)(rate * seconds)]; float most = 0f; double turn = 0;
+            var random = new Random(seed); var made = new float[(int)(rate * seconds)]; float most = 0f; double turn = 0;
+            var tones = inward ? new[] { new Ring(980f, 3.2f, rate), new Ring(1850f, 4.5f, rate), new Ring(2900f, 5f, rate) } : new[] { new Ring(520f, 2.6f, rate), new Ring(1380f, 4f, rate), new Ring(2350f, 4.5f, rate) };
+            var parts = inward ? new[] { 0.75f, 1f, 0.62f } : new[] { 1f, 0.62f, 0.24f }; var valve = new Ring(inward ? 1500f : 900f, 5f, rate); var throat = new Ring(620f, 1.6f, rate); var floor = new Low(330f, rate); var floor2 = new Low(330f, rate); var top = new Low(3500f, rate);
+            float open = strained ? 0.012f : inward ? 0.035f : 0.022f, shut = strained ? 0.05f : inward ? 0.045f : 0.12f;
             for (int i = 0; i < made.Length; i++)
             {
-                float t = i / (float)rate, u = t / seconds, white = (float)(random.NextDouble() * 2 - 1);
-                float x = top2.Next(top.Next(white)); x -= floor.Next(x); x += hollow.Next(x) * 1.6f;
-                float shape = strained ? Math.Min(1f, u * 25f) * (float)Math.Pow(1f - u, 1.6) : (float)Math.Pow(Math.Sin(Math.PI * Math.Pow(u, inward ? 0.7 : 0.5)), 1.3);
-                float y = x * shape;
-                // The valve that opens, and the voice of somebody who presses against a closed throat.
-                if (inward && t < 0.02f) y += white * 0.12f * (1f - t / 0.02f);
-                if (strained && !inward) { turn += 2 * Math.PI * (118 - 30 * u) / rate; float voice = (float)(Math.Sin(turn) + 0.6 * Math.Sin(2 * turn + 0.4) + 0.35 * Math.Sin(3 * turn + 1)); y += throat.Next(voice) * 0.16f * shape * Math.Min(1f, u * 12f); }
+                float t = i / (float)rate, left = seconds - 0.05f - t, u = t / seconds, white = (float)(random.NextDouble() * 2 - 1), x = 0f;
+                for (int n = 0; n < tones.Length; n++) x += tones[n].Next(white) * parts[n];
+                float shape = Math.Min(1f, t / open) * Math.Max(0f, Math.Min(1f, left / shut));
+                shape *= inward ? 0.85f + 0.15f * u : 0.22f + 0.78f * (float)Math.Exp(-u * (strained ? 1.4f : 3.1f));
+                if (!inward && !strained) shape *= 1f - 0.42f * (0.5f + 0.5f * (float)Math.Sin(6.2831853 * t * (27f - 7f * u)));
+                // The valve: it snaps open as the breath begins, and shut when it ends.
+                float click = (t < 0.004f ? 1f - t / 0.004f : 0f) + (inward && left < 0f && left > -0.004f ? 0.8f : 0f), y = x * shape + valve.Next(white * click) * (inward ? 1.5f : 0.8f);
+                // The voice of somebody who presses against a closed throat.
+                if (strained && !inward) { turn += 2 * Math.PI * (112 - 24 * u) / rate; float voice = 0f; for (int n = 1; n <= 9; n++) voice += (float)Math.Sin(turn * n + n * 0.7) / n; y = y * 0.5f + throat.Next(voice) * 0.42f * shape; }
+                // The microphone and its amplifier, which are pressed a little.
+                y -= floor.Next(y); y -= floor2.Next(y); y = (float)Math.Tanh(top.Next(y) * 1.5f);
                 made[i] = y; most = Math.Max(most, Math.Abs(y));
             }
             for (int i = 0; i < made.Length; i++) made[i] *= 0.9f / Math.Max(most, 1e-6f);
@@ -153,6 +168,14 @@ namespace Debrief.Core
             foreach (float x in made) most = Math.Max(most, Math.Abs(x));
             if (most > 0f) for (int i = 0; i < length; i++) made[i] *= 0.9f / most;
             return made;
+        }
+
+        /// <summary>Lets one pitch through and little around it, like a hose or a throat.</summary>
+        private sealed class Ring
+        {
+            private readonly float b, a1, a2; private float x1, x2, y1, y2;
+            public Ring(float hertz, float narrow, int rate) { double w = 2 * Math.PI * hertz / rate, alpha = Math.Sin(w) / (2 * narrow), all = 1 + alpha; b = (float)(alpha / all); a1 = (float)(-2 * Math.Cos(w) / all); a2 = (float)((1 - alpha) / all); }
+            public float Next(float x) { float y = b * (x - x2) - a1 * y1 - a2 * y2; x2 = x1; x1 = x; y2 = y1; y1 = y; return y; }
         }
 
         /// <summary>Lets only slow movement of the air through.</summary>

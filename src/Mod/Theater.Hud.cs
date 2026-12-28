@@ -40,6 +40,8 @@ namespace Debrief
             strokes.Clear();
             float speed = p.Vel.Length, up = AboveGround(p); var rot = U.Q(p.Rot); p.Rot.ToAttitude(out float pitch, out float roll, out float heading);
             float load = k.IsFlyer ? k.LoadFactor(time) : 1f;
+            // A missile has no pilot to read all this. It shows what its own guidance sees.
+            if (!cockpit && k.Kind == UnitKind.Missile) { Guidance(k, p, speed, up); Flush(); return; }
             bool ahead = Seen(rot * Vector3.forward, out var middle) && middle.x > -200 && middle.x < W + 200 && middle.y > -200 && middle.y < viewH + 200;
             // The symbols stand on the glass in front of the pilot, so they leave the picture when the pilot looks away.
             bool copy = cockpit && Mirrored;
@@ -211,16 +213,16 @@ namespace Debrief
             mostG = Mathf.Max(load, mostG);
             // The panels of Tactical would cover the numbers on both sides, so there they stand closer together.
             float apart = panels && !Film ? 345f : 430f, x0 = W / 2 - apart, x1 = W / 2 + apart, y = viewH / 2 - 20, high = Shown(p.Pos.Y);
-            Tape(x0, y, 180, Knots(speed), 10, Knots(speed).ToString("0"), -1, 10, 0); Say(x0 + 18, y, "C");
-            Tape(x1, y, 180, high, 20, high.ToString("#,0"), 1, 1000, 1);
-            Say(x0 + 26, y - 214, load.ToString("0.0")); Say(x0 + 26, y + 208, Mach2(p)); Say(x0 - 46, y + 240, mostG.ToString("0.0")); Say(x0 - 46, y + 266, k.Kind == UnitKind.Missile ? "WPN" : k.GearDown(time, out _) ? "LG" : "NAV");
-            Say(x1 - 34, y + 222, "R"); Box(new Rect(x1 - 14, y + 206, 110, 32)); Say(x1 + 88, y + 222, Shown(up).ToString("#,0"), 2);
+            Tape(x0, y, 180, Knots(speed), 10, Knots(speed).ToString("0"), -1, 1, 0); Say(x0 - 20 - 92, y - 28, "KT");
+            Tape(x1, y, 180, high, 20, high.ToString("#,0"), 1, 1, 0); Say(x1 + 20, y - 28, Tall.Trim());
+            Say(x0 - 46, y - 214, load.ToString("0.0") + " G"); Say(x0 - 46, y + 214, "MACH " + Mach2(p)); Say(x0 - 46, y + 240, "MAX " + mostG.ToString("0.0") + " G"); Say(x0 - 46, y + 266, k.GearDown(time, out _) ? "LG" : "NAV");
+            Say(x1 - 34, y + 222, "AGL"); Box(new Rect(x1 + 12, y + 206, 126, 32)); Say(x1 + 130, y + 222, Shown(up).ToString("#,0") + Tall, 2);
             var foe = analysis.TargetOf(rec, k, time); int line = 0; void Down(string s) => Say(x1 - 34, y + 262 + 26 * line++, s);
-            Down("AL"); Down("B " + Mathf.Repeat(Mathf.Round(foe != null && foe.ExistsAt(time) ? Bearing(p.Pos, foe.At(time).Pos) : heading), 360f).ToString("000"));
+            Down("BRG " + Mathf.Repeat(Mathf.Round(foe != null && foe.ExistsAt(time) ? Bearing(p.Pos, foe.At(time).Pos) : heading), 360f).ToString("000") + "\u00b0");
             if (foe != null && foe.ExistsAt(time))
             {
                 float far = Vec3.Distance(foe.At(time).Pos, p.Pos), closing = -Vec3.Dot(foe.At(time).Vel - p.Vel, (foe.At(time).Pos - p.Pos).Normalized), eta = closing > 5f ? far / closing : float.NaN;
-                Down(float.IsNaN(eta) || eta > 5999f ? "---:--" : ((int)eta / 60).ToString("000") + ":" + ((int)eta % 60).ToString("00")); Down((far / 1852f).ToString("000.0") + ">01");
+                Down("RNG " + (far / 1852f).ToString("0.0") + " NM"); Down("TIME " + (float.IsNaN(eta) || eta > 5999f ? "--:--" : ((int)eta / 60).ToString("0") + ":" + ((int)eta % 60).ToString("00")));
             }
             Compass(W / 2, viewH - 200, 180, heading);
             // Time stamp and mark of the recorder.
@@ -232,7 +234,7 @@ namespace Debrief
         // What the radars of a side see is not in the recording. This comes close: enemies within reach of the aircraft's own radar with nothing
         // solid in between, or in front of a friend's eyes, because the game shares what one of them finds with all.
         private readonly Dictionary<Track, (float At, Track By, bool Seen)> tracked = new Dictionary<Track, (float, Track, bool)>();
-        private int looks;
+        private int looks; private readonly List<Vector2> named = new List<Vector2>();
         private bool Tracked(Track k, Track u)
         {
             if (tracked.TryGetValue(u, out var was) && was.By == k && Mathf.Abs(time - was.At) < 0.8f || looks++ > 6) return was.By == k && was.Seen;
@@ -248,7 +250,10 @@ namespace Debrief
         /// <summary>Boxes around others: the selected target, enemies on the radar, friends, and missiles in both directions. Red is hostile and blue is friendly.</summary>
         private void Marks(Track k, Core.Pose p, bool cockpit, Vector2 middle, bool ahead)
         {
-            var target = analysis.TargetOf(rec, k, time); int coming = 0; looks = 0; float soonest = float.MaxValue;
+            var target = analysis.TargetOf(rec, k, time); int coming = 0; looks = 0; float soonest = float.MaxValue; named.Clear();
+            // Many aircraft in one place would write their names over each other. The target has the first word, and after that whoever still finds room.
+            bool Room(Vector2 where) { foreach (var x in named) if (Mathf.Abs(x.x - where.x) < 120f && Mathf.Abs(x.y - where.y) < 21f) return false; named.Add(where); return true; }
+            if (target != null && target.ExistsAt(time) && Seen(U.V(target.At(time).Pos) - rig.Position, out var first)) { named.Add(first + new Vector2(0, 34f)); named.Add(first - new Vector2(0, 34f)); }
             foreach (var u in rec.Tracks)
             {
                 if (u == k || !u.AliveAt(time)) continue;
@@ -273,8 +278,8 @@ namespace Debrief
                 if (threat) { Stroked(at + new Vector2(0, -14), at + new Vector2(13, 10)); Stroked(at + new Vector2(13, 10), at + new Vector2(-13, 10)); Stroked(at + new Vector2(-13, 10), at + new Vector2(0, -14)); }
                 else if (mine) { Stroked(at + new Vector2(0, -8), at + new Vector2(8, 0)); Stroked(at + new Vector2(8, 0), at + new Vector2(0, 8)); Stroked(at + new Vector2(0, 8), at + new Vector2(-8, 0)); Stroked(at + new Vector2(-8, 0), at + new Vector2(0, -8)); }
                 else if (hostile || u == target) Box(new Rect(at.x - r, at.y - r, r * 2, r * 2), u == target ? 2.4f : 1.6f); else Ring(at, 6f, 10);
-                if (u == target || threat || !ground && far < (hostile ? 40000f : 8000f)) Say(at.x, at.y + r + 14, Far(far), 1, u == target || threat ? 1f : 0.8f);
-                if (u == target || hostile && u.IsFlyer && far < 20000f) Say(at.x, at.y - r - 14, u.TypeLabel, 1, u == target ? 1f : 0.8f);
+                if (u == target || threat || !ground && far < (hostile ? 40000f : 8000f) && Room(at + new Vector2(0, r + 14))) Say(at.x, at.y + r + 14, Far(far), 1, u == target || threat ? 1f : 0.8f);
+                if (u == target || hostile && u.IsFlyer && far < 20000f && Room(at - new Vector2(0, r + 14))) Say(at.x, at.y - r - 14, u.TypeLabel, 1, u == target ? 1f : 0.8f);
                 hudColor = old;
             }
             if (!cockpit || coming == 0) return;
