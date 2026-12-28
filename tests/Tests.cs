@@ -539,6 +539,39 @@ static class Tests
             var held = Flies(true); float before = Jerk(held); int n = Hiccups.Smooth(held); Check(n == 1 && before > .4f && Jerk(held) < .06f, $"a skipped step is smoothed ({n}: {before:0.00} to {Jerk(held):0.000} m)");
             Check(Vec3.Distance(held.At(1).Pos, Flies(true).At(1).Pos) < .001f && Vec3.Distance(held.At(12).Pos, Flies(true).At(12).Pos) < .001f, "only near the step"); Check(Hiccups.Smooth(Flies(false)) == 0, "braking is left alone");
         }
+        // Nuclear explosions: recorded exactly, and nothing on screen goes before them.
+        {
+            MemoryStream Bomb(bool armed)
+            {
+                var file = new MemoryStream(); using var w = new ReplayWriter(file, "Heartland", "", "Pilot", "t", DateTime.UtcNow); w.SetClock(0); w.AddRazed(new Vec3(5, 6, 7));
+                int a = w.AddTrack(1, UnitKind.Aircraft, 30, "A", "Darkreach", "SFB", "darkreach", "x", "Pilot"), b = w.AddTrack(2, UnitKind.Building, 40, "B", "Depot", "", "depot", "y", ""), m = -1;
+                for (int i = 0; i <= 2400; i++)
+                {
+                    float t = i * .05f; w.SetClock(t); w.AddSample(a, new Vec3(200 * t, 6000, 0), Euler(0, 90, 0), 0); w.AddSample(b, new Vec3(12000, 0, 0), Quat.Identity, t >= 62 && t < 100 ? SampleFlags.Disabled : 0); if (i == 1240) w.MarkDestroyed(b);
+                    if (i == 600) { m = w.AddTrack(3, UnitKind.Missile, 4, "", "ALND-4", "", "nuke", "x", ""); w.SetLinks(m, a, -1); }
+                    if (i >= 600 && i < 1200) w.AddSample(m, new Vec3(6000 + 200 * (t - 30), 6000 - 6000 * (t - 30) / 30, 0), Euler(-45, 90, 0), 0);
+                    if (i == 1200) { w.AddDetonation(new Detonation { Missile = m, Place = new Vec3(12000, 3, 0), Normal = new Vec3(0, 1, 0), Armed = armed, HitGround = true }); w.MarkRemoved(m); } if (i == 1230) w.AddRazed(new Vec3(12100, 1, 20));
+                }
+                return file;
+            }
+            var r = ReplayFile.Load(new MemoryStream(Bomb(true).ToArray())); Check(r.Format == 9 && r.Detonations.Count == 1 && r.Razed.Count == 2 && r.Complete, "detonations and fallen houses are in the file");
+            var d = r.Detonations[0]; Check(d.Armed && d.HitGround && !d.HitArmor && Math.Abs(d.T - 60) < .06f && Vec3.Distance(d.Place, new Vec3(12000, 3, 0)) < .01f && r.Tracks[d.Missile].ModelKey == "nuke", "with everything about them"); Check(r.Razed[0].T == 0 && Math.Abs(r.Razed[1].T - 61.5f) < .06f, "and when");
+            var depot = r.Tracks[1]; Check(!depot.LiesAt(61) && depot.LiesAt(63) && depot.LiesAt(90) && !depot.LiesAt(105), "a building that is repaired stands again");
+            var study = Analysis.Of(r); var shot = study.Shots.Single(); shot.Burst = d.T; shot.BurstAt = d.Place; shot.Yield = 2e7f; var view = Strike.Of(shot, shot.Yield);
+            Check(view != null && view.Room > 1900 && view.Room < 3000 && view.To > d.T + 17, "seen from far away, for long"); view.Choose(new Vec3(5, 0, 0), (x, y) => true); Check(Vec3.Distance(view.Place(60, view.Side, 1), d.Place) > 1900, "outside the fireball");
+            Check(view.Blow(61, 3200) == 0 && view.Blow(69.5f, 3200) > .3f, "the blow comes with the shock wave");
+            foreach (var star in new[] { null, r.Tracks[0] })
+            {
+                var film = Director.Plan(r, study, new DirectorOptions { Dynamic = true, Impact = true, Star = star }); var at = film.Where(c => c.Start <= 59.5f && c.End > 75).ToList(); Check(at.Count == 1 && at[0].Camera == CameraKind.Impact && at[0].Shot == shot, "the director stays with a nuclear explosion");
+                for (int i = 1; i < film.Count; i++) if (Math.Abs(film[i].Start - film[i - 1].End) > .02f) Check(false, $"no gap in the film at {film[i].Start:0.0}");
+            }
+            Check(!ReplayFile.Load(new MemoryStream(Bomb(false).ToArray())).Detonations[0].Armed, "a warhead that only breaks is told apart");
+        }
+        // A sound file of the player's own.
+        {
+            string path = Path.GetTempFileName(); using (var o = new BinaryWriter(File.Create(path))) { void W(string t) => o.Write(System.Text.Encoding.ASCII.GetBytes(t)); W("RIFF"); o.Write(36 + 8); W("WAVE"); W("LIST"); o.Write(2); o.Write((short)0); W("fmt "); o.Write(16); o.Write((short)1); o.Write((short)2); o.Write(44100); o.Write(176400); o.Write((short)4); o.Write((short)16); W("data"); o.Write(8); foreach (short v in new short[] { 16384, 16384, -32768, 0 }) o.Write(v); }
+            var wave = WaveFile.Load(path, out int rate); Check(rate == 44100 && wave.Length == 2 && Math.Abs(wave[0] - .5f) < 1e-4 && Math.Abs(wave[1] + .5f) < 1e-4, "a WAV file is read"); File.WriteAllText(path, "hello there, not a sound"); bool refused = false; try { WaveFile.Load(path, out _); } catch (Exception) { refused = true; } Check(refused, "and something else is refused"); File.Delete(path);
+        }
         double Skew(float[] v, out double crest) { double m = v.Average(x => (double)x), sd = Math.Sqrt(v.Average(x => (x - m) * (x - m))); crest = v.Max(x => Math.Abs(x)) / sd; return v.Average(x => Math.Pow((x - m) / sd, 3)); }
         // What tells a crackle from wind: sharp peaks to one side, far above the rest.
         foreach (bool distant in new[] { false, true }) Check(Skew(Noise.Crackle(24000, 9f, distant, 61), out double tall) > .8 && tall > 7, "the afterburner crackles" + (distant ? " from afar" : "")); Check(Math.Abs(Skew(Noise.Wind(24000, 9f, 1), out _)) < .4, "and wind does not");

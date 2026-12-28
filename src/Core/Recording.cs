@@ -79,6 +79,13 @@ namespace Debrief.Core
         public Vec3 Place;
     }
 
+    /// <summary>A warhead that went off exactly here, as the game told every player in the match. Only in recordings from 0.9.0 on.</summary>
+    public struct Detonation { public float T; /// <summary>The track of the missile or bomb, or -1.</summary>
+        public int Missile; public Vec3 Place, Normal; public bool Armed, HitArmor, HitGround; }
+
+    /// <summary>One of the houses that belong to the map and to nobody, and when it came down.</summary>
+    public struct Razed { public float T; public Vec3 Place; }
+
     public struct Pose
     {
         public Vec3 Pos;
@@ -90,6 +97,14 @@ namespace Debrief.Core
     /// <summary>One recorded thing: who it was and everywhere it went.</summary>
     public sealed class Track
     {
+        /// <summary>Whether a building lies in ruins. They can be repaired, and then stand again.</summary>
+        public bool LiesAt(float t)
+        {
+            if (!(t >= DestroyedAt)) return false;
+            for (int i = Samples.Count - 1; i >= 0 && Samples[i].T > DestroyedAt + 1f; i--) if (Samples[i].T <= t) return (Samples[i].Flags & SampleFlags.Disabled) != 0;
+            return true;
+        }
+
         public int Index;
         public uint GameId;
         public UnitKind Kind;
@@ -325,6 +340,11 @@ namespace Debrief.Core
         /// <summary>In order of time.</summary>
         public readonly List<Tracer> Tracers = new List<Tracer>();
         public readonly List<Burning> Fires = new List<Burning>();
+        /// <summary>Which version of the file it came from.</summary>
+        public int Format = ReplayFile.FormatVersion;
+        /// <summary>In order of time. From format 9 on every explosion of a warhead is in here, and before that none.</summary>
+        public readonly List<Detonation> Detonations = new List<Detonation>();
+        public readonly List<Razed> Razed = new List<Razed>();
         /// <summary>In order of time. Empty for recordings from before 0.7.5.</summary>
         public readonly List<Flare> Flares = new List<Flare>();
         /// <summary>In order of time. Empty for recordings from before 0.7.4.</summary>

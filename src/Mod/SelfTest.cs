@@ -20,7 +20,7 @@ namespace Debrief
         /// controls, takes pictures, writes a report, and closes the game. Any key or mouse button stops it. The player's settings and
         /// recordings stay as they were.
         /// </summary>
-        internal sealed class SelfTest : MonoBehaviour, ILogListener
+        internal sealed partial class SelfTest : MonoBehaviour, ILogListener
         {
             private const float PictureWide = 1280f;
             private static readonly CameraKind[] kinds = { CameraKind.Chase, CameraKind.Nose, CameraKind.Flyby, CameraKind.Free, CameraKind.Wing, CameraKind.Front, CameraKind.Cockpit, CameraKind.TV, CameraKind.Canopy };
@@ -30,7 +30,7 @@ namespace Debrief
             private Theater t; private ConfigFile config; private Dictionary<ConfigDefinition, object> settings;
             private string folder, replays, step = "waiting for the main menu"; private StreamWriter report;
             private readonly List<string> wanted = new List<string>(); private readonly List<Look> looks = new List<Look>();
-            private bool quit = true, record = true, full = true, sound, background; private float minutes = 25f, began, volume;
+            private bool quit = true, record = true, full = true, nuclear, sound, background; private float minutes = 25f, began, volume;
             private readonly Queue<(string Name, IEnumerator Work)> jobs = new Queue<(string, IEnumerator)>(); private readonly Stack<IEnumerator> stack = new Stack<IEnumerator>();
             private int passed, failed, pictures; private bool over, stopping, bare; private readonly List<string> failures = new List<string>();
             private readonly object gate = new object(); private readonly List<(bool Ours, string Text)> errors = new List<(bool, string)>();
@@ -64,6 +64,7 @@ namespace Debrief
                     else if (key == "quit") quit = yes;
                     else if (key == "record") record = yes;
                     else if (key == "full") full = yes;
+                    else if (key == "nuclear") nuclear = yes;
                     else if (key == "sound") sound = yes;
                     else if (key == "minutes") minutes = Mathf.Clamp(float.Parse(value, CultureInfo.InvariantCulture), 1f, 60f);
                     else if (key == "look")
@@ -218,7 +219,7 @@ namespace Debrief
             /// <summary>Runs after every job, also when that broke off: settings back, replay closed, back to the main menu.</summary>
             private IEnumerator Tidy()
             {
-                Restore(); bare = false; bool was = t.Active;
+                Restore(); bare = false; Stage.Flows = false; bool was = t.Active;
                 if (was) t.Close();
                 t.launch = null; t.picker = false; yield return null;
                 if (was) { Check(Time.timeScale > 0f, "Time runs again after closing", "pace " + Time.timeScale); Check(!Patches.CameraHeld, "The game has its camera back"); }
@@ -237,6 +238,7 @@ namespace Debrief
                 yield return Wait(8f); Errors("while opening"); Reset(); t.begun = true;
                 Check(t.puppets.StandIns == 0, "Every unit has its real model", t.puppets.StandIns + " plain shapes");
                 foreach (var l in looks.Where(l => row.Title.IndexOf(l.Recording, StringComparison.OrdinalIgnoreCase) >= 0)) yield return LookAt(l);
+                if (nuclear) { nuclear = false; yield return Nuclear(row); yield break; }
                 if (!full) yield break;
                 Reset(); var k = t.rig.Subject; if (k == null) { Check(false, "There is something to follow"); yield break; }
                 float at = Flying(k); Note("following " + k.TypeLabel + " at " + at.ToString("0.0") + " s");

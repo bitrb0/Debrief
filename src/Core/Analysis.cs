@@ -15,6 +15,8 @@ namespace Debrief.Core
         public float RangeAtLaunch = float.NaN, ShooterSpeed = float.NaN, ShooterAltitude = float.NaN;
         public float ClosestApproach = float.NaN, ClosestAt = float.NaN, TopSpeed;
         public ShotResult Result;
+        /// <summary>For a nuclear weapon that went off: when, where, and how strong in kilograms of TNT. NaN for everything else.</summary>
+        public float Burst = float.NaN, Yield = float.NaN; public Vec3 BurstAt; public bool Nuclear => !float.IsNaN(Burst);
         /// <summary>From here on there is room for a camera behind the weapon that does not touch the shooter.</summary>
         public float Clear;
         /// <summary>When its motor stops, as far as the recorded speeds tell. After that it has no smoke and is only a dot in the sky.

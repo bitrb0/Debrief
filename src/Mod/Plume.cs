@@ -47,18 +47,24 @@ namespace Debrief
         /// <summary>Only the skin of the cone and not its inside, like the vapor around an aircraft near the speed of sound.</summary>
         public bool Hollow { set => hollow = value; }
         private bool hollow;
+        /// <summary>
+        /// When each puff leaves, for smoke that comes by the metre. The game draws such a trail as one long ribbon from puff to puff, each a little
+        /// fainter or wider than the last. With the puffs only a few metres apart, those differences turn into stripes across the trail.
+        /// </summary>
+        private readonly float[] leaves;
 
         /// <param name="source">The effect on the look-alike. It is moved out of it, so that smoke outlives the aircraft.</param>
         /// <param name="attached">True for flames that stay with the aircraft, false for smoke that stays behind in the air.</param>
         /// <param name="carried">Smoke that leaves with the speed of the missile and is then slowed by the air.</param>
-        public Plume(ParticleSystem source, Transform nozzle, Transform body, Transform air, Track track, float rate, bool attached, bool carried, Func<float, float, Puff> emit, bool swept = false)
-            : this(source, nozzle, body, air, track.At, track.Start, Mathf.Min(track.LastSample, track.End), track.Index, rate, attached, carried, emit, 0f, swept) { }
+        public Plume(ParticleSystem source, Transform nozzle, Transform body, Transform air, Track track, float rate, bool attached, bool carried, Func<float, float, Puff> emit, bool swept = false, float gap = 0f)
+            : this(source, nozzle, body, air, track.At, track.Start, Mathf.Min(track.LastSample, track.End), track.Index, rate, attached, carried, emit, 0f, swept, gap) { }
 
         /// <param name="path">Where the thing that smokes is at any moment.</param>
         /// <param name="lasts">The longest a puff lives, when that is longer than the effect itself says.</param>
         /// <param name="swept">For vapor that the air carries off: the game points the effect against the way the aircraft flies, whichever way its nose points.</param>
+        /// <param name="gap">Metres between two puffs, for smoke that does not come at a steady rate.</param>
         /// <param name="salt">Any number of its own, so that no two plumes look the same.</param>
-        public Plume(ParticleSystem source, Transform nozzle, Transform body, Transform air, Func<float, Core.Pose> path, float from, float until, int salt, float rate, bool attached, bool carried, Func<float, float, Puff> emit, float lasts = 0f, bool swept = false)
+        public Plume(ParticleSystem source, Transform nozzle, Transform body, Transform air, Func<float, Core.Pose> path, float from, float until, int salt, float rate, bool attached, bool carried, Func<float, float, Puff> emit, float lasts = 0f, bool swept = false, float gap = 0f)
         {
             this.path = path; this.from = from; this.until = until; this.salt = salt; this.emit = emit; this.attached = attached; this.carried = carried; this.swept = swept;
             offset = body.InverseTransformPoint(nozzle.position); direction = body.InverseTransformDirection(source.transform.forward);
@@ -73,7 +79,13 @@ namespace Debrief
             for (int i = 0; i < colors.Length; i++) colors[i] = tint.Evaluate(0, i / (colors.Length - 1f));
             longest = Mathf.Clamp(Mathf.Max(life.Most, lasts), 0.05f, 40f);
             this.rate = Mathf.Clamp(rate, 0.5f, Mathf.Min(200f, 1500f / longest));
-            puffs = new Left[Mathf.CeilToInt(this.rate * longest) + 2];
+            if (gap > 0f)
+            {
+                var times = new System.Collections.Generic.List<float> { from }; float gone = 0f; const float step = 0.02f;
+                for (float t = from; t < until && times.Count < 2000; t += step) if ((gone += path(t).Vel.Length * step) >= gap) { gone = 0f; times.Add(t); }
+                leaves = times.ToArray();
+            }
+            puffs = new Left[leaves != null ? leaves.Length + 1 : Mathf.CeilToInt(this.rate * longest) + 2];
             for (int i = 0; i < puffs.Length; i++) puffs[i].Number = int.MinValue;
             shown = new ParticleSystem.Particle[puffs.Length];
             main.simulationSpace = ParticleSystemSimulationSpace.World; main.maxParticles = puffs.Length; main.playOnAwake = false;
@@ -110,11 +122,16 @@ namespace Debrief
             if (!visible) { visible = true; system.gameObject.SetActive(true); }
             if (Shimmers) { int on = GameBridge.UnderClouds; if (on < 0) on = layer; if (system.gameObject.layer != on) system.gameObject.layer = on; }
             int newest = Mathf.FloorToInt(t * rate), oldest = Mathf.Max(0, Mathf.FloorToInt((t - longest) * rate) + 1), n = 0;
+            if (leaves != null)
+            {
+                newest = Array.BinarySearch(leaves, t); if (newest < 0) newest = ~newest - 1;
+                oldest = Array.BinarySearch(leaves, t - longest); if (oldest < 0) oldest = ~oldest;
+            }
             Core.Pose now = attached ? path(t) : default; var stands = Quaternion.identity;
             if (attached) { var rot = U.Q(now.Rot); var flies = U.V(now.Vel); stands = (swept && flies.sqrMagnitude > 1f ? Quaternion.LookRotation(-flies, rot * Vector3.up) : rot * facing) * shape; }
             for (int k = oldest; k <= newest && n < shown.Length; k++)
             {
-                float left = k / rate, age = t - left;
+                float left = leaves != null ? leaves[k] : k / rate, age = t - left;
                 if (left < from || left > end) continue;
                 uint seed = (uint)k * 2654435761u + (uint)salt * 40503u; seed ^= seed >> 15; seed *= 2246822519u; seed ^= seed >> 13;
                 float chance = (seed & 0xFFFF) / 65535f, chance2 = (seed >> 16) / 65535f;

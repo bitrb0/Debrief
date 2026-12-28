@@ -151,8 +151,35 @@ namespace Debrief.Core
                 float free = (i + 1 < cuts.Count ? cuts[i + 1].Start : rec.Duration) - c.End; if (free < 3f) continue;
                 c.End += free < 8f ? free : 5.5f; cuts[i] = c;
             }
+            Nuclear(rec, analysis, cuts, o, Star);
             if (!o.Flying && o.Star == null) return cuts;
             return FillGaps(rec, analysis, cuts, o, o.Star != null ? rec.Tracks.Where(k => Star(k) && k.Samples.Count > 0).OrderBy(k => k.Start).ToList() : null);
+        }
+
+        /// <summary>Nothing goes before a nuclear explosion. Whatever was planned for that time makes way.</summary>
+        private static void Nuclear(Recording rec, Analysis analysis, List<Cut> cuts, DirectorOptions o, Func<Track, bool> star)
+        {
+            float free = 0f;
+            foreach (var s in analysis.Shots.Where(s => s.Nuclear && s.Weapon.Samples.Count > 1).OrderBy(s => s.Burst))
+            {
+                if (s.Burst < free || !o.Kills) continue;   // a second one while the first is on screen is in the same picture, or close to it
+                if (o.Star != null && !star(s.Shooter) && !rec.Tracks.Any(k => star(k) && k.ExistsAt(s.Burst) && Vec3.Distance(k.At(s.Burst).Pos, s.BurstAt) < 40000f)) continue;
+                var view = Strike.Of(s, s.Yield); float end = Math.Min(rec.Duration, view.To), from = Math.Max(free, Math.Min(s.Burst, view.From - 1.5f)), ride = o.Missiles ? Math.Max(Math.Max(free, s.Clear), from - 6f) : from; if (from - ride < Analysis.ShortestRide) ride = from;
+                Clear(cuts, ride, end); if (ride < from) cuts.Add(new Cut { Start = ride, End = from, Camera = CameraKind.Chase, Subject = s.Weapon });
+                cuts.Add(new Cut { Start = from, End = end, Camera = CameraKind.Impact, Subject = s.Weapon, Shot = s }); free = end;
+            }
+            cuts.Sort((a, b) => a.Start.CompareTo(b.Start));
+        }
+
+        /// <summary>Makes room in a plan. What is left of a shot and too short to understand goes as well.</summary>
+        private static void Clear(List<Cut> cuts, float from, float to)
+        {
+            for (int i = cuts.Count - 1; i >= 0; i--)
+            {
+                var c = cuts[i]; if (c.End <= from || c.Start >= to) continue; cuts.RemoveAt(i);
+                var before = c; before.End = from; if (from - c.Start >= 2f) cuts.Add(before);
+                var after = c; after.Start = to; if (c.End - to >= 2f && c.Camera != CameraKind.Impact) cuts.Add(after);
+            }
         }
 
         /// <summary>How a shot is shown: by the crew on the ground, riding along with the missile, with the shooter and then the hit from close by, or not at all.</summary>
@@ -213,7 +240,9 @@ namespace Debrief.Core
                 if (s.Shooter == k && s.Launch > from && s.Launch < to) sum += 2.5f;
                 if (s.Target == k && s.Launch < to && s.End > from) sum += s.End < to + 4f ? 3f : 1f;
             }
-            foreach (var g in rec.Tracers) { if (g.Start > to) break; if (g.Shooter == k.Index && g.Start > from) { sum += 2.5f; break; } }
+            // They are in order, and a long match has tens of thousands.
+            int low = 0; for (int high = rec.Tracers.Count; low < high;) { int middle = (low + high) / 2; if (rec.Tracers[middle].Start > from) high = middle; else low = middle + 1; }
+            for (; low < rec.Tracers.Count && rec.Tracers[low].Start <= to; low++) if (rec.Tracers[low].Shooter == k.Index) { sum += 2.5f; break; }
             if (!k.IsFlyer) return sum;
             float near = 8000f;
             foreach (var e in rec.Tracks) if (e.IsFlyer && e.Side != k.Side && e.AliveAt(mid)) near = Math.Min(near, Vec3.Distance(k.At(mid).Pos, e.At(mid).Pos));

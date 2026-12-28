@@ -10,7 +10,7 @@ namespace Debrief
     /// </summary>
     internal sealed class Effects
     {
-        private sealed class Blast { public float T, Size; public Vector3 At; public GameObject Fire, Smoke; public Material FireLook, SmokeLook; public Light Light; public string ModelKey; public Explosion Real, Spray; public Plume Fall; public Track Shell; public GameObject Effect, Water; public Vector3 Spot, Surface, Way; public Quaternion Facing; public bool Tried, Dud; }
+        private sealed class Blast { public float T, Size; public Vector3 At; public GameObject Fire, Smoke; public Material FireLook, SmokeLook; public Light Light; public string ModelKey; public Explosion Real, Spray; public Plume Fall; public Track Shell; public GameObject Effect, Water; public Vector3 Spot, Surface, Way; public Quaternion Facing; public bool Tried, Dud; public Detonation? Exact; public float Lasts = 40f, Yield; }
 
         private const int Points = 48;
         private readonly GameObject root = new GameObject("Debrief effects");
@@ -28,6 +28,9 @@ namespace Debrief
         private readonly Fires fires;
         private readonly Splashes splashes; private readonly Flares flares;
         /// <summary>Units whose damage was recorded, so that nothing has to be made up for them.</summary>
+        /// <summary>What is left on the ground.</summary>
+        public Scars Scars { get; }
+        private readonly List<object> holes, noHoles = new List<object>(); private bool holed; private bool Big(Blast b) => b.Yield >= 2e5f || b.Real != null && b.Real.Towers;
         private readonly HashSet<int> told = new HashSet<int>();
         private Vector3 lastEye; private float lastTime = -1;
 
@@ -58,16 +61,44 @@ namespace Debrief
             {
                 if (k.Samples.Count == 0) continue;
                 float t = k.DestroyedAt;
+                // Where a warhead went off is known exactly in newer recordings, and a missile that merely disappeared was never one.
+                if (k.Kind == UnitKind.Missile && rec.Format >= 9) continue;
                 if (k.Kind == UnitKind.Missile) { if (float.IsNaN(t)) t = k.RemovedAt; }
                 if (float.IsNaN(t)) continue;
                 // Newer recordings hold every effect the game made when something was destroyed, so nothing is made up on top of that.
                 if (k.Kind != UnitKind.Missile && (told.Contains(k.Index) || rec.Fires.Count > 0)) continue;
                 blasts.Add(new Blast { T = t, At = U.V(k.At(Mathf.Min(t, k.LastSample)).Pos), Size = k.Kind == UnitKind.Missile ? 9f : Mathf.Clamp(k.Size * 1.3f, 8f, 90f), ModelKey = k.Kind == UnitKind.Missile ? k.ModelKey : "", Dud = k.FellUnexploded, Shell = k, Way = k.Kind == UnitKind.Missile ? U.V(k.At(Mathf.Max(k.Start, Mathf.Min(t, k.LastSample) - 0.15f)).Vel) : Vector3.zero });
             }
+            foreach (var d in rec.Detonations)
+            {
+                var k = d.Missile >= 0 && d.Missile < rec.Tracks.Count ? rec.Tracks[d.Missile] : null;
+                blasts.Add(new Blast { T = d.T, At = U.V(d.Place), Size = 9f, ModelKey = k != null ? k.ModelKey : "", Dud = !d.Armed, Shell = k, Exact = d, Way = k != null && k.Samples.Count > 0 ? U.V(k.At(Mathf.Clamp(d.T - 0.15f, k.Start, k.LastSample)).Vel) : Vector3.zero });
+            }
+            Scars = new Scars(world); world.position = GameBridge.Origin; holes = GameBridge.Holes(); if (holes.Count > 0) GameBridge.SetHoles(noHoles); int big = 0;
+            foreach (var b in blasts)
+                try
+                {
+                    if (b.ModelKey != "" && puppets.Models.TryGetValue(b.ModelKey, out var m)) b.Yield = GameBridge.Yield(m);
+                    if (!Choose(b)) continue; b.Lasts = Explosion.LastsOf(b.Effect); if (b.Yield >= 2e5f) big++; if (!b.Dud) Scars.Add(b.Effect, b.T, b.Spot);
+                }
+                catch (System.Exception e) { Plugin.Log.LogWarning("One explosion was not looked at: " + e.Message); }
+            try { Scars.Begin(); } catch (System.Exception e) { Plugin.Log.LogWarning("No burnt land: " + e); }
+            try { Ruins = new Ruins(rec, puppets, world, new List<(float, Vector3, float)>(Nuclear())); } catch (System.Exception e) { Plugin.Log.LogWarning("Buildings stay up: " + e); }
+            if (big > 0) Plugin.Log.LogInfo("Nuclear explosions: " + big + ".");
         }
+
+        /// <summary>The nuclear explosions, with what the weapon was called and where it went off on the map.</summary>
+        public IEnumerable<(float T, Vector3 At, float Yield)> Nuclear() { foreach (var b in blasts) if (Big(b) && !b.Dud) yield return (b.T, b.At, b.Yield); }
+        /// <summary>Tells the cameras and the director about them.</summary>
+        public void Tell(Analysis analysis) { foreach (var b in blasts) if (b.Yield >= 2e5f && !b.Dud && b.Shell != null) foreach (var s in analysis.Shots) if (s.Weapon == b.Shell) { s.Burst = b.T; s.BurstAt = U.V(b.At); s.Yield = b.Yield; } }
+        public string Smoke() { foreach (var b in blasts) if (Big(b) && b.Real != null) return b.Real.Smoke(); return ""; }
+        /// <summary>The buildings that come down.</summary>
+        public Ruins Ruins { get; private set; }
 
         public void Destroy()
         {
+            try { Ruins?.Destroy(); } catch (System.Exception e) { Plugin.Log.LogError(e); }
+            Scars?.Destroy(); try { if (holed || holes.Count > 0) GameBridge.SetHoles(holes); } catch (System.Exception e) { Plugin.Log.LogWarning("The holes in the clouds were not put back: " + e.Message); }
             foreach (var b in blasts) { b.Real?.Destroy(); b.Spray?.Destroy(); b.Fall?.Destroy(); }
             guns.Destroy(); fires.Destroy(); splashes?.Destroy(); flares?.Destroy(); if (world != null) Object.Destroy(world.gameObject);
             Object.Destroy(root); Object.Destroy(glow); Object.Destroy(quad); Object.Destroy(lineLook);
@@ -134,27 +165,36 @@ namespace Debrief
                 float far = cam != null ? Vector3.Distance(cam.transform.position, buffer[0]) * 0.0012f * U.Closer : 0f;
                 line.startWidth = Mathf.Max(missile ? 0.8f : wreck ? 3f : 0.25f, Mathf.Min(far, 12f)); line.endWidth = missile ? line.startWidth * 4f : line.startWidth;
             }
-            watch.Restart();
+            watch.Restart(); open.Clear(); try { Scars.Show(t); } catch (System.Exception e) { if (scarred++ < 3) Plugin.Log.LogWarning("Scorch marks: " + e); }
+            try { Ruins?.Show(t, eye); } catch (System.Exception e) { if (scarred++ < 3) Plugin.Log.LogWarning("Ruins: " + e); }
             foreach (var b in blasts)
             {
                 bool real = Real(b, t, eye);
                 if (!real) { b.Real?.Show(-1f); b.Spray?.Show(-1f); }
                 if (b.Dud) { b.Fall?.Show(t, origin); continue; }
                 Draw(b, real ? -1f : t, origin, cam);
+                // The hole in the clouds stays longer than anything else.
+                if (b.Real != null && t >= b.T && t < b.T + 400f && b.Real.Hole(t - b.T) is object hole) open.Add(hole);
             }
+            if (open.Count > 0 || holed) { holed = open.Count > 0; try { GameBridge.SetHoles(open); } catch (System.Exception e) { if (scarred++ < 3) Plugin.Log.LogWarning("Holes in the clouds: " + e.Message); } }
         }
 
         /// <summary>Builds one explosion that is about to be seen, so that the picture does not stop when it goes off.</summary>
         public bool Ahead(float t)
         {
+            // A mushroom cloud has to be played through once before it can be shown, and it is seen from anywhere.
+            foreach (var b in blasts)
+                if (Big(b) && !b.Dud && b.T > t - b.Lasts && b.T < t + 45f) { if (b.Real == null && !(b.Tried && b.Effect == null)) { if (Build(b)) b.Real.Show(-1f); return true; } if (b.Real != null && b.Real.Ahead(5)) return true; }
             foreach (var b in blasts) if (b.Real == null && !(b.Tried && b.Effect == null) && b.T > t && b.T < t + 8f && (b.At - lastEye).sqrMagnitude * U.Closer * U.Closer < 2.25e8f) { if (Build(b)) b.Real.Show(-1f); return true; }
             return fires.Ahead(t, lastEye);
         }
 
+        private readonly List<object> open = new List<object>(); private int scarred;
+
         private bool Build(Blast b)
         {
             if (!Choose(b)) return false;
-            try { b.Real = new Explosion(b.Effect, puppets.Shelf, world, b.Spot, b.Facing, (uint)(b.T * 1000f)); if (b.Dud) b.Fall = Falling(b); if (b.Water != null) b.Spray = new Explosion(b.Water, puppets.Shelf, world, b.Surface, Quaternion.identity, (uint)(b.T * 1000f) + 77u); }
+            try { b.Real = new Explosion(b.Effect, puppets.Shelf, world, b.Spot, b.Facing, (uint)(b.T * 1000f), b.Yield > 200f ? b.Yield * 1e-6f : 0f, age => rec.Skies.Count > 0 ? U.V(rec.SkyAt(b.T + age).Wind) : GameBridge.Wind); if (b.Dud && b.Shell != null) b.Fall = Falling(b); if (b.Water != null) b.Spray = new Explosion(b.Water, puppets.Shelf, world, b.Surface, Quaternion.identity, (uint)(b.T * 1000f) + 77u); }
             catch (System.Exception e) { b.Effect = null; Plugin.Log.LogWarning("Using a simple explosion: " + e.Message); return false; }
             b.Spray?.Show(-1f); return true;
         }
@@ -168,16 +208,16 @@ namespace Debrief
             float age = t - b.T;
             // The smoke of a missile that was shot down hangs in the air for a long time.
             if (b.Dud) age = Lingering(age);
-            if (age < 0 || age > 40f) { b.Real?.Show(-1f); b.Spray?.Show(-1f); return b.Real != null; }
+            if (age < 0 || age > b.Lasts) { b.Real?.Show(-1f); b.Spray?.Show(-1f); return b.Real != null; }
             if (b.Real == null)
             {
-                if ((b.At - eye).sqrMagnitude * U.Closer * U.Closer > 2.25e8f) return false;
+                if (!Big(b) && (b.At - eye).sqrMagnitude * U.Closer * U.Closer > 2.25e8f) return false;
                 // Right after a jump there can be dozens to make at once. The ones that are nearly over can wait a few frames.
                 if (age > 0.3f && Busy && !b.Tried) return true;
                 if (!Build(b)) return false;
             }
             if (age > 0.3f && Busy && !b.Real.Follows(age)) return true;
-            b.Real?.Show(age); b.Spray?.Show(age);
+            b.Real?.Show(age, eye + world.position); b.Spray?.Show(age);
             return b.Real != null;
         }
 
@@ -217,7 +257,7 @@ namespace Debrief
             if (b.ModelKey == "") from = Borrowed(b.Size);
             // Shot down before the warhead was armed: the missile only breaks, and that has a small effect of its own.
             if (b.Dud) { b.Effect = GameBridge.Blast(from, "fizzleEffect"); b.Spot = b.At; b.Facing = b.Way.sqrMagnitude > 1f ? Quaternion.LookRotation(b.Way) : Quaternion.identity; return b.Effect != null; }
-            Vector3 at = b.At + world.position; Vector3 up = Vector3.up;
+            Vector3 at = b.At + world.position; Vector3 up = Vector3.up; if (b.Exact is Detonation d) return Exactly(b, d, from, at);
             bool ground = Physics.Raycast(at + Vector3.up * 25f, Vector3.down, out var hit, 40f, ~0, QueryTriggerInteraction.Ignore) && hit.rigidbody == null && hit.point.y > world.position.y + 0.5f;
             bool low = ground && at.y - hit.point.y < 8f; float water = GameBridge.Water(at) - world.position.y, over = b.At.y - water;
             bool under = !low && over < 0.1f;
@@ -230,6 +270,18 @@ namespace Debrief
             b.Facing = under ? Quaternion.identity : Quaternion.LookRotation(!low && b.Way.sqrMagnitude > 1f ? b.Way : up);
             // A burst just above the water also whips up the surface. How close that is depends on the warhead.
             if (!ground && !under && from != null && over > 1f && over < Mathf.Pow(Mathf.Max(0f, GameBridge.Yield(from)), 0.3333f) * 2f) b.Water = GameBridge.Blast(from, "waterSurfaceEffect");
+            return b.Effect != null;
+        }
+
+        /// <summary>The same choice as the game made, from the same numbers.</summary>
+        private bool Exactly(Blast b, Detonation d, GameObject from, Vector3 at)
+        {
+            if (from == null) return false; float water = GameBridge.Water(at), sea = world.position.y, near = Mathf.Pow(Mathf.Max(0f, b.Yield), 0.3333f) * 2f; var normal = U.V(d.Normal); b.Surface = new Vector3(b.At.x, water - sea, b.At.z);
+            if (at.y < water + 0.1f) { b.Effect = GameBridge.Blast(from, "underwaterEffect"); b.Spot = b.Surface; b.Facing = Quaternion.identity; return b.Effect != null; }
+            b.Effect = (d.HitArmor ? GameBridge.Blast(from, "armorEffect") : null) ?? (d.HitGround ? GameBridge.Blast(from, "terrainEffect") : null) ?? GameBridge.Blast(from, "airEffect") ?? GameBridge.Blast(from, "terrainEffect") ?? GameBridge.Blast(from, "armorEffect");
+            b.Spot = b.At; b.Facing = normal.sqrMagnitude > 1e-4f ? Quaternion.LookRotation(normal) : Quaternion.identity;
+            bool land = d.HitGround || Physics.Linecast(at, at - Vector3.up * near, out var hit, GameBridge.GroundLayers, QueryTriggerInteraction.Ignore) && hit.point.y > sea;
+            if (!land && at.y < sea + near && at.y > sea + 1f) b.Water = GameBridge.Blast(from, "waterSurfaceEffect");
             return b.Effect != null;
         }
 

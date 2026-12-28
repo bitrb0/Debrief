@@ -18,7 +18,8 @@ namespace Debrief
             c is Transform || c is Renderer || c is MeshFilter || c is LODGroup || c is ParticleSystem || c is Light || c.GetType().Name == "UniversalAdditionalLightData";
 
         /// <param name="keep">One part that has to stay, such as the thing that plays animations.</param>
-        public static void Strip(GameObject shell, Component keep = null)
+        /// <param name="also">Says which other parts have to stay.</param>
+        public static void Strip(GameObject shell, Component keep = null, Func<Component, bool> also = null)
         {
             foreach (var screen in shell.GetComponentsInChildren<Canvas>(true))
                 if (screen != null && screen.gameObject != shell) Object.DestroyImmediate(screen.gameObject);
@@ -32,7 +33,7 @@ namespace Debrief
                     for (int i = 0; i < parts.Length; i++)
                     {
                         var c = parts[i];
-                        if (c == null || Visible(c) || c == keep) continue;
+                        if (c == null || Visible(c) || c == keep || also != null && also(c)) continue;
                         bool needed = false;
                         for (int k = 0; k < parts.Length && !needed; k++)
                             if (k != i && parts[k] != null) foreach (var n in Needs(parts[k].GetType())) needed |= n.IsInstanceOfType(c);
@@ -42,9 +43,20 @@ namespace Debrief
                 }
                 if (!more) break;
             }
-            foreach (var l in shell.GetComponentsInChildren<Light>(true)) l.enabled = false;
+            Note(shell); foreach (var l in shell.GetComponentsInChildren<Light>(true)) l.enabled = false;
             foreach (var r in shell.GetComponentsInChildren<Renderer>(true)) if (r is TrailRenderer || r is LineRenderer) r.enabled = false;
         }
+
+        private static readonly List<Renderer> hot = new List<Renderer>(); private static bool plain;
+        /// <summary>Remembers what in a copy only makes the air shimmer. That can be left out for a clear view.</summary>
+        private static void Note(GameObject shell)
+        {
+            hot.RemoveAll(r => r == null);
+            foreach (var r in shell.GetComponentsInChildren<Renderer>(true))
+                foreach (var m in r.sharedMaterials) if (m != null && (m.name.IndexOf("heat", StringComparison.OrdinalIgnoreCase) >= 0 || m.name.IndexOf("haze", StringComparison.OrdinalIgnoreCase) >= 0)) { hot.Add(r); r.forceRenderingOff = plain; break; }
+        }
+        /// <summary>Whether to leave out the shimmer of hot air.</summary>
+        public static void Plain(bool on) { if (plain == on) return; plain = on; foreach (var r in hot) if (r != null) r.forceRenderingOff = on; }
 
         /// <summary>Particle effects stay quiet until something draws them on purpose.</summary>
         public static void Quiet(GameObject shell)

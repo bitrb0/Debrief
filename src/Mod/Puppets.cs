@@ -87,11 +87,14 @@ namespace Debrief
         {
             float started = Time.realtimeSinceStartup;
             bool shifted = origin != lastOrigin; lastOrigin = origin; frame++;
+            // When the game slides its world along, it pushes this folder away as well, after a while by tens of kilometres. What is in it is then only
+            // placed to within some millimetres, a little different in every frame, and a camera inside the cabin sees that as a tremble.
+            if (root.transform.position != Vector3.zero) { root.transform.position = Vector3.zero; shifted = true; }
             foreach (var track in rec.Tracks)
             {
                 if (track.Kind == UnitKind.Building && !absent.Contains(track)) continue;   // the map's own buildings stay in place
                 if (pilots != null && pilots.Has(track)) continue;
-                bool visible = track.ExistsAt(t) && !(track.Kind == UnitKind.Building && t >= track.DestroyedAt);
+                bool visible = track.ExistsAt(t) && !(track.Kind == UnitKind.Building && track.LiesAt(t));
                 if (track.Kind == UnitKind.Missile && t > Mathf.Min(track.LastSample + 0.1f, float.IsNaN(track.DestroyedAt) || Fell(track) ? float.MaxValue : track.DestroyedAt)) visible = false;
                 if (track.Kind == UnitKind.Vehicle && track.DestroyedAt <= t)
                 {

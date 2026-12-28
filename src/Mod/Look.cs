@@ -16,7 +16,7 @@ namespace Debrief
         private const BindingFlags Any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
         private readonly GameObject host;
         private readonly object blur, focus, tone, grain, edge, split;
-        private readonly float lodBefore;
+        private object gameTone, gameEdge; private readonly float lodBefore;
         private float detailShown = float.NaN;
 
         public Look(int layer)
@@ -36,6 +36,7 @@ namespace Debrief
                 object Add(string name) { var t = Find("UnityEngine.Rendering.Universal." + name, "Unity.RenderPipelines.Universal.Runtime"); return t == null ? null : add.Invoke(effects, new object[] { t, false }); }
                 tone = Add("ColorAdjustments"); grain = Add("FilmGrain"); edge = Add("Vignette"); split = Add("ChromaticAberration");
                 host.SetActive(false);
+                if (GameBridge.LookVolume is object own) { gameTone = EffectIn(own, "ColorAdjustments"); gameEdge = EffectIn(own, "Vignette"); }
             }
             catch (Exception e) { Plugin.Log.LogWarning("Motion blur and depth of field are not available: " + (e.InnerException ?? e).Message); }
         }
@@ -61,13 +62,21 @@ namespace Debrief
                 Override(focus, "mode", f > 0.01f ? 2 : 0);   // 2 is the camera-like one
                 Override(focus, "focusDistance", Mathf.Max(0.5f, distance)); Override(focus, "aperture", Mathf.Lerp(16f, 1f, f)); Override(focus, "focalLength", Mathf.Clamp(12f / Mathf.Tan(lens * 0.5f * Mathf.Deg2Rad) * (1f + 4f * f), 1f, 300f));
             }
-            if (through != shown || Mathf.Abs(strain - strainShown) > 0.004f || strain == 0f && strainShown != 0f)
+            // The game always has dark corners, and an exposure of its own. The pilot's eye starts from those, or the picture would jump at the first bit of load.
+            if (!gun)
             {
-                bool switched = gun != (shown != Picture.Eye); shown = through; strainShown = strain;
+                if (shown != Picture.Eye) { Override(blur, "intensity", 0f); if (!film) Override(focus, "mode", 0); }
+                shown = Picture.Eye; strainShown = -1f; float eased = strain * strain * (3f - 2f * strain);
+                Override(tone, "contrast", 0f, false); Override(tone, "colorFilter", Color.white, false); Override(grain, "intensity", 0f, false); Override(split, "intensity", 0f, false);
+                Override(tone, "saturation", Mathf.Lerp(Current(gameTone, "saturation", 0f), -92f, eased), strain > 0f); Override(tone, "postExposure", Current(gameTone, "postExposure", 0f) - 0.9f * eased, strain > 0f);
+                Override(edge, "intensity", Mathf.Lerp(Current(gameEdge, "intensity", 0f), 0.72f, eased), strain > 0f); Override(edge, "smoothness", Mathf.Lerp(Current(gameEdge, "smoothness", 0.2f), 0.9f, eased), strain > 0f);
+            }
+            else if (through != shown || Mathf.Abs(strain - strainShown) > 0.004f || strain == 0f && strainShown != 0f)
+            {
+                shown = through; strainShown = strain;
                 float bright = through == Picture.Film ? 0.12f : through == Picture.Heat ? -1.5f : through == Picture.Dark ? -4.2f : 0f;
                 Override(tone, "saturation", Mathf.Lerp(movie ? -62f : gun ? -100f : 0f, gun && !movie ? -100f : -92f, strain)); Override(tone, "contrast", movie ? -14f : through == Picture.Television ? 24f : through == Picture.Heat ? 38f : 0f); Override(tone, "postExposure", bright - 0.9f * strain * strain); Override(tone, "colorFilter", movie ? new Color(0.84f, 1f, 0.88f, 1f) : through == Picture.Dark ? new Color(0.55f, 1f, 0.7f, 1f) : Color.white);
                 Override(grain, "intensity", gun ? 0.55f : 0f); Override(grain, "response", 0.5f); Override(edge, "intensity", Mathf.Lerp(gun ? 0.34f : 0f, 0.68f, strain)); Override(edge, "smoothness", Mathf.Lerp(0.55f, 0.9f, strain)); Override(split, "intensity", gun ? 0.35f : 0f);
-                if (!gun && switched) { Override(blur, "intensity", 0f); Override(focus, "mode", 0); }
             }
             // The softness of a small video picture. The game's own drawing size has to stay as it is.
             if (gun) { Override(focus, "mode", 1); Override(focus, "gaussianStart", 0f); Override(focus, "gaussianEnd", 0.1f); Override(focus, "gaussianMaxRadius", 0.55f); if (!film) Override(blur, "intensity", 0f); }
@@ -99,6 +108,13 @@ namespace Debrief
             if (p == null) return;
             p.SetValue(s, p.PropertyType.IsEnum ? Enum.ToObject(p.PropertyType, value) : value, null);
             Set(s, "overrideState", use);
+        }
+
+        /// <summary>What a camera effect is set to now.</summary>
+        private static float Current(object effect, string setting, float otherwise)
+        {
+            var s = effect?.GetType().GetField(setting, Any)?.GetValue(effect); if (s == null) return otherwise;
+            if (Prop(s.GetType(), "overrideState")?.GetValue(s, null) is bool on && !on) return otherwise; return Prop(s.GetType(), "value")?.GetValue(s, null) is float f ? f : otherwise;
         }
 
         /// <summary>One effect of a volume that the game made. What is changed there changes only that volume.</summary>

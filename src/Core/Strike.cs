@@ -15,9 +15,25 @@ namespace Debrief.Core
         /// <summary>From the target to the camera, one long.</summary>
         public Vec3 Side = new Vec3(0, 0.4f, -0.92f);
         private readonly Vec3 spot; private readonly bool still;
-        private readonly float room;
+        private readonly float room; private readonly bool nuclear; private readonly float power;
         /// <summary>How far away to stay from the blast, in metres.</summary>
         public float Room => room;
+
+        /// <summary>A nuclear weapon needs a view of its own: from kilometres away, low above the ground, and long enough to see the cloud rise and the shock wave come.</summary>
+        private Strike(Shot shot)
+        {
+            Shot = shot; nuclear = still = true; spot = shot.BurstAt; Impact = shot.Burst; From = Math.Max(shot.Clear, Impact - Lead); power = (float)Math.Pow(shot.Yield, 1.0 / 3.0);
+            room = Math.Max(900f, Math.Min(4500f, power * 8.5f)); To = Impact + Math.Max(18f, Arrives(room) + 6f); Side = new Vec3(0, 0.08f, -0.997f);
+        }
+
+        /// <summary>When the shock wave gets this far, in seconds after the explosion.</summary>
+        private float Arrives(float far) => Math.Max(0f, far - power * 0.5f) / 340f;
+        /// <summary>How hard the picture is shaken, from 0 to 1. The flash comes at once, and the blow only when the shock wave arrives.</summary>
+        public float Blow(float t, float far)
+        {
+            float since = t - Impact; if (since < 0f) return 0f; if (!nuclear) return (float)Math.Exp(-3f * since);
+            float after = since - Arrives(far); return after < 0f ? 0f : (float)Math.Exp(-0.9f * after);
+        }
 
         private Strike(Shot shot, float yield)
         {
@@ -35,6 +51,7 @@ namespace Debrief.Core
         /// <summary>Nothing for shots that did not arrive anywhere.</summary>
         public static Strike Of(Shot s, float yield)
         {
+            if (s.Nuclear) return new Strike(s);
             if (s.Target == null || s.Result == ShotResult.InFlight || s.Weapon.Samples.Count < 2 || s.Weapon.LastSample - s.Weapon.Start < 0.5f) return null;
             if (s.Result == ShotResult.Miss && (s.Target.IsFlyer || s.Target.Kind == UnitKind.Missile || !(s.ClosestApproach < 200f) || float.IsNaN(s.Weapon.DestroyedAt))) return null;
             return new Strike(s, yield);
@@ -56,7 +73,7 @@ namespace Debrief.Core
 
         public float Distance(float t)
         {
-            return room * (1f + 1.5f * Opened(t));
+            return room * (1f + (nuclear ? 0.12f : 1.5f) * Opened(t));
         }
 
         /// <summary>
@@ -74,15 +91,33 @@ namespace Debrief.Core
         /// <summary>What to point at: the target, leaning a little towards the weapon while that comes in.</summary>
         public Vec3 Aim(float t)
         {
-            var at = Middle(t); if (t >= Impact) return at;
+            var at = Middle(t);
+            // The cloud climbs, and the picture climbs with it.
+            if (nuclear) { at.Y += room * (0.06f + 0.16f * Opened(t)); if (t >= Impact) return at; }
+            if (t >= Impact) return at;
             var off = Shot.Weapon.At(t).Pos - at; float most = room * 0.22f;
             return at + off * (most / (off.Length + 250f));
+        }
+
+        /// <summary>The place for a nuclear explosion: with the wind in the back or from the side, and nothing between the camera and the foot of the cloud.</summary>
+        private void Overlook(Vec3 wind, Func<Vec3, Vec3, bool> free)
+        {
+            var comes = Shot.Weapon.At(Impact - 0.2f).Vel.Normalized; var drift = new Vec3(wind.X, 0, wind.Z).Normalized; float best = float.MinValue;
+            foreach (float up in new[] { 5f, 9f, 15f, 24f })
+                for (int i = 0; i < 24; i++)
+                {
+                    double a = i * Math.PI / 12, e = up * Math.PI / 180; var side = new Vec3((float)(Math.Sin(a) * Math.Cos(e)), (float)Math.Sin(e), (float)(Math.Cos(a) * Math.Cos(e)));
+                    float score = -0.5f * Math.Abs(Vec3.Dot(side, comes)) - 0.4f * Vec3.Dot(side, drift) - (up - 5f) * 0.03f; if (score <= best) continue;
+                    var at = spot; at.Y += 40f; if (free != null && !free(at, Place(Impact, side, 1f))) score -= 2.5f;
+                    if (score > best) { best = score; Side = side; }
+                }
         }
 
         /// <summary>Tries the places around the target and keeps the best: beside the weapon's path, a little ahead of the target, out of the smoke, with a free view.</summary>
         /// <param name="free">Whether nothing stands between two places. May be left out.</param>
         public void Choose(Vec3 wind, Func<Vec3, Vec3, bool> free)
         {
+            if (nuclear) { Overlook(wind, free); return; }
             var target = Shot.Target.At(Impact - 0.1f).Vel; bool air = Shot.Target.IsFlyer || Shot.Target.Kind == UnitKind.Missile;
             var comes = (Shot.Weapon.At(Impact - 0.2f).Vel - target).Normalized; var goes = target.Length > 3f ? target.Normalized : new Vec3(0, 0, 0);
             var drift = new Vec3(wind.X, 0, wind.Z); float blows = Math.Min(1f, drift.Length / 4f); drift = drift.Normalized;

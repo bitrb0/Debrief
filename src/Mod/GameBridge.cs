@@ -10,12 +10,12 @@ using UnityEngine.SceneManagement;
 namespace Debrief
 {
     /// <summary>
-    /// The only file that knows anything about Nuclear Option's own code. Every game class is looked up by name when the
+    /// The only place that knows anything about Nuclear Option's own code (with GameBridge.World.cs, which has the map in it). Every game class is looked up by name when the
     /// game starts, so the mod builds without the game and a renamed class switches off one feature instead of crashing.
     /// Names were checked against the game's files on 2026-12-26 (Unity 6000.3.28). Report() lists which ones were found,
     /// so a game update that breaks something shows up in the log.
     /// </summary>
-    internal static class GameBridge
+    internal static partial class GameBridge
     {
         private const BindingFlags Any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
         private static readonly Dictionary<string, Type> types = new Dictionary<string, Type>();
@@ -104,6 +104,16 @@ namespace Debrief
             // Warnings in the cockpit (0.8.3).
             Need("SoundManager", "RadarWarningMixer", "MissileAlertMixer", "InterfaceMixer"); Need("CockpitWarningLights", "lightRenderers", "terrainWarningRenderer"); Need("Radar", "RadarParameters", "checkInterval", "radarCone"); Need("RadarParams", "maxRange", "maxSignal", "minSignal"); Need("VaporEmitter", "opacity"); if (aircraft != null) Note("Aircraft.RCS", Member(aircraft, "RCS") != null);
             foreach (var n in new[] { "ARHSeeker", "SARHSeeker", "ARMSeeker", "IRSeeker", "OpticalSeeker", "OpticalSeekerCruiseMissile", "LaserSeeker" }) Need(n);
+            // Nuclear explosions, burnt ground, felled trees and houses that come down (0.9.0).
+            Need("MushroomCloud", "yield", "effectReferenceYield", "lensFlareIntensity", "lensFlare", "fireball", "cloud", "baseCloud", "stem", "updraft", "waterEffect", "cloudRings");
+            Need("Shockwave", "yieldKilotons", "groundDecal", "waterDecal", "disruptClouds", "vaporCloud", "vaporCloudEmissiveLight", "vaporCloudEmissiveFactor", "vaporCloudAlpha", "vaporCloudDetailScale");
+            Need("DecalSpawner", "decalSize", "decalMaterial", "fadeInTime", "verticalProjection", "drawBlastMap", "blastRadius"); Need("LightAnimation", "lightIntensity", "animatedLight", "intensityCurve", "colorAnimation", "lightAnchor", "verticalOffset");
+            Need("TimedDeletion", "deleteDelay"); Need("GameAssets", "scorchMarkDecal"); Note("ExposureController.RegisterBrightLight", MethodOf("ExposureController", "RegisterBrightLight") != null); Need("ExposureController", "targetExposure", "colorAdjustments");
+            Need("BlastManager", "i", "Texture", "Blasts"); Note("BlastManager.AddBlast", MethodOf("BlastManager", "AddBlast") != null); Note("BlastManager.ClearMap", MethodOf("BlastManager", "ClearMap") != null); Need("TreeRenderer", "treePositionBuffer"); Need("DetailRenderer", "DatumShifted");
+            Note("LevelInfo.RegisterCloudExplosion", MethodOf("LevelInfo", "RegisterCloudExplosion") != null); if (level != null) Note("LevelInfo.CloudExplosions", Member(level, "CloudExplosions") != null); Need("CloudExplosion", "PositionFromDatum", "StartTime", "InitialRadius", "MaxRadius", "ExpansionDuration", "CloudLight");
+            Need("MapBuilding", "destroyedPrefab", "dependentObjects", "armorProperties", "radius"); Note("MapBuilding.Destruct", MethodOf("MapBuilding", "Destruct") != null); Need("ArmorProperties", "blastArmor", "blastTolerance"); Note("Warhead.Detonate", MethodOf("Missile", "Detonate", "Warhead") != null);
+            if (building != null) foreach (var n in new[] { "wreckage", "wreckageSpawn" }) Note("Building." + n, Member(building, n) != null); if (scenery != null) Note("Scenery.destroyedPrefab", Member(scenery, "destroyedPrefab") != null);
+            Need("FragmentManager", "ejectionSpeed", "mainDebris", "castPoint", "mainCollapser", "fragments", "collapseDust", "mainDebrisAppearanceTime", "mainDebrisVerticalOffset", "mainDebrisRiseAmount", "toppleSpeed"); Need("ParticleEffectManager", "i", "globalParticleSystems");
             CanRecord = unit != null && registry != null && Member(registry, "allUnits") != null;
         }
 
@@ -921,6 +931,8 @@ namespace Debrief
         }
         /// <summary>What the player chose for the clouds in the game's graphics menu, for the log.</summary>
         public static string CloudQuality { get { if (!types.TryGetValue("PlayerSettings", out var t)) return "?"; var g = Read(t, null, "graphics"); return Read(g, "_volumetricClouds") is bool on && !on ? "simple" : Convert.ToString(Read(g, "_volumetricCloudQuality")); } }
+        /// <summary>The camera effects of the game itself: its exposure, and the dark corners that it always has.</summary>
+        public static object LookVolume => Read(cameras, CameraManager, "GetPostProcessVolume") is Component c && c != null ? c : null;
         public static int LookLayer => Read(cameras, CameraManager, "GetPostProcessVolume") is Component c && c != null ? c.gameObject.layer : 0;
         /// <summary>Reflections on metal are redrawn by the game about once a second, but not while time stands still.</summary>
         public static void RefreshReflections() { var p = Read(probes, null, "i"); if (!IsGone(p)) Read(p, "UpdateReflectionProbe"); }

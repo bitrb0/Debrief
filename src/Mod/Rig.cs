@@ -16,7 +16,7 @@ namespace Debrief
         private struct Surface { public Transform T, Upper, Lower; public Quaternion Rest, SplitRest; public float Pitch, Roll, Yaw, Servo, MaxSplit, YawSplit; public bool Flap; }
         private struct Burner { public Renderer Flame, Glow; public Material Metal; public float From, To, FlameBright, GlowBright, Heat; }
         private struct Smoke { public ParticleSystem System; public Transform Nozzle; public Func<Track, SmokePlan> Plan; }
-        private struct SmokePlan { public float Rate; public bool Attached, Carried, Swept, Shimmers, Hollow; public Func<float, float, Plume.Puff> Emit; }
+        private struct SmokePlan { public float Rate, Gap; public bool Attached, Carried, Swept, Shimmers, Hollow; public Func<float, float, Plume.Puff> Emit; }
         private struct Limb { public string Name; public bool Main; public Transform T; public Vector3 Pos; public Quaternion Rest; public Renderer[] Skin, Lost; public bool[] LostOn; public Piece Story; }
         private struct Glow { public Light Light; public float From, To; }
         private struct Wheel { public Transform T; public Quaternion Rest; public float Radius; }
@@ -508,7 +508,7 @@ namespace Debrief
                             solid = GameBridge.Value(o, "opacity"), solidVary = GameBridge.Value(o, "opacityVariation"), sizeVary = GameBridge.Value(o, "scaleVariation"), big = trail.main.startSizeMultiplier;
                         smokes.Add(new Smoke { System = trail, Nozzle = GameBridge.Place(o, "emitTransform") ?? trail.transform, Plan = k => new SmokePlan
                         {
-                            Rate = Mathf.Clamp(CruiseSpeed(k) / gap, 4f, 60f), Carried = true,
+                            Rate = Mathf.Clamp(CruiseSpeed(k) / gap, 4f, 60f), Gap = gap, Carried = true,
                             Emit = (t, chance) => t < k.Start + wait || t > k.Start + until || t > k.DestroyedAt ? default : new Plume.Puff { Alpha = solid * (1f - solidVary * chance), Size = big * (1f - sizeVary * (chance * 7f % 1f)), Speed = float.NaN, Life = float.NaN }
                         } });
                     }
@@ -565,7 +565,7 @@ namespace Debrief
             foreach (var (p, n, plan) in ready)
             {
                 if (plan.Rate <= 0.01f) continue;
-                rig.plumes.Add(new Plume(p, n, copy, air, track, plan.Rate, plan.Attached, plan.Carried, plan.Emit, plan.Swept) { Shimmers = plan.Shimmers, Hollow = plan.Hollow });
+                rig.plumes.Add(new Plume(p, n, copy, air, track, plan.Rate, plan.Attached, plan.Carried, plan.Emit, plan.Swept, plan.Gap) { Shimmers = plan.Shimmers, Hollow = plan.Hollow });
             }
             return rig;
         }

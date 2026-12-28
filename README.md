@@ -1,8 +1,8 @@
-# Debrief 0.8.4
+# Debrief 0.9.0
 
 An in-game replay mode for Nuclear Option with two modes: **Cinematic** (a clean picture with film cameras) and **Tactical** (labels, numbers and lists).
 
-New in 0.8.4: missiles show what their seeker sees, an afterburner that crackles, four new film moves, a clear sky in Tactical, light in the cabins of large aircraft, and crash views that open in time. All of this was checked outside the game and has not been seen or heard in the game yet.
+New in 0.9.0: nuclear explosions, with everything that belongs to them. The fireball, the mushroom cloud, the shock wave with its ground dust, holes in the clouds, burnt land, felled trees and collapsing buildings are all in the replay, and all of it runs backwards.
 
 ## Install
 1. You need BepInEx 5, the mod loader that Nuclear Option mods use. If other mods already work, you have it.
@@ -12,15 +12,19 @@ New in 0.8.4: missiles show what their seeker sees, an afterburner that crackles
 To remove it, delete `BepInEx/plugins/Debrief`. Recordings are in `Debrief Replays` in the game folder and are yours to delete.
 
 ## What to look at in this version
-1. Nose camera on a missile: each kind of guidance has its own picture.
-2. Missile smoke: soft puffs, no thin lines.
-3. Afterburner: single cracks behind the aircraft, little from in front. Jets without one are louder from a distance.
-4. Breathing in Nose, and muffled outside sound in Cockpit.
-5. Crashes: the picture opens at the first blow and ends on the wreck.
-6. Movie moves: from the nose, from above, from below, and from far off.
-7. Canopy camera in the Darkreach and other large aircraft: light, and screens that work.
-8. Tactical: no clouds, unless "Hide clouds in Tactical" is off.
-9. Nose display: units on every number.
+1. A nuclear explosion, forward, backward and with jumps. Nothing may stay on the map when you go back before it, or after closing.
+2. Houses and buildings that come down, and stand again when you rewind.
+3. The director stays on a nuclear explosion for about 20 seconds, from kilometres away. The sound arrives with the shock wave.
+4. Launch smoke of missiles: one closed trail without stripes.
+5. Canopy camera: no trembling, and a dim red lamp.
+6. Cockpit: the dark corners come and go softly.
+7. Breathing. To use your own sounds, put WAV files named "breath in", "breath out", "gasp" or "strain" (with a number behind it for more than one) into `Debrief Replays/Sounds`.
+8. Missile launches are quieter than jets, and the afterburner is a little louder.
+9. Tactical: "Clear view in Tactical" takes away clouds, haze and heat blur.
+
+Recordings from 0.9.0 on hold every explosion and every fallen house exactly. In older ones, what a nuclear weapon knocked down is worked out by the game's own rules.
+
+**Multiplayer:** the mod records on your own computer while you play, also as a guest. Watch the recording after you have left the match, from the main menu.
 
 ## Watching a recording
 Use the "Debrief replays" button in the main menu, or press F9 there or in any single player mission on the same map, and pick a file. It opens paused. Replays freeze time, so they do not open in multiplayer.
@@ -57,11 +61,11 @@ Current targets are only recorded from 0.5.0 on. For older files the replay goes
 
 "Lock" moves a recording to **Saved Recordings** and protects it. Recordings that are not locked are deleted when they are older than 30 days. This happens when the game starts, and the log names each file. The list says "Auto-deletes in ... days" for the last week. The button at the bottom of the list changes the number of days or turns it off. Tacview files are never deleted.
 
-The list shows which version made each recording, in red if it is not the one you have. Older recordings still open. Recordings made with 0.7.9 or later do not open in versions before 0.7.9. A file that cannot be opened says so and has no "Watch" button.
+The list shows which version made each recording, in red if it is not the one you have. Older recordings still open. Recordings made with 0.9.0 or later do not open in versions before 0.9.0. A file that cannot be opened says so and has no "Watch" button.
 
-## Known gaps in 0.8.4
+## Known gaps in 0.9.0
 - Crashes: the game lets the middle part of a broken aircraft slide on for hundreds of metres. Debrief slows it down to match the other pieces and adds a blast at the impact. The recording and the Tacview export keep what the game did.
-- Canopy camera: its place is worked out from the size of the aircraft's parts. The first time you pause a replay, this version saves one picture per aircraft in `Debrief Replays/Canopy pictures 0.8.4`, so all of them can be checked. You can delete that folder.
+- Canopy camera: its place is worked out from the size of the aircraft's parts. The first time you pause a replay, this version saves one picture per aircraft in `Debrief Replays/Canopy pictures 0.9.0`, so all of them can be checked. You can delete that folder.
 - Cloud quality follows the game's own graphics menu.
 - What a missile's seeker had in sight is not recorded. Debrief works it out from where everything was, so a lock may come or go a little earlier than it did.
 - The brightness of the cabin lamp is `CabinLight` in the settings file.

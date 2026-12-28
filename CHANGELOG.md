@@ -6,7 +6,8 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 
 | Version | Date (US Eastern) | Recording format | Main change | Result in the game |
 | --- | --- | --- | --- | --- |
-| 0.8.4 | 27 Dec 2026 | 8 | Missiles show what their seeker sees, crackling afterburner, new film moves, clear sky in Tactical | Not tested yet |
+| 0.9.0 | 28 Dec 2026 | 9 | Nuclear explosions with mushroom cloud, shock wave, burnt land and collapsing buildings, forward and in reverse | Short automatic test passed (29 of 29 checks); not yet tested by a player |
+| 0.8.4 | 27 Dec 2026 | 8 | Missiles show what their seeker sees, crackling afterburner, new film moves, clear sky in Tactical | Mostly passed; launch smoke still striped, breathing not realistic enough, the Canopy camera trembled and its lamp was too bright, dark corners in the cockpit popped in and out, missile launches louder than jets |
 | 0.8.3 | 27 Dec 2026 | 8 | Cockpit warnings, violent afterburner, formations, wide crash views, no more empty sky | Mostly passed; missile smoke still drawn as thin lines, crash view opened too late and ended on an empty field, afterburner too loud and like wind, breath like surf, film moves mostly looked like the chase camera |
 | 0.8.2 | 27 Dec 2026 | 8 | Smoother flight and film moves, pilot's breath in the nose camera, haze as in the game | Mostly passed; breathing barely audible, afterburner too tame, crackling with two aircraft taxiing, cameras followed missiles into empty sky, odd missile smoke |
 | 0.8.1 | 27 Dec 2026 | 8 | Film moves for the director, crashes that end where they happen, no crackling | Passed; film moves were choppy, sat too far away and came too often, clouds looked poor without haze, odd vapor cones and heat haze, the Canopy camera still jittered a little |
@@ -33,6 +34,22 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 **Sharing recordings:** a version opens its own recording format and all older ones, but not newer ones. Everyone watching a recording should have the version that made it, or a later one.
 
 ## Versions
+
+### 0.9.0
+- **Added:** nuclear explosions, made of the game's own parts: fireball, mushroom cloud, stem, rings of cloud, shock wave, dust that runs over the ground, holes in the clouds, flash, burnt land, felled trees and scorch marks. All of it is worked out from the time on screen, so it runs backwards, and going back or closing puts the map as it was.
+- **Build note:** compared side by side with the game's own explosion, set off in the same place. The stem of the cloud was too thin and was corrected after that test. The game clears away the oldest rubble in a big blast, Debrief keeps all of it.
+- **Added:** buildings and houses that collapse, with rising rubble, flying pieces and dust. They stand again on rewind.
+- **Added:** the recording holds the exact place, kind and moment of every explosion and every fallen house (format 9). This also works for guests in multiplayer.
+- **Added:** a camera for nuclear explosions: kilometres away, low, and long enough for the cloud to rise. The director puts it before everything else. The picture shakes when the shock wave arrives.
+- **Added:** your own breathing sounds, as WAV files in `Debrief Replays/Sounds`.
+- **Changed:** the breathing follows the flow of air through a mask, and no two breaths are the same.
+- **Changed:** "Hide clouds in Tactical" is now "Clear view in Tactical" and also takes away haze and heat blur.
+- **Changed:** missile launches are quieter, the afterburner is a little louder, and the lamp in large cabins is a dim red one.
+- **Fixed:** striped launch smoke. The game places one point of its smoke ribbon every 30 metres, and Debrief placed them by time.
+- **Fixed:** the Canopy camera trembled, because the game slid the folder with all models tens of kilometres away and rounding errors grew with it.
+- **Fixed:** dark corners in the cockpit popped in and out, because Debrief replaced the game's own setting as soon as there was any strain.
+- **Fixed:** a guest's recording could be cut in two when the match sent its mission again. It now goes on.
+- **Fixed:** planning the director's film for a very long match took many seconds.
 
 ### 0.8.4
 - **Added:** riding a missile in the Nose camera shows what its own guidance sees: a TV picture with a target box, a heat picture where engines and flares shine, a radar screen with echoes, a receiver that hears enemy radars, or a steering mark. The disconnect screen is unchanged.

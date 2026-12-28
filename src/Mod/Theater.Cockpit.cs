@@ -53,11 +53,11 @@ namespace Debrief
         {
             var k = rig.Subject; var perch = rig.Kind == CameraKind.Canopy && rig.Strike == null && k != null && k.AliveAt(time) ? rig.Perch : null; bool there = perch != null && perch.Value.At.x == 0f;
             there = puppets.Look(there ? k : null); cabinOf = there ? k : null;
-            if (lamp == null && there) { Light Lamp(string name, Color c, float range) { var l = new GameObject("Debrief " + name).AddComponent<Light>(); l.type = LightType.Point; l.color = c; l.range = range; l.shadows = LightShadows.None; return l; } lamp = Lamp("cabin lamp", new Color(1f, 0.93f, 0.82f), 4.5f); shine = Lamp("cabin screens", new Color(0.55f, 0.9f, 1f), 2.2f); }
+            if (lamp == null && there) { Light Lamp(string name, Color c, float range) { var l = new GameObject("Debrief " + name).AddComponent<Light>(); l.type = LightType.Point; l.color = c; l.range = range; l.shadows = LightShadows.None; return l; } lamp = Lamp("cabin lamp", new Color(1f, 0.1f, 0.05f), 3.5f); shine = Lamp("cabin screens", new Color(0.55f, 0.9f, 1f), 2.2f); }
             if (lamp == null) return; if (lamp.gameObject.activeSelf != there) { lamp.gameObject.SetActive(there); shine.gameObject.SetActive(there); } if (!there) return;
             var p = k.At(time); var rot = U.Q(p.Rot); var (at, eye) = perch.Value; float hour = rec.Skies.Count > 0 ? rec.SkyAt(time).Hour : 12f, day = Mathf.Clamp01(Mathf.Min(hour - 5f, 19f - hour) / 2f);
-            // Bright enough to see something next to the daylight in the windows, and at night just enough to make out the pilots.
-            lamp.transform.position = U.V(p.Pos) + origin + rot * new Vector3(0f, at.y + 0.02f, eye.z - 0.35f); lamp.intensity = Mathf.Lerp(0.12f, 0.75f, day) * Settings.CabinLight.Value;
+            // Red, as on a real night flight, and dim: enough to make out the pilots. It hangs free between the seats, because right under the roof it would burn a white spot into it.
+            lamp.transform.position = U.V(p.Pos) + origin + rot * new Vector3(0f, Mathf.Min(eye.y - 0.15f, at.y - 0.4f), eye.z - 0.6f); lamp.intensity = Mathf.Lerp(0.07f, 0.3f, day) * Settings.CabinLight.Value;
             shine.transform.position = U.V(p.Pos) + origin + rot * new Vector3(0f, eye.y - 0.12f, eye.z + 0.45f); shine.intensity = Mathf.Lerp(0.1f, 0.3f, day) * Settings.CabinLight.Value;
         }
         private void NoCabin() { if (puppets != null) puppets.Look(null); cabinOf = null; if (lamp != null) UnityEngine.Object.Destroy(lamp.gameObject); if (shine != null) UnityEngine.Object.Destroy(shine.gameObject); lamp = shine = null; }

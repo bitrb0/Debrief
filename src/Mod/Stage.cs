@@ -9,6 +9,8 @@ namespace Debrief
         private static readonly HashSet<Renderer> hidden = new HashSet<Renderer>();
         private struct Screen { public CanvasGroup Group; public bool Added, Clicks, Active; public float Alpha; }
         private readonly List<Screen> screens = new List<Screen>();
+        private readonly List<(Light, float)> flashes = new List<(Light, float)>();
+        private readonly List<Behaviour> stopped = new List<Behaviour>();
         private readonly List<Light> lights = new List<Light>();
         private readonly object cameraMode;
         private readonly float timeScale;
@@ -21,6 +23,8 @@ namespace Debrief
         private readonly CursorLockMode cursorLock; private readonly bool cursorVisible;
         public readonly Camera Camera;
 
+        /// <summary>Lets the match go on behind the replay. Only the self-test does that, to compare with the real thing.</summary>
+        public static bool Flows;
         public static bool WasVisible(Renderer r) => hidden.Contains(r);
         public bool Broken => Camera == null;
 
@@ -53,6 +57,16 @@ namespace Debrief
             // Smoke, fire and trails of the frozen match would otherwise hang in the air.
             foreach (var r in Object.FindObjectsOfType<ParticleSystemRenderer>()) Hide(r);
             foreach (var r in Object.FindObjectsOfType<TrailRenderer>()) Hide(r);
+            // So would its mushroom clouds, scorch marks and ruins.
+            try
+            {
+                foreach (var b in GameBridge.LiveFlashes()) if (b.enabled) { b.enabled = false; stopped.Add(b); foreach (var l in b.GetComponentsInChildren<Light>()) { flashes.Add((l, l.intensity)); l.intensity = 0f; } }   // even a hidden flash would keep the picture dark
+                foreach (var c in new List<Component>(GameBridge.Leftovers()))
+                {
+                    if (c is Renderer r) Hide(r); else if (c is Light l) { if (l.enabled) { l.enabled = false; lights.Add(l); } } else if (c is Behaviour b && b.enabled) { b.enabled = false; stopped.Add(b); }
+                }
+            }
+            catch (System.Exception e) { Plugin.Log.LogWarning("Something of the match is still in the picture: " + e.Message); }
             // The game's screens are made see-through and not switched off: their scripts keep running and need them.
             HideScreens(); lateScreens = Time.unscaledTime + 10f;
             if (Patches.CanHoldCamera) Patches.CameraHeld = true; else if (manager != null) manager.enabled = false;
@@ -82,7 +96,7 @@ namespace Debrief
         /// <summary>Called every frame, because the game's own menus also change these.</summary>
         public void Hold()
         {
-            Time.timeScale = 0f;
+            Time.timeScale = Flows ? 1f : 0f;
             AudioListener.pause = true;
             // A mission that has just started may still be putting up screens.
             if (Time.unscaledTime < lateScreens && Time.unscaledTime > nextLook) { nextLook = Time.unscaledTime + 0.5f; HideScreens(); }
@@ -114,6 +128,8 @@ namespace Debrief
             foreach (var r in hidden) if (r != null) r.enabled = true;
             hidden.Clear();
             foreach (var l in lights) if (l != null) l.enabled = true;
+            foreach (var (l, bright) in flashes) if (l != null) l.intensity = bright;
+            foreach (var b in stopped) if (b != null) b.enabled = true;
             GameBridge.CameraMode = cameraMode;
             foreach (var s in screens)
             {

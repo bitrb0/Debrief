@@ -131,6 +131,11 @@ namespace Debrief
                 Spent(1);
                 if (trouble[1] < Enough) try { effects.Show(rec, time, origin, stage.Camera, Film); } catch (Exception e) { Trouble(1, "effects", e); }
                 Spent(2);
+                // The eyes of the game get used to a flash slowly. After a jump they already are, or the picture would stay dark for no reason.
+                // The same goes for playing backwards past a flash: before it nobody was blinded. What the eyes aim for is always a frame behind.
+                if (!(Mathf.Abs(time - settledAt) < 1.5f) || rig.Quakes.Exists(q => settledAt >= q.Impact && time < q.Impact)) settling = 3;
+                if (settling > 0) { settling--; try { GameBridge.SettleExposure(); } catch { } }
+                settledAt = time;
                 if (sounds != null)
                     try { sounds.Show(time, pace, origin, stage.Camera.transform.position, InCockpit ? rig.Subject : null, rig.Subject, Attached, Lost(out float dead) ? dead : -1f, pilot, rig.Kind == CameraKind.Nose && rig.Strike == null, Crewed, Crewed != null ? AboveGround(rig.Subject.At(time)) : 0f); }
                     catch (Exception e) { Plugin.Log.LogError("Sound is off for this replay: " + e); sounds.Destroy(); sounds = null; }
@@ -145,6 +150,7 @@ namespace Debrief
             catch (Exception e) { Fail(e); }
         }
 
+        private float settledAt = float.NaN; private int settling;
         private Breath breath; private Track breathes;
         private Breath BreathOf(Track k) { if (breathes != k) { breathes = k; breath = new Breath(k); } return breath; }
         /// <summary>The aircraft that the camera is in, with somebody at the controls: not a missile, a wreck, or an aircraft without a cockpit.</summary>
@@ -175,17 +181,19 @@ namespace Debrief
         /// </summary>
         private void Skies()
         {
-            bool clear = !Film && Settings.HideClouds.Value;
+            bool clear = Plain; Shell.Plain(clear);
             if (rec.Skies.Count > 0) { var s = rec.SkyAt(time); if (clear) s.Clouds = 0f; GameBridge.SetSky(s); return; }
             // A recording without weather is shown under the sky of the mission, whose clouds have to come back afterwards.
             if (!(skyBefore is Sky was)) return; if (clear) was.Clouds = 0f; else if (!cleared) return; cleared = clear; GameBridge.SetSky(was);
         }
         private bool cleared;
+        /// <summary>Nothing that hides what happens: no clouds, no haze, no hot air.</summary>
+        private bool Plain => !Film && Settings.ClearView.Value;
 
         private void Haze()
         {
             float now = RenderSettings.fogDensity; if (haze < 0f || now != haze) hazeBefore = now;
-            haze = hazeBefore * Settings.Haze.Value; if (haze != now) RenderSettings.fogDensity = haze;
+            haze = Plain ? 0f : hazeBefore * Settings.Haze.Value; if (haze != now) RenderSettings.fogDensity = haze;
         }
         private void HazeBack() { if (haze >= 0f && RenderSettings.fogDensity == haze) RenderSettings.fogDensity = hazeBefore; haze = -1f; }
 
@@ -224,7 +232,7 @@ namespace Debrief
             // Where to stand depends on the hills around it, so that waits until it is needed.
             if (chosenPlaces.Add(k))
             {
-                var origin = GameBridge.Origin; float own = s.Target.Size * 0.6f + 3f;
+                var origin = GameBridge.Origin; float own = s.Nuclear ? 60f : s.Target.Size * 0.6f + 3f;
                 k.Choose(U.V(GameBridge.Wind), (a, b) =>
                 {
                     Vector3 from = U.V(a) + origin, way = U.V(b) - U.V(a); float far = way.magnitude;
@@ -508,7 +516,7 @@ namespace Debrief
             foreach (var k in rec.Tracks) if (k.Kind == UnitKind.Other && puppets.Models.TryGetValue(k.ModelKey, out var m) && GameBridge.KindOf(m) == UnitKind.Building) k.Kind = UnitKind.Building;
             int absent = puppets.FindAbsent(rec); if (absent > 0) Plugin.Log.LogInfo(absent + " recorded buildings are not on the map now, so they get look-alikes.");
             var whole = rec; var about = analysis; Rig.Aims = k => new Aiming(whole, about, k); Rig.Leaves = k => Descent.LeavesOnGround(whole, k); slowTold = 0;
-            puppets.Prepare(rec); effects = new Effects(rec, puppets);
+            puppets.Prepare(rec); effects = new Effects(rec, puppets); effects.Tell(analysis); rig.Quakes = analysis.Shots.Where(s => s.Nuclear).Select(s => Strike.Of(s, s.Yield)).ToList(); settledAt = float.NaN;
             look = new Look(GameBridge.LookLayer);
             try { sounds = new Sounds(rec, puppets, effects); } catch (Exception e) { Plugin.Log.LogError("This replay has no sound: " + e); }
             proof = new Proof(puppets, home);
@@ -568,6 +576,7 @@ namespace Debrief
             try { look?.Destroy(); } catch (Exception e) { Plugin.Log.LogError(e); }
             try { sounds?.Destroy(); } catch (Exception e) { Plugin.Log.LogError(e); }
             try { effects?.Destroy(); } catch (Exception e) { Plugin.Log.LogError(e); }
+            try { if (stage != null) GameBridge.SettleExposure(); } catch (Exception e) { Plugin.Log.LogError(e); }
             try { puppets?.Destroy(); } catch (Exception e) { Plugin.Log.LogError(e); }
             try { chart?.Destroy(); chart = null; } catch (Exception e) { Plugin.Log.LogError(e); }
             if (skyBefore is Sky sky) try { GameBridge.SetSky(sky); } catch (Exception e) { Plugin.Log.LogError(e); }

@@ -89,6 +89,9 @@ namespace Debrief
             freeYaw = e.y; freePitch = e.x > 180 ? e.x - 360 : e.x; freeLens = Mathf.Clamp(Lens, 10f, 80f);
         }
 
+        /// <summary>The free camera at one place, looking at another.</summary>
+        public void Stand(Vector3 place, Vector3 look) { Position = place; Rotation = Quaternion.LookRotation(look - place); StartFree(); freeLens = 50f; }
+
         /// <summary>Mouse and keys. Runs on real time, so it works while the replay is paused.</summary>
         public void Input(float dt, bool mouseFree, bool looking)
         {
@@ -120,7 +123,16 @@ namespace Debrief
         /// <summary>Distance to what the camera is following, for the background blur.</summary>
         public float Reach { get; private set; } = 100f;
 
+        /// <summary>Nuclear explosions, whose shock wave shakes any camera that it passes.</summary>
+        public List<Strike> Quakes = new List<Strike>();
+
         public void Place(float t, Vector3 origin, bool film)
+        {
+            Arrange(t, origin, film); if (!film || strike != null || Kind == CameraKind.Canopy || Settings.Shake.Value <= 0.01f) return;
+            foreach (var q in Quakes) if (t > q.Impact && t < q.Impact + 60f) { float blow = q.Blow(t, Vector3.Distance(Position, U.V(q.Middle(t)))); if (blow > 0.02f) Rotation *= Shiver(t, Settings.Shake.Value * 2.2f * blow * Lens / 50f); }
+        }
+
+        private void Arrange(float t, Vector3 origin, bool film)
         {
             bolted = filming = false;
             if (strike != null) { Witness(t, origin, film); return; }
@@ -233,11 +245,11 @@ namespace Debrief
             Position = U.V(strike.Place(t, U.V(side), Mathf.Clamp(Settings.Distance.Value, 0.7f, 3f)));
             Position.y = Mathf.Max(Position.y, Ground(Position, origin) + 4f);
             Rotation = Quaternion.LookRotation(U.V(strike.Aim(t)) - Position);
-            Lens = Mathf.Clamp(Mathf.Lerp(Settings.Lens.Value, Mathf.Max(Settings.Lens.Value, Mathf.Min(80f, Settings.Lens.Value * 1.55f)), strike.Opened(t)) * hitZoom, 4f, 100f);
+            Lens = Mathf.Clamp(Mathf.Lerp(Settings.Lens.Value, Mathf.Max(Settings.Lens.Value, Mathf.Min(80f, Settings.Lens.Value * (strike.Shot.Nuclear ? 1.12f : 1.55f))), strike.Opened(t)) * hitZoom, 4f, 100f);
             Reach = Vector3.Distance(Position, middle);
             if (!film || Settings.Shake.Value <= 0.01f) return;
             // Still until the blast arrives.
-            float since = t - strike.Impact, amount = Settings.Shake.Value * (0.1f + (since > 0f ? 2.2f * Mathf.Exp(-3f * since) : 0f)) * Lens / 50f;
+            float amount = Settings.Shake.Value * (0.1f + 2.2f * strike.Blow(t, Reach)) * Lens / 50f;
             Rotation *= Shiver(t, amount);
         }
 

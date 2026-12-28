@@ -22,7 +22,7 @@ namespace Debrief
         private readonly List<Part> flying = new List<Part>();
         private bool oddFrame;
         private ReplayWriter writer;
-        private object mission;
+        private object mission; private string missionName = "", mapName = "";
         private float clock, nextFast, nextSlow, nextIdentity, nextSky;
         private int errors, nameTries;
 
@@ -57,7 +57,13 @@ namespace Debrief
         {
             if (Off || !GameBridge.CanRecord || !Plugin.AutoRecord.Value || !GameBridge.MissionRunning) { Stop(); return; }
             var now = GameBridge.Mission;
-            if (writer != null && !ReferenceEquals(now, mission)) Stop();
+            if (writer != null && !ReferenceEquals(now, mission))
+            {
+                // A guest in a multiplayer match is sent the mission by the host, and may get it again while the match goes on. That is still the same match.
+                bool same = GameBridge.MissionName == missionName && GameBridge.MapName == mapName && units.Count > 0; int alive = 0;
+                if (same) foreach (var s in units.Values) if (s.Unit != null) alive++;
+                if (same && alive * 2 > units.Count) mission = now; else Stop();
+            }
             if (writer == null)
             {
                 bool any = false;
@@ -92,7 +98,7 @@ namespace Debrief
             for (int n = 2; File.Exists(CurrentFile); n++) CurrentFile = Path.Combine(Plugin.Folder, file.Trim() + " (" + n + ")" + ReplayFile.Extension);
             var stream = new FileStream(CurrentFile, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
             writer = new ReplayWriter(stream, map, name, "", Plugin.Version, DateTime.UtcNow);
-            mission = now; nameTries = 15; clock = nextFast = nextSlow = nextIdentity = nextSky = 0;
+            mission = now; missionName = name; mapName = map; nameTries = 15; clock = nextFast = nextSlow = nextIdentity = nextSky = 0;
             units.Clear(); trackById.Clear(); rounds.Clear(); parts.Clear(); partsKnown.Clear(); flying.Clear();
             Plugin.Log.LogInfo("Recording to " + CurrentFile + " (map " + map + ")");
         }
@@ -247,6 +253,22 @@ namespace Debrief
             Vector3 at = flare.transform.position - GameBridge.Origin;
             writer.AddFlare(from != null && units.TryGetValue(from.GetInstanceID(), out var s) ? s.Track : -1, U.V(at), U.V(velocity));
         }
+
+        /// <summary>The game tells every player where a warhead goes off, so this is right for a guest as well, whose own copy of the missile runs a little behind.</summary>
+        public void Detonated(Rigidbody body, Vector3 place, Vector3 normal, bool armed, bool armor, bool ground)
+        {
+            var u = body != null ? GameBridge.UnitAbove(body) : null; int track = -1;
+            if (u != null)
+            {
+                // Something that was fired from close by can go off before it was ever written down.
+                if (!units.TryGetValue(u.GetInstanceID(), out var s)) { Add(u, u.GetInstanceID()); s = units[u.GetInstanceID()]; var p = u.transform.position - GameBridge.Origin; var r = u.transform.rotation; writer.AddSample(s.Track, U.V(p), new Quat(r.x, r.y, r.z, r.w), 0); }
+                track = s.Track;
+            }
+            writer.AddDetonation(new Detonation { Missile = track, Place = U.V(place - GameBridge.Origin), Normal = U.V(normal), Armed = armed, HitArmor = armor, HitGround = ground });
+        }
+
+        // The first seconds are the game catching up with a match that was already going on: those houses fell before this recording began.
+        public void HouseFell(Vector3 place) => writer.AddRazed(U.V(place - GameBridge.Origin));
 
         public void DamageTrouble(Exception e) { if (damageErrors++ < 5) Plugin.Log.LogWarning("Some damage was not recorded: " + e); }
 

@@ -86,7 +86,7 @@ namespace Debrief
                 try
                 {
                     if (!f.Tried) { if (Late() && age > 0.3f) continue; f.Tried = true; Build(f); }
-                    if (f.Burst != null && (f.Burst.Follows(age) || age < 0.3f || !Late())) f.Burst.Show(age);
+                    if (f.Burst != null && (f.Burst.Follows(age) || age < 0.3f || !Late())) f.Burst.Show(age, eye + world.position);
                     // Played backwards, every moment has to be worked out from the start. So the picture of a fire is a little behind then, and one a frame catches up.
                     float behind = f.Blaze != null ? f.Blaze.Behind(t) : 0f;
                     if (behind > 0f) { if (behind > 0.3f && rushed++ == 0) f.Blaze.Show(t, () => false); }

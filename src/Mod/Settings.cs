@@ -10,7 +10,7 @@ namespace Debrief
     /// <summary>Everything the player can change in the replay itself. Kept in the mod's settings file between games.</summary>
     internal static class Settings
     {
-        public static ConfigEntry<bool> Cinematic, SlowHits, ImpactView, RideMissiles, FollowTarget, Launches, Missiles, Kills, Flying, PlayersOnly, WholeBattle, Aims, DynamicShots, TargetCamera, HideClouds, Hud, MenuButton, FoldTools, FoldUnits, FoldNumbers, FoldLists, FoldZoom, FoldBar;
+        public static ConfigEntry<bool> Cinematic, SlowHits, ImpactView, RideMissiles, FollowTarget, Launches, Missiles, Kills, Flying, PlayersOnly, WholeBattle, Aims, DynamicShots, TargetCamera, ClearView, Hud, MenuButton, FoldTools, FoldUnits, FoldNumbers, FoldLists, FoldZoom, FoldBar;
         public static ConfigEntry<float> Distance, Height, Side, Lens, Delay, Shake, MotionBlur, Focus, Detail, Volume, ShotLength, TrailWidth, CabinLight, Haze;
         public static ConfigEntry<ChaseStyle> Chase; public static ConfigEntry<Corner> MenuPlace;
         public static ConfigEntry<int> KeepDays;
@@ -43,7 +43,7 @@ namespace Debrief
             CabinLight = Range("Look", "CabinLight", 1f, 0f, 4f, "How bright the lamp is for the Canopy camera inside the cabin of a large aircraft.");
             Hud = f.Bind("Look", "Instruments", true, "Shows the instruments in the Cockpit view, and turns the Nose view into a gun camera.");
             TargetCamera = f.Bind("Look", "TargetCamera", true, "Shows the selected target on the cockpit screen and in a corner of the Nose view. Costs some frame rate there.");
-            HideClouds = f.Bind("Tactical", "HideClouds", true, "No clouds in Tactical mode, so that nothing is hidden behind them. Cinematic always shows the recorded weather.");
+            ClearView = f.Bind("Tactical", "ClearView", true, "No clouds, haze or heat blur in Tactical mode, so that nothing hides what happens. Cinematic always shows the recorded weather.");
             MenuButton = f.Bind("Display", "MenuButton", true, "Shows a button for the replay window in the game's main menu.");
             MenuPlace = f.Bind("Display", "MenuButtonPlace", Corner.BottomRight, "The corner of the main menu in which that button is.");
             Launches = f.Bind("Director", "Launches", true, "Show the shooter just before a launch."); Missiles = f.Bind("Director", "Missiles", true, "Ride along with missiles.");
