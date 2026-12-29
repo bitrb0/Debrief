@@ -17,6 +17,9 @@ namespace Debrief
         public static float Now;
         /// <summary>What passing aircraft do to smoke, or nothing.</summary>
         public static Stir Stirs { get; private set; }
+        private static Smog smog; private static bool smogFailed;
+        /// <summary>Whether smoke is drawn anew, which also takes care of the air that aircraft stir up.</summary>
+        public static bool Smokes => On && smog != null && !smogFailed;
         public static bool Hides(Veil v) => On && (v == Veil.Wing && Settings.RenderVapor.Value || v == Veil.Cone && Settings.RenderCone.Value);
 
         private sealed class Cloud
@@ -70,17 +73,19 @@ namespace Debrief
         public static string Shown { get; private set; } = "";
         public static float Strongest { get; private set; }
         /// <summary>For the test: the densest air so far, in words.</summary>
-        public static string Told = "";
+        public static string Told = "", Smoked = ""; public static int Puffs, Torn;
 
         public static void Begin(Recording rec, Puppets of, float from, float to)
         {
-            End(); On = true; failed = false; puppets = of; number = 0; Strongest = 0f; Shown = "";
-            if (Settings.RenderStir.Value) try { Stirs = new Stir(rec, from - 45f, to + 1f, k => outlines.TryGetValue(Key(k, null), out var o) && o != null ? o.X[o.X.Length - 1] : 6f); Plugin.Log.LogInfo("Stirred smoke: " + Stirs.Count + " stretches of flight."); } catch (Exception e) { Stirs = null; Plugin.Log.LogWarning("Smoke is not stirred in this video: " + e); }
+            End(); Smoked = ""; Puffs = Torn = 0; On = true; failed = false; puppets = of; number = 0; Strongest = 0f; Shown = "";
+            if (Settings.RenderStir.Value) try { Stirs = new Stir(rec, from - 45f, to + 1f, k => outlines.TryGetValue(Key(k, null), out var o) && o != null ? o.X[o.X.Length - 1] : k.Size > 6f && k.Size < 80f ? k.Size * 0.40f : 6f); Plugin.Log.LogInfo("Stirred smoke: " + Stirs.Count + " stretches of flight."); } catch (Exception e) { Stirs = null; Plugin.Log.LogWarning("Smoke is not stirred in this video: " + e); }
+            smogFailed = false; if (Settings.RenderSmoke.Value) try { smog = new Smog(); } catch (Exception e) { smog = null; Plugin.Log.LogError("The smoke of videos is off: " + e); }
             if (Settings.RenderHeat.Value) try { haze = Haze.Of(); } catch (Exception e) { haze = null; Plugin.Log.LogWarning("No ground heat in this video: " + e); }
         }
 
         public static void End()
         {
+            if (smog != null) { if (smog.Times > 0) Plugin.Log.LogInfo("Smoke of this video: " + Smoked + ", " + (smog.Took / smog.Times).ToString("0") + " ms each time, of which reading " + (smog.Reading / smog.Times).ToString("0") + ", wakes " + (smog.Winding / smog.Times).ToString("0") + ", shadows " + (smog.Shading / smog.Times).ToString("0") + "."); smog.Destroy(); smog = null; }
             On = false; Stirs = null; foreach (var c in clouds) c.Destroy(); clouds.Clear(); if (look != null) UnityEngine.Object.Destroy(look); look = null; haze?.Destroy(); haze = null; puppets = null; outlines.Clear(); tries.Clear();
         }
 
@@ -88,6 +93,7 @@ namespace Debrief
 
         public static void Show(Recording rec, float t, Vector3 origin, Camera camera)
         {
+            if (camera != null && Smokes) try { smog.Show(Stirs, t, origin, camera); Smoked = smog.MostPuffs + " puffs of " + smog.MostSystems + " sources, " + smog.MostTorn + " torn by aircraft"; Puffs = smog.MostPuffs; Torn = smog.MostTorn; } catch (Exception e) { smogFailed = true; smog.Destroy(); smog = null; Plugin.Log.LogError("The smoke of videos is off: " + e); }
             if (failed || camera == null) return; number++;
             try
             {
@@ -197,20 +203,6 @@ namespace Debrief
                 return lit > 200 ? o : null;
             }
             finally { cmd.Release(); RenderTexture.active = was; RenderTexture.ReleaseTemporary(rt); UnityEngine.Object.Destroy(quad); UnityEngine.Object.Destroy(copy); UnityEngine.Object.Destroy(paint); }
-        }
-
-        private static ParticleSystem.Particle[] some = new ParticleSystem.Particle[0];
-        /// <summary>Smoke that the game itself plays on, like that of fires and explosions, is carried along step by step.</summary>
-        public static void Stirred(IEnumerable<ParticleSystem> all, float step)
-        {
-            if (Stirs == null || step <= 0f || step > 0.5f) return; var origin = GameBridge.Origin; float t = Now;
-            foreach (var p in all)
-            {
-                if (p == null || p.particleCount == 0) continue; var place = p.transform; if (!Stirs.Near(U.V(place.position - origin), 120f, t)) continue; var main = p.main; var space = main.simulationSpace == ParticleSystemSimulationSpace.Local ? place : main.simulationSpace == ParticleSystemSimulationSpace.Custom ? main.customSimulationSpace : null;
-                if (some.Length < p.particleCount) some = new ParticleSystem.Particle[p.particleCount + 256]; int n = p.GetParticles(some); bool any = false;
-                for (int i = 0; i < n; i++) { var at = space != null ? space.TransformPoint(some[i].position) : some[i].position; var push = Stirs.Pushed(U.V(at - origin), t, step); if (push.Length < 1e-4f) continue; at += U.V(push); some[i].position = space != null ? space.InverseTransformPoint(at) : at; any = true; }
-                if (any) p.SetParticles(some, n);
-            }
         }
 
         /// <summary>Warm air over the ground far away, made of the same shimmer that the game draws behind engines.</summary>

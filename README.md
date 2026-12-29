@@ -1,8 +1,8 @@
-# Debrief 0.13.1
+# Debrief 0.13.2
 
 An in-game replay mode for Nuclear Option with two modes: **Cinematic** (a clean picture with film cameras) and **Tactical** (labels, numbers and lists).
 
-New in 0.13.1: the vapor and Mach cones of videos are real volumes now. New since 0.13.0: Debrief makes videos. It renders a cinematic to an MP4 file, slowly and at a much better quality than the screen can show, up to 4K. Tactical has views of its own, and edits are now called cinematics. `CHANGELOG.md` has the details.
+New in 0.13.2: smoke in videos has light and shadow of its own, and aircraft wind it up into spirals. New in 0.13.1: the vapor and Mach cones of videos are real volumes. New since 0.13.0: Debrief makes videos. It renders a cinematic to an MP4 file, slowly and at a much better quality than the screen can show, up to 4K. Tactical has views of its own, and edits are now called cinematics. `CHANGELOG.md` has the details.
 
 ## Install
 1. You need BepInEx 5, the mod loader that Nuclear Option mods use. If other mods already work, you have it.
@@ -80,7 +80,7 @@ Current targets are only recorded from 0.5.0 on. For older files the replay goes
 
 The list shows which version made each recording, in red if it is not the one you have. Older recordings still open. Recordings made with 0.12.0 or later only open in 0.12.0 or later. A file that cannot be opened says so and has no "Watch" button.
 
-## Known gaps in 0.13.1
+## Known gaps in 0.13.2
 - Crashes: the game lets the middle part of a broken aircraft slide on for hundreds of metres. Debrief slows it down to match the other pieces and adds a blast at the impact. The recording and the Tacview export keep what the game did.
 - Canopy camera: its place is worked out from the size of the aircraft's parts. The first time you pause a replay, this version saves one picture per aircraft in `Debrief Replays/Canopy pictures 0.13.0`, so all of them can be checked. You can delete that folder.
 - Cloud quality follows the game's own graphics menu.

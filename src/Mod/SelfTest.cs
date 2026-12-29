@@ -104,6 +104,7 @@ namespace Debrief
             private void Update()
             {
                 if (over) return;
+                Beat();
                 Application.runInBackground = true; if (!sound && !Rendering) AudioListener.volume = 0f;
                 if (Time.realtimeSinceStartup - began < 5f && stack.Count == 0) return;
                 if (!stopping && Time.frameCount % 60 == 0 && File.Exists(Path.Combine(Path.GetDirectoryName(folder.TrimEnd('\\', '/')), "stop.txt"))) { Say("STOPPED by a file during: " + step); stopping = true; jobs.Clear(); stack.Clear(); stack.Push(Tidy()); }
@@ -124,6 +125,22 @@ namespace Debrief
                     var next = jobs.Dequeue(); Say(""); Say("== " + next.Name + " =="); step = next.Name; stack.Push(Tidy()); stack.Push(next.Work);
                 }
                 catch (Exception e) { Check(false, step, "error in the test: " + e); stack.Clear(); if (!stopping) stack.Push(Tidy()); else Finish(); }
+            }
+
+            private long beat; private bool guarded;
+            /// <summary>Nobody may be there to close a frozen game. So a test that has not moved for three minutes ends the game by itself, from outside of the frozen part.</summary>
+            private void Beat()
+            {
+                System.Threading.Interlocked.Exchange(ref beat, DateTime.UtcNow.Ticks); if (guarded || !quit) return; guarded = true; string note = Path.Combine(folder, "frozen.txt");
+                var guard = new System.Threading.Thread(() =>
+                {
+                    while (!over)
+                    {
+                        System.Threading.Thread.Sleep(2000); if (over || new TimeSpan(DateTime.UtcNow.Ticks - System.Threading.Interlocked.Read(ref beat)).TotalSeconds < 180) continue;
+                        try { File.WriteAllText(note, "The game stopped moving during: " + step + ". The test closed it."); } catch (Exception) { }
+                        System.Diagnostics.Process.GetCurrentProcess().Kill();
+                    }
+                }) { IsBackground = true, Name = "Debrief test guard" }; guard.Start();
             }
 
             private void OnGUI()

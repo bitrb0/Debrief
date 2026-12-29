@@ -199,7 +199,7 @@ namespace Debrief
             if (!stopped && to > until) { stopped = true; foreach (var p in emitters) { var e = p.emission; e.enabled = false; } }
             float speed = (U.V(at.Vel) - wind).magnitude;
             foreach (var p in parts) if (p.Changes) Adjust(p, to - from, speed);
-            foreach (var p in tops) p.Simulate(seconds, true, again, false); if (!again && Filming.Stirs != null) Filming.Stirred(every, seconds);
+            foreach (var p in tops) p.Simulate(seconds, true, again, false);
             shown = to;
         }
 

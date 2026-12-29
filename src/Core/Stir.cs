@@ -4,13 +4,17 @@ using System.Collections.Generic;
 namespace Debrief.Core
 {
     /// <summary>
-    /// What aircraft do to smoke they fly through. Behind an aircraft the air is blown back, pressed down, and rolls up behind both wing tips. This
-    /// says how far that has carried a puff, from the time alone.
+    /// What aircraft do to smoke. A wing that carries an aircraft leaves two whirls behind its tips, which turn against each other and press each other
+    /// down. Smoke near them is wound up into spirals. This follows any piece of smoke through that, from the time alone, so it also works backwards.
     /// </summary>
     public sealed class Stir
     {
-        private struct Leg { public Track Who; public float From, To, Half; public Vec3 A, B; }
-        private const float Cell = 160f, Step = 0.4f, Reach = 26f;
+        /// <summary>One aircraft passing one place.</summary>
+        public struct Pass { public float When, Along, Half, Spin, Sink; public Vec3 Middle, Ahead, Right, Up; public bool Own; }
+        private struct Leg { public Track Who; public float From, To, Half, Along; public Vec3 A, B; }
+        /// <summary>How long a wake is followed, in seconds.</summary>
+        public const float Lasts = 12f;
+        private const float Cell = 160f, Step = 0.4f, Fades = 7f, Apart = 0.785f;
         private readonly Dictionary<(int, int), List<Leg>> legs = new Dictionary<(int, int), List<Leg>>();
         private static int In(float x) => (int)Math.Floor(x / Cell);
         public int Count { get; private set; }
@@ -20,68 +24,99 @@ namespace Debrief.Core
         {
             foreach (var k in rec.Tracks)
             {
-                if (k.Kind != UnitKind.Aircraft) continue; float end = Math.Min(to, Math.Min(k.LastSample, float.IsNaN(k.DestroyedAt) ? float.MaxValue : k.DestroyedAt)), t = Math.Max(from, k.Start); if (end <= t) continue; float h = Math.Max(3f, Math.Min(25f, half(k))); var a = k.At(t).Pos;
+                if (k.Kind != UnitKind.Aircraft) continue; float end = Math.Min(to, Math.Min(k.LastSample, float.IsNaN(k.DestroyedAt) ? float.MaxValue : k.DestroyedAt)), t = Math.Max(from, k.Start); if (end <= t) continue; float h = Math.Max(3f, Math.Min(25f, half(k))), gone = 0f; var a = k.At(t).Pos;
                 for (; t < end; t += Step)
                 {
                     float next = Math.Min(end, t + Step); var b = k.At(next).Pos; float far = Vec3.Distance(a, b); if (next - t < 0.05f) break;
                     // Parked and taxiing aircraft leave the air as it is.
                     if (far > 30f * (next - t) && far < 900f * (next - t))
                     {
-                        var leg = new Leg { Who = k, From = t, To = next, A = a, B = b, Half = h }; float r = Reach + h; Count++;
+                        var leg = new Leg { Who = k, From = t, To = next, A = a, B = b, Half = h, Along = gone }; float r = 3f * h + 45f; Count++;
                         for (int x = In(Math.Min(a.X, b.X) - r); x <= In(Math.Max(a.X, b.X) + r); x++) for (int z = In(Math.Min(a.Z, b.Z) - r); z <= In(Math.Max(a.Z, b.Z) + r); z++) { if (!legs.TryGetValue((x, z), out var l)) legs[(x, z)] = l = new List<Leg>(); l.Add(leg); }
                     }
-                    a = b;
+                    gone += far; a = b;
                 }
             }
             foreach (var l in legs.Values) l.Sort((a, b) => a.From.CompareTo(b.From));
         }
 
-        private static float Gone(float since, float slow) => 1f - (float)Math.Exp(-since / slow);
+        /// <summary>How strongly the air turns behind a wing, in square metres per second: the lift, spread over the span and the speed.</summary>
+        public static float Turning(float half, float speed, float load)
+        {
+            float mass = 2200f * (float)Math.Pow(half, 1.1), g = Math.Max(-9f, Math.Min(9f, load)); if (Math.Abs(g) < 0.3f) g = g < 0f ? -0.3f : 0.3f;
+            // A little more than life, because a video only has a few seconds to show it.
+            float turning = 1.5f * mass * 9.81f * g / (1.1f * Math.Max(60f, speed) * 2f * Apart * half); return Math.Max(-900f, Math.Min(900f, turning));
+        }
 
-        /// <summary>How far a puff has been carried since it left.</summary>
-        /// <param name="left">When it left. What happened up to a moment after that was the aircraft it came from.</param>
+        /// <summary>The aircraft that disturbed the air here, the ones that matter most.</summary>
+        /// <param name="wide">How far the smoke reaches around this place.</param>
+        /// <param name="left">When the smoke came to be. The air may have been turning before.</param>
+        public int Passes(Vec3 pos, float wide, float left, float t, Pass[] into)
+        {
+            if (!legs.TryGetValue((In(pos.X), In(pos.Z)), out var all)) return 0; int n = 0; float old = Math.Max(left, t - 60f) - Lasts;
+            int low = 0, high = all.Count; while (low < high) { int mid = (low + high) / 2; if (all[mid].From + Step < old) low = mid + 1; else high = mid; }
+            for (int i = low; i < all.Count && all[i].From < t; i++)
+            {
+                var l = all[i]; var way = l.B - l.A; float far = way.Length; if (far < 0.01f) continue; var ahead = way * (1f / far); float along = Vec3.Dot(pos - l.A, ahead); if (along < 0f || along >= far) continue;
+                float when = l.From + (l.To - l.From) * along / far; if (when >= t) continue; var middle = l.A + ahead * along; var off = pos - middle; float near = 2.4f * l.Half + wide; if (off.Length > near + 45f) continue;
+                var up = l.Who.At(when).Rot.Rotate(new Vec3(0, 1, 0)); up = (up - ahead * Vec3.Dot(up, ahead)).Normalized; var right = Vec3.Cross(up, ahead); float side = Vec3.Dot(off, right), over = Vec3.Dot(off, up); if (Math.Abs(side) > near) continue;
+                float spin = Turning(l.Half, far / (l.To - l.From), l.Who.LoadFactor(when)), sink = spin / (6.2832f * 2f * Apart * l.Half), deep = Sunk(sink, Math.Max(0f, t - when)); if (over > near + Math.Max(0f, -deep) || over < -near - Math.Max(0f, deep)) continue;
+                var p = new Pass { When = when, Along = l.Along + along, Half = l.Half, Spin = spin, Sink = sink, Middle = middle, Ahead = ahead, Right = right, Up = up, Own = left >= when - 0.05f && left < when + 0.4f && off.Length < 1.5f * l.Half };
+                if (n < into.Length) into[n++] = p; else { int worst = 0; for (int k = 1; k < n; k++) if (Math.Abs(into[k].Spin) < Math.Abs(into[worst].Spin)) worst = k; if (Math.Abs(p.Spin) > Math.Abs(into[worst].Spin)) into[worst] = p; }
+            }
+            return n;
+        }
+
+        private static float Sunk(float sink, float since) => sink * Fades * (1f - (float)Math.Exp(-since / Fades));
+
+        /// <summary>Carries one point of smoke along until now.</summary>
         /// <param name="mixed">0 to 1: how much of it has been torn apart.</param>
+        public static Vec3 Carry(Vec3 pos, float left, float t, Pass[] passes, int count, out float mixed)
+        {
+            mixed = 0f; if (count == 0) return pos; float now = float.MaxValue; for (int i = 0; i < count; i++) now = Math.Min(now, passes[i].When); return Onward(pos, pos, Math.Max(now, left), t, passes, count, ref mixed);
+        }
+
+        /// <summary>The same from a moment at which the place is known already, which saves nearly all of the work when one picture follows another.</summary>
+        /// <param name="home">Where the smoke would be without any wake.</param>
+        public static Vec3 Onward(Vec3 pos, Vec3 home, float now, float t, Pass[] passes, int count, ref float mixed)
+        {
+            int guard = 0;
+            while (now < t && guard++ < 260)
+            {
+                float young = float.MaxValue; for (int i = 0; i < count; i++) if (passes[i].When <= now + 1e-4f) young = Math.Min(young, now - passes[i].When); if (young == float.MaxValue) young = 0f;
+                float step = Math.Min(t - now, 0.035f + 0.034f * Math.Min(young, 4f)); for (int i = 0; i < count; i++) if (passes[i].When > now + 1e-4f) step = Math.Min(step, passes[i].When - now);
+                float mid = now + step * 0.5f;
+                for (int i = 0; i < count; i++)
+                {
+                    ref var p = ref passes[i]; float since = mid - p.When; if (since < 0f || since > Lasts) continue; var off = pos - p.Middle; float side = Vec3.Dot(off, p.Right), over = Vec3.Dot(off, p.Up), side0 = side, over0 = over;
+                    float left0 = Vec3.Dot(home - p.Middle, p.Right), high0 = Vec3.Dot(home - p.Middle, p.Up), h = p.Half, fade = (float)Math.Exp(-since / Fades), core = 0.0036f * h * h + 0.10f * since, sway = 0.5f * h * Damp.Rise(0.3f, 7f, since), at = p.Along / (5f * h), sunk = Sunk(p.Sink, since);
+                    // First one whirl, then the other. Turning around each by an angle keeps smoke on its circle, however fast it goes round.
+                    for (int w = -1; w <= 1; w += 2)
+                    {
+                        float cx = w * Apart * h + (Grain.At(at, 3.3f + w, 0.7f) - 0.5f) * 1.6f * sway, cy = -sunk + (Grain.At(at, 8.1f + w, 5.2f) - 0.5f) * 2.4f * sway, x = side - cx, y = over - cy, rr = x * x + y * y;
+                        double angle = w * p.Spin * fade / 6.2832f / (rr + core) * step; float c = (float)Math.Cos(angle), s = (float)Math.Sin(angle); side = cx + x * c - y * s; over = cy + x * s + y * c;
+                    }
+                    var move = p.Right * (side - side0) + p.Up * (over - over0); float mine = (float)Math.Exp(-(left0 * left0 + high0 * high0) / (0.5f * h * h));
+                    if (!p.Own && since < 2.5f)
+                    {
+                        // The body pushes the air aside, and the engines blow it back.
+                        move += p.Ahead * (-34f * mine * (float)Math.Exp(-since / 0.45f) * step); float push = 0.32f * mine * (float)Math.Exp(-since / 0.07f) / 0.07f * step; move += p.Right * (left0 * push) + p.Up * (high0 * push);
+                    }
+                    // What is left of the wake is rough.
+                    float r2 = left0 * left0 + (high0 + sunk * 0.5f) * (high0 + sunk * 0.5f), close = (float)Math.Exp(-r2 / (2.2f * h * h)), rough = 0.36f * close * (float)Math.Sqrt(Math.Min(6f, Math.Abs(p.Sink))) * Math.Min(1f, since * 1.2f) * (float)Math.Exp(-since / 5f) * step; mixed = Math.Max(mixed, close);
+                    if (rough > 1e-4f) { float f = 1.9f / h, u = since * 0.35f; float gx = side * f, gy = over * f, gz = p.Along * f; move += p.Right * ((Grain.At(gx + u, gy, gz) - 0.5f) * rough * 5f) + p.Up * ((Grain.At(gx + 19.7f, gy + u, gz) - 0.5f) * rough * 5f) + p.Ahead * ((Grain.At(gx, gy + 41.3f, gz + u) - 0.5f) * rough * 5f); }
+                    pos += move;
+                }
+                now += step;
+            }
+            return pos;
+        }
+
+        [ThreadStatic] private static Pass[] mine;
+        /// <summary>How far a puff has been carried since it left.</summary>
         public Vec3 Moved(Vec3 pos, float left, float t, out float mixed)
         {
-            var sum = new Vec3(0, 0, 0); mixed = 0f; if (!legs.TryGetValue((In(pos.X), In(pos.Z)), out var all)) return sum; float since = left + 0.6f;
-            int low = 0, high = all.Count; while (low < high) { int mid = (low + high) / 2; if (all[mid].From + Step < since) low = mid + 1; else high = mid; }
-            for (int i = low; i < all.Count && all[i].From < t; i++) if (Passes(all[i], pos, out float when, out float side, out float over, out var ahead, out var right, out var up) && when > since && when < t) sum += Swirl(side, over, all[i].Half, t - when, ahead, right, up, ref mixed);
-            mixed = Math.Min(1f, mixed); return sum;
-        }
-
-        /// <summary>For smoke that is played on step by step: how far the air carries it in one step.</summary>
-        public Vec3 Pushed(Vec3 pos, float t, float step)
-        {
-            var sum = new Vec3(0, 0, 0); if (!legs.TryGetValue((In(pos.X), In(pos.Z)), out var all)) return sum; float none = 0f;
-            int low = 0, high = all.Count; while (low < high) { int mid = (low + high) / 2; if (all[mid].From < t - 8f) low = mid + 1; else high = mid; }
-            for (int i = low; i < all.Count && all[i].From < t; i++) if (Passes(all[i], pos, out float when, out float side, out float over, out var ahead, out var right, out var up) && when < t) sum += Swirl(side, over, all[i].Half, t - when, ahead, right, up, ref none) - Swirl(side, over, all[i].Half, Math.Max(0f, t - step - when), ahead, right, up, ref none);
-            return sum;
-        }
-
-        /// <summary>Whether an aircraft has been here in the last seconds, so that most smoke need not be looked at.</summary>
-        public bool Near(Vec3 pos, float wide, float t)
-        {
-            for (int x = In(pos.X - wide); x <= In(pos.X + wide); x++) for (int z = In(pos.Z - wide); z <= In(pos.Z + wide); z++) if (legs.TryGetValue((x, z), out var all)) foreach (var l in all) { if (l.From > t) break; if (l.From > t - 8f && Vec3.Distance(l.A, pos) < wide + Reach + l.Half + Vec3.Distance(l.A, l.B)) return true; }
-            return false;
-        }
-
-        private static bool Passes(Leg l, Vec3 pos, out float when, out float side, out float over, out Vec3 ahead, out Vec3 right, out Vec3 up)
-        {
-            when = side = over = 0f; right = up = default; var way = l.B - l.A; float far = way.Length; ahead = way * (1f / Math.Max(0.01f, far)); float along = Vec3.Dot(pos - l.A, ahead); if (along < 0f || along >= far) return false;
-            var off = pos - l.A - ahead * along; if (off.Length > Reach + l.Half) return false; when = l.From + (l.To - l.From) * along / far; var rot = l.Who.At(when).Rot; up = rot.Rotate(new Vec3(0, 1, 0)); up = (up - ahead * Vec3.Dot(up, ahead)).Normalized; right = Vec3.Cross(up, ahead); side = Vec3.Dot(off, right); over = Vec3.Dot(off, up); return true;
-        }
-
-        private static Vec3 Swirl(float side, float over, float half, float since, Vec3 ahead, Vec3 right, Vec3 up, ref float mixed)
-        {
-            float w = (float)Math.Exp(-(side * side / (1.7f * half * half) + over * over / (0.9f * half * half))), big = Math.Min(2.2f, half / 6f);
-            // Back and down between the wings.
-            var move = ahead * (-11f * big * w * Gone(since, 0.6f)) + up * (-12f * big * w * Gone(since, 2.2f));
-            // It tears a hole: whatever is right in the way is thrown aside.
-            float hole = 0.9f * (float)Math.Exp(-(side * side + over * over) / (1.3f * half * half)) * Gone(since, 0.18f); move += right * (side * hole) + up * (over * hole);
-            // And around behind the tips: down on the inside, up on the outside.
-            float which = side < 0f ? -1f : 1f, x = side - which * 0.8f * half, near = x * x + over * over, share = (float)Math.Exp(-near / (2.6f * half * half)) * Damp.Rise(0f, 0.35f * half, Math.Abs(side));
-            double angle = which * share * Math.Min(14f, 85f * big / (near + 3f)) * Gone(since, 2.6f); float c = (float)Math.Cos(angle), s = (float)Math.Sin(angle);
-            move += right * (x * c - over * s - x) + up * (x * s + over * c - over); mixed += w * Gone(since, 1.2f); return move;
+            mixed = 0f; if (mine == null) mine = new Pass[3]; int n = Passes(pos, 0f, left, t, mine); return n == 0 ? new Vec3(0, 0, 0) : Carry(pos, left, t, mine, n, out mixed) - pos;
         }
     }
 }

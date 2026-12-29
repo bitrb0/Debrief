@@ -94,7 +94,6 @@ namespace Debrief
             bool again = shown < 0 || step < 0 || step > 1f;
             // Also when nothing moves: the game may have moved its whole world since, and the smoke has to be told.
             foreach (var p in systems) p.Simulate(again ? age : step, true, again, again && age > 0.05f && age < 3f);
-            if (!again && Filming.Stirs != null) Filming.Stirred(systems, step);
             shown = age;
             if (cloud != null)
             {

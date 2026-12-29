@@ -6,7 +6,8 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 
 | Version | Date (US Eastern) | Recording format | Main change | Result in the game |
 | --- | --- | --- | --- | --- |
-| 0.13.1 | 29 Dec 2026 | 12 | New vapor and Mach cones in videos, drawn as real volumes with their own shadows, stronger wake in smoke | Not yet tested by a player |
+| 0.13.2 | 29 Dec 2026 | 12 | New smoke in videos with light and shadow of its own, and wakes that wind it up into spirals | Checked in the game with automatic tests only |
+| 0.13.1 | 29 Dec 2026 | 12 | New vapor and Mach cones in videos, drawn as real volumes with their own shadows, stronger wake in smoke | Checked in the game with automatic tests only; smoke was still that of the game, with stripes across the trails, and aircraft tore it without winding it up |
 | 0.13.0 | 29 Dec 2026 | 12 | Renders cinematics to MP4 videos with effects of their own, Track Following, own views and 3D symbols in Tactical, search for units | Checked in the game with automatic tests only; vapor looked like thin glossy layers, smoke hardly moved, Chase sat inside opening parachutes |
 | 0.12.0 | 29 Dec 2026 | 12 | An editor that is easier to follow and harder to break, bay doors and cargo ramps, steady formations in multiplayer, steadier sound, film moves removed | Passed all 12 checks; altitude units overprinted in Nose, dropped cargo jittered and had no parachute, the crash view showed one piece of the wreck only, the CI-22's engine was quiet, the glide had few uses |
 | 0.11.0 | 28 Dec 2026 | 11 | A first editor for films of your own, custom cameras in the director, air brakes and wings that move in every picture, a TV camera that gives up on a blocked view | Mostly passed; a stray key closed the editor's film, the glide was confusing, film moves were too jerky to keep, distant explosions looked bad in Nose, sounds cut in and out, formations trembled in multiplayer, wingtip trails left the tips of swing wings, the C-75's cargo doors stood still |
@@ -42,6 +43,16 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 **Sharing recordings:** a version opens its own recording format and all older ones, but not newer ones. Everyone watching a recording should have the version that made it, or a later one.
 
 ## Versions
+
+### 0.13.2
+Only videos change. Recordings keep their format.
+
+- **Added:** new smoke for videos, after footage of missile launches, a test crash, flares and wake studies. Every puff is a small cloud that is bright on the side of the sun, dark on the other, and shadowed by the smoke around it. Fresh smoke is lumpy, old smoke falls into threads. It is used for trails, fires, explosions, dust, steam and launches up to about 3 km from the camera. "Realistic smoke" in the render window turns it off.
+- **Changed:** aircraft leave two whirls behind their wing tips, as strong as their weight, speed and turn make them. Smoke near them is wound up into spirals, pressed down between the wings and slowly mixed with the air. This also works on smoke that is made behind an aircraft, like that of its own flares.
+- **Changed:** fire lights up the smoke around it, but black smoke stays black.
+- **Changed:** smoke that is blown at the ground, as behind a missile launcher, spreads out over it and curls up. The game lets it pass through the ground.
+- **Changed:** the renderer follows torn smoke from picture to picture instead of working it out anew each time, so long trails do not hold it up.
+- **Fixed:** trails of smoke had stripes across them.
 
 ### 0.13.1
 Only videos change, and the camera for dropped cargo. Recordings keep their format.

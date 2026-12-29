@@ -49,7 +49,7 @@ namespace Debrief
         public bool Shimmers { private get; set; }
         /// <summary>Only the skin of the cone and not its inside, like the vapor around an aircraft near the speed of sound.</summary>
         public bool Hollow { set => hollow = value; }
-        private bool hollow;
+        private bool hollow; private readonly bool isSmoke;
         public Filming.Veil Veil;
         /// <summary>
         /// When each puff leaves, for smoke that comes by the metre. The game draws such a trail as one long ribbon from puff to puff, each a little
@@ -98,6 +98,7 @@ namespace Debrief
             var drawn = system.GetComponent<ParticleSystemRenderer>(); drawn.enabled = true;
             // The game draws some smoke stretched along its speed. Smoke that hangs in the air has none, and each puff would shrink to a thin line.
             if (!attached && drawn.renderMode == ParticleSystemRenderMode.Stretch) { drawn.renderMode = ParticleSystemRenderMode.Billboard; drawn.alignment = ParticleSystemRenderSpace.View; spun = true; }
+            isSmoke = Smog.IsSmoke(drawn);
             system.gameObject.SetActive(true);
             system.Play(false); system.Pause(false);
         }
@@ -168,7 +169,7 @@ namespace Debrief
                     const float stop = 0.2f; float slows = Mathf.Exp(-age / stop);
                     vel = puff.Out * (fast * slows); pos = puff.Pos + puff.Out * (fast * stop * (1f - slows));
                 }
-                float mixed = 0f; if (!attached && Filming.Stirs != null) { pos += U.V(Filming.Stirs.Moved(U.V(pos), left, t, out mixed)); }
+                float mixed = 0f; if (!attached && Filming.Stirs != null && !(isSmoke && Filming.Smokes)) { pos += U.V(Filming.Stirs.Moved(U.V(pos), left, t, out mixed)); }
                 float shade = chance2 * (colors.Length - 1); int hue = Mathf.Min((int)shade, colors.Length - 2);
                 Color c = Color.Lerp(colors[hue], colors[hue + 1], shade - hue); c.a *= Mathf.Clamp01(puff.Puff.Alpha) * (1f - 0.62f * mixed);
                 shown[n++] = new ParticleSystem.Particle
