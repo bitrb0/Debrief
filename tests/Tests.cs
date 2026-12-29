@@ -214,7 +214,7 @@ static class Tests
             var mast = Fly(t => t < 6 ? new Vec3(0, 200, 240 * t) : t < 10 ? new Vec3(0, 200 - 12.5f * (t - 6) * (t - 6), 1440 + 90 * (t - 6)) : new Vec3(0, 0, 1800 + 4 * (t - 10)), until: 30f); mast.DestroyedAt = 6.5f; var rec4 = new Recording(); rec4.Tracks.Add(mast);
             var struck4 = Downfall.All(Crash.All(rec4))[mast]; Near(struck4.Blow, 6, .3, "the first blow"); Near(struck4.T, 10, .4, "and the crash after it"); Check(struck4.Room(6.2f) > 40 && struck4.Room(4) == 0, "the picture opens for the first blow");
             var parked = new Recording(); parked.Tracks.Add(Fly(t => new Vec3(0, 0, 3 * t))); parked.Tracks.Add(Fly(t => new Vec3(40, 0, 3 * t), index: 1)); Check(Formation.Of(parked, parked.Tracks[0], 5, 14) == null, "two that roll beside each other are no formation");
-            var both = new Recording { Duration = 40f }; for (int i = 0; i < 2; i++) { int n = i; both.Tracks.Add(Fly(t => new Vec3(180 * n, 1000, 180 * t), index: i)); } var ofBoth = Director.Plan(both, Analysis.Of(both), new DirectorOptions { Dynamic = true, Star = both.Tracks[0] });
+            var both = new Recording { Duration = 40f }; for (int i = 0; i < 2; i++) { int n = i; both.Tracks.Add(Fly(t => new Vec3(180 * n, 1000, 180 * t), index: i)); } var filmed = new DirectorOptions { Dynamic = true, Star = both.Tracks[0] }; filmed.Angles.Add(CameraKind.Movie); var ofBoth = Director.Plan(both, Analysis.Of(both), filmed);
             Check(ofBoth.Any(c => c.Framing.Move == Move.Pair) && ofBoth.Where(c => c.Framing.Move == Move.Pair).All(c => c.Group != null), "a formation gets the long lens: " + string.Join(", ", ofBoth.Select(c => $"{c.Start:0}-{c.End:0} {c.Camera} {c.Framing.Move} {c.Group != null}")));
             // A missile whose motor burns for four seconds.
             var shot = Fly(t => new Vec3(0, 1000, t < 4 ? 200 * t + 80 * t * t : 200 * t + 1280 + 640 * (t - 4) - 5 * (t - 4) * (t - 4)), UnitKind.Missile, index: 5, size: 3f); shot.Owner = 0; rec2.Tracks.Add(shot);
@@ -487,6 +487,43 @@ static class Tests
             var burns = new Track { Index = 0, Kind = UnitKind.Aircraft, Size = 14 }; for (int i = 0; i < 200; i++) burns.Samples.Add(new Sample { T = i * .05f, Pos = new Vec3(0, 500, i * 5), Rot = Quat.Identity });
             var skin = new Piece { Name = "wing" }; foreach (var (t, h, off) in new[] { (2f, 60f, false), (3f, 56f, false), (4f, 52f, false), (5f, 48f, false), (6f, 48f, true) }) skin.States.Add(new Piece.State { T = t, Health = h, Loose = off }); burns.Pieces.Add(skin);
             var fight = new Recording(); fight.Tracks.Add(burns); var hits = Impacts.On(fight, burns); Check(hits.Count == 2 && !hits[0].Torn && hits[1].Torn, "fire that eats away at a wing makes no sound of a hit, and a wing that tears off makes one of its own");
+        }
+
+        // Parts that follow a wish at a limited speed: every step is as small as it can be, forwards, backwards and after a jump.
+        {
+            var servo = new Servo(); float Wish(float t) => t > 1f && t < 3f ? 1f : 0f; float was = 0f, most = 0f; int still = 0, moving = 0;
+            for (int i = 0; i <= 60 * 5; i++) { float t = i / 60f, v = servo.At(t, 1.2f, 1f, Wish); if (i > 0) { most = Math.Max(most, Math.Abs(v - was)); if (t > 1.1f && t < 1.7f) { moving++; if (Math.Abs(v - was) < 1e-4f) still++; } } was = v; }
+            Check(most < 1.2f / 60f * 2.05f && still == 0 && moving > 30, $"an air brake moves in every picture at 60 a second (largest step {most:0.000}, {still} of {moving} without movement)");
+            float ahead = new Servo().At(1.5f, 1.2f, 1f, Wish); servo.At(4.8f, 1.2f, 1f, Wish); Near(servo.At(1.5f, 1.2f, 1f, Wish), ahead, 0.02, "the same after going back");
+        }
+
+        // A director without the chase camera, and one with cameras of the player's own.
+        foreach (bool lone in new[] { true, false })
+        {
+            var o = new DirectorOptions { Dynamic = true, Star = lone ? rec.Tracks[0] : null }; o.Angles.Remove(CameraKind.Chase);
+            Check(Director.Plan(rec, an, o).All(c => c.Camera != CameraKind.Chase), "no chase camera when it is not ticked");
+            o.Angles.Add(CameraKind.Mount); o.Own.Add(new Mount { Name = "Tail", MadeOn = rec.Tracks[0].TypeLabel }); o.Own.Add(new Mount { Name = "Elsewhere", MadeOn = "Something else" });
+            var plan = Director.Plan(rec, an, o); var own = plan.Where(c => c.Camera == CameraKind.Mount).ToList();
+            Check(own.All(c => c.Own != null && c.Own.MadeOn == c.Subject.TypeLabel) && (own.Count > 0 || !lone), $"custom cameras only on their own aircraft ({own.Count} of {plan.Count} shots)");
+            Check(plan.All(c => c.Camera != CameraKind.Chase), "and still no chase camera"); for (int i = 1; i < plan.Count; i++) if (Math.Abs(plan[i].Start - plan[i - 1].End) > .02f) Check(false, "no gap at " + plan[i].Start);
+        }
+        {
+            var one = Mounts.Read(new[] { "Old\tVagrant\t1\t2\t3\t0\t0\t0\t1\t50" }); Check(one.Count == 1 && one[0].Use, "a camera from before 0.11 is still read"); one[0].Use = false; Check(!Mounts.Read(Mounts.Write(one))[0].Use, "and keeps its tick");
+        }
+
+        // Edits: the file, and the way from a second of the film to a moment in the recording.
+        {
+            var e = new Edit { Name = "My\tfilm", Recording = "2026-12-28 Battle", Print = Edit.PrintOf(rec), Version = "0.11.0" };
+            e.Shots.Add(new EditShot { From = 10, To = 18, Camera = CameraKind.TV, Unit = 0, PlanFrom = 9, PlanTo = 20 });
+            e.Shots.Add(new EditShot { From = 30, To = 34, Camera = CameraKind.Mount, Unit = 1, PlanFrom = 30, PlanTo = 34, Named = "Belly", Pace = 1f, PaceTo = 0.25f, View = new View { At = new Vec3(1, 2, 3), Turn = Quat.Identity, Lens = 50 }, Goal = new View { At = new Vec3(5, 2, 3), Turn = new Quat(0, 0.7071068f, 0, 0.7071068f), Lens = 20 } });
+            e.Shots.Add(new EditShot { From = 5, To = 6, Camera = CameraKind.Wing, Unit = 0, Look = 1, PlanFrom = 5, PlanTo = 6, Pace = 2, PaceTo = 2, Yaw = 30, Zoom = 0.5f });
+            var b = Edit.Read(e.Write()); Check(b.Write().SequenceEqual(e.Write()) && b.Name == "My film" && b.Shots.Count == 3 && b.Shots[1].Goal.Value.Lens == 20 && b.Shots[0].PlanTo == 20, "an edit is the same after saving and opening");
+            Near(e.Shots[0].Length, 8, .001, "a shot at normal speed"); Near(e.Shots[2].Length, .5, .001, "at double speed"); Near(e.Shots[1].Length, 4 * Math.Log(4) / .75, .01, "and one that slows down");
+            var bent = e.Shots[1]; float at = 30f, dt = 0.001f; for (float f = 0; f < bent.Length; f += dt) at += bent.PaceAt(at) * dt; Near(at, 34, .02, "the speed adds up to the whole piece"); Near(bent.Time(bent.Length), 34, .01, "it ends at its end"); Near(bent.Time(0), 30, .001, "and begins at its beginning");
+            Check(e.At(8.1f).Shot == 1 && e.At(-5).Shot == 0 && e.At(1000).Shot == 2 && new Edit().At(3).Shot == -1, "the right shot for every second"); Near(e.Start(2) + e.Shots[2].Length, e.Length, .001, "one after the other");
+            var mid = View.Between(bent.View.Value, bent.Goal.Value, .5f); Near(mid.At.X, 3, .001, "half way"); Near(View.Between(bent.View.Value, bent.Goal.Value, 1).Lens, 20, .001, "all the way"); Check(View.Between(bent.View.Value, bent.Goal.Value, .02f).At.X < 1.001f, "it starts softly");
+            string Fails(params string[] l) { try { Edit.Read(l); return ""; } catch (System.IO.InvalidDataException x) { return x.Message; } } Check(Fails("nonsense") != "" && Fails() != "" && Fails("debrief edit\t99").Contains("newer"), "other files are refused with a reason");
+            var bad = Edit.Read(new[] { "debrief edit\t1", "camera\tWing", "shot\tNaN\t-4", "camera\tNothing", "speed\t0\t900", "view\tx" }); Check(bad.Shots.Count == 1 && bad.Shots[0].Length > 0 && bad.Shots[0].Pace == EditShot.Slowest, "a damaged one does no harm");
         }
 
         // The director's own camera moves have a beginning and an end, and something to look back at.

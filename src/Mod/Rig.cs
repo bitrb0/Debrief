@@ -27,6 +27,8 @@ namespace Debrief
         private struct Mover { public Transform T; public Func<Track, float, (Vector3? Turn, Vector3? Place)> At; }
         /// <summary>A wing that swings, or a fin that folds, around an anchor in the hull. Its place is known from there.</summary>
         private struct Swing { public Transform T, Anchor; public Vector3 Pos; public Quaternion Rest; public float Least, Most, Speed, Lower, Upper; public (Transform T, Quaternion Still)[] Against; }
+        /// <summary>The strut of an air brake: it keeps pointing at the place where it is fixed to the flap.</summary>
+        private struct Rod { public Transform T, To; public Quaternion Rest; public Vector3 Way; }
         private struct Lid { public Transform T; public float Angle, Speed; }
         private struct Grip { public Transform T; public float Range; public bool Stick, Slides; }
         private sealed class Gear
@@ -156,14 +158,6 @@ namespace Debrief
             }
         }
 
-        /// <summary>Follows a wished value no faster than the machinery can, starting a few seconds back so that every moment always looks the same.</summary>
-        private static float Late(float t, float rate, float most, Func<float, float> wish)
-        {
-            if (rate <= 0f) return wish(t);
-            float back = Mathf.Min(7f, most / rate + 0.1f), step = back / 20f, now = wish(t - back);
-            for (int i = 1; i <= 20; i++) now = Mathf.MoveTowards(now, wish(t - back + i * step), rate * step);
-            return now;
-        }
         private static float Swept(Track k, float t)
         {
             if (k.ControlsAt(t, out var c)) return c.Axis;
@@ -197,23 +191,29 @@ namespace Debrief
             foreach (var b in GameBridge.Find(model, "Airbrake"))
             {
                 float most = GameBridge.Value(b, "maxAngle"), speed = GameBridge.Value(b, "openSpeed"); bool reverse = GameBridge.Read(b, "deployWithReverseThrust") is bool r && r;
-                float Out(Track k, float t) => Late(t, speed, 1f, s => { var c = Stick(k, s); return c.Throttle <= 0.005f || reverse && c.Axis < 0.5f ? 1f : 0f; });
+                var slow = new Servos(); float Out(Track k, float t) => slow[k].At(t, speed, 1f, s => { var c = Stick(k, s); return c.Throttle <= 0.005f || reverse && c.Axis < 0.5f ? 1f : 0f; });
                 foreach (var o in GameBridge.List(b, "transforms"))
                     if (o is Transform t) { var rest = t.localRotation; movers.Add(new Mover { T = t, At = (k, s) => ((rest * Quaternion.Euler(Out(k, s) * most, 0f, 0f)).eulerAngles, null) }); }
+                foreach (var o in GameBridge.List(b, "constraints")) if (o is UnityEngine.Animations.AimConstraint c && c != null && c.sourceCount > 0 && c.GetSource(0).sourceTransform is Transform to && to != null) rods.Add(new Rod { T = c.transform, To = to, Rest = c.transform.localRotation, Way = Way(c.transform, to) });
             }
         }
 
+        private readonly List<Rod> rods = new List<Rod>();
+        /// <summary>The direction from one part to another, as what it is fixed to sees it.</summary>
+        private static Vector3 Way(Transform t, Transform to) { var way = to.position - t.position; return t.parent != null ? t.parent.InverseTransformDirection(way) : way; }
+
         /// <summary>For the self-test: how far the wings are back and the brakes are open, in degrees.</summary>
-        internal float WingNow, BrakeNow;
+        internal float WingNow, BrakeNow; private Servo[] sweeps, splits;
 
         /// <summary>Puts the wings where they were. Whatever came off flies on its own.</summary>
         private void Sweep(Track track, float t)
         {
             WingNow = 0f;
-            foreach (var w in swings)
+            if (sweeps == null) { sweeps = new Servo[swings.Count]; for (int i = 0; i < sweeps.Length; i++) sweeps[i] = new Servo(); }
+            for (int i = 0; i < swings.Count; i++)
             {
-                if (limbs.Exists(l => l.T == w.T && l.Story.FliesAt(t))) continue;
-                float angle = Late(t, w.Speed, Mathf.Abs(w.Most - w.Least), s => Mathf.Lerp(w.Least, w.Most, Mathf.InverseLerp(w.Lower, w.Upper, Swept(track, s))));
+                var w = swings[i]; if (limbs.Exists(l => l.T == w.T && l.Story.FliesAt(t))) continue;
+                float angle = sweeps[i].At(t, w.Speed, Mathf.Abs(w.Most - w.Least), s => Mathf.Lerp(w.Least, w.Most, Mathf.InverseLerp(w.Lower, w.Upper, Swept(track, s))));
                 WingNow = Mathf.Max(WingNow, Mathf.Abs(angle - w.Least)); w.Anchor.localEulerAngles = new Vector3(0f, 0f, angle); w.T.SetPositionAndRotation(w.Anchor.TransformPoint(w.Pos), w.Anchor.rotation * w.Rest);
                 foreach (var (p, rest) in w.Against) if (p != null && !limbs.Exists(l => l.T == p && l.Story.FliesAt(t))) p.localRotation = rest * Quaternion.Euler(0f, 0f, -angle);
             }
@@ -231,8 +231,8 @@ namespace Debrief
             foreach (var d in GameBridge.Find(model, "SwivelDuctSystem"))
             {
                 float rate = GameBridge.Value(d, "swivelSpeed"), doorRate = GameBridge.Value(d, "thrustDoorSpeed");
-                float Swivel(Track k, float t) => Late(t, rate, 1f, s => 1f - Stick(k, s).Axis);
-                float Doors(Track k, float t) => Late(t, doorRate, 1f, s => Stick(k, s).Axis < 0.995f ? 1f : 0f);
+                var swivels = new Servos(); var opens = new Servos(); float Swivel(Track k, float t) => swivels[k].At(t, rate, 1f, s => 1f - Stick(k, s).Axis);
+                float Doors(Track k, float t) => opens[k].At(t, doorRate, 1f, s => Stick(k, s).Axis < 0.995f ? 1f : 0f);
                 foreach (var b in GameBridge.List(d, "bearings"))
                 {
                     if (!(GameBridge.Place(b, "transform") is Transform t)) continue;
@@ -256,7 +256,7 @@ namespace Debrief
             foreach (var d in GameBridge.Find(model, "DuctedThrustSystem"))
             {
                 float most = GameBridge.Value(d, "swivelLimit"), slow = GameBridge.Value(d, "minSpeedForForward"), intake = GameBridge.Value(d, "intakeDoorSpeedThreshold");
-                float Down(Track k, float t) => Late(t, 40f, most, s =>
+                var downs = new Servos(); float Down(Track k, float t) => downs[k].At(t, 40f, most, s =>
                 {
                     float wish = (1f - Stick(k, s).Axis) * most; var p = k.At(s);
                     // Slow and in the air, it never points the thrust straight back.
@@ -275,7 +275,7 @@ namespace Debrief
                     } });
                 }
                 foreach (var o in GameBridge.List(d, "intakeDoors"))
-                    if (GameBridge.Place(o, "hinge") is Transform t) { var open = GameBridge.Vector(o, "openAngle"); movers.Add(new Mover { T = t, At = (k, s) => (open * Late(s, 1f, 1f, x => k.At(x).Vel.Length < intake ? 1f : 0f), null) }); }
+                    if (GameBridge.Place(o, "hinge") is Transform t) { var open = GameBridge.Vector(o, "openAngle"); var lets = new Servos(); movers.Add(new Mover { T = t, At = (k, s) => (open * lets[k].At(s, 1f, 1f, x => k.At(x).Vel.Length < intake ? 1f : 0f), null) }); }
             }
         }
 
@@ -620,6 +620,7 @@ namespace Debrief
             foreach (var n in nozzles) { var c = n; c.T = M(n.T); if (c.T != null) rig.nozzles.Add(c); }
             foreach (var w in swings) { var c = w; c.T = M(w.T); c.Anchor = M(w.Anchor); c.Against = Array.ConvertAll(w.Against, a => (M(a.T), a.Still)); if (c.T != null && c.Anchor != null) rig.swings.Add(c); }
             foreach (var m in movers) { var c = m; c.T = M(m.T); if (c.T != null) rig.movers.Add(c); }
+            foreach (var r in rods) { var c = r; c.T = M(r.T); c.To = M(r.To); if (c.T != null && c.To != null) rig.rods.Add(c); }
             foreach (var g in grips) { var c = g; c.T = M(g.T); if (c.T != null) rig.grips.Add(c); }
             foreach (var r in inside) if (C(r) is Renderer own && own != null) rig.inside.Add(own);
             foreach (var r in outside) if (C(r) is Renderer own && own != null) rig.outside.Add(own);
@@ -772,6 +773,7 @@ namespace Debrief
                 }
             }
             foreach (var m in movers) { var (turn, place) = m.At(track, t); if (turn is Vector3 a) m.T.localEulerAngles = a; if (place is Vector3 p) m.T.localPosition = p; }
+            foreach (var r in rods) { var way = Way(r.T, r.To); if (way.sqrMagnitude > 1e-6f && r.Way.sqrMagnitude > 1e-6f) r.T.localRotation = Quaternion.FromToRotation(r.Way, way) * r.Rest; }
             if (!seated || grips.Count == 0) return;
             var hands = Stick(track, t);
             foreach (var g in grips)
@@ -801,15 +803,16 @@ namespace Debrief
         private void Steer(Track track, float t, Controls c, bool gearDown, float since)
         {
             BrakeNow = 0f;
-            foreach (var s in surfaces)
+            if (splits == null) { splits = new Servo[surfaces.Count]; for (int i = 0; i < splits.Length; i++) splits[i] = new Servo(); }
+            for (int i = 0; i < surfaces.Count; i++)
             {
-                float angle;
+                var s = surfaces[i]; float angle;
                 if (s.Flap) { float way = s.Pitch > 0 ? Mathf.Clamp01(since * s.Servo / s.Pitch) : 1f; angle = -s.Pitch * (gearDown ? way : 1f - way); }
                 else angle = c.Pitch * s.Pitch + c.Roll * s.Roll + c.Yaw * s.Yaw;
                 if (s.Locks && swings.Count > 0 && Mathf.InverseLerp(swings[0].Lower, swings[0].Upper, Swept(track, t)) > 0f) angle = 0f;   // locked while the wings are back
                 s.T.localRotation = s.Rest * Quaternion.AngleAxis(angle, Vector3.right);
                 if (s.MaxSplit <= 0) continue;
-                float split = Late(t, s.Servo, s.MaxSplit, x => { var h = Stick(track, x); return Mathf.Clamp((h.Throttle <= 0.005f ? s.MaxSplit : 0f) + s.YawSplit * h.Yaw * s.MaxSplit, 0f, s.MaxSplit); });
+                float split = splits[i].At(t, s.Servo, s.MaxSplit, x => { var h = Stick(track, x); return Mathf.Clamp((h.Throttle <= 0.005f ? s.MaxSplit : 0f) + s.YawSplit * h.Yaw * s.MaxSplit, 0f, s.MaxSplit); });
                 BrakeNow = Mathf.Max(BrakeNow, split); s.Upper.localRotation = s.SplitRest * Quaternion.AngleAxis(split, Vector3.right); s.Lower.localRotation = s.SplitRest * Quaternion.AngleAxis(-split, Vector3.right);
             }
         }

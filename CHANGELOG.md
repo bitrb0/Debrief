@@ -6,7 +6,8 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 
 | Version | Date (US Eastern) | Recording format | Main change | Result in the game |
 | --- | --- | --- | --- | --- |
-| 0.10.0 | 28 Dec 2026 | 11 | Cameras of your own that stay fixed to an aircraft, smooth large battles, smaller files, kills visible from far away, all selected targets shown, swing wings and air brakes | Not yet tested by a player |
+| 0.11.0 | 28 Dec 2026 | 11 | A first editor for films of your own, custom cameras in the director, air brakes and wings that move in every picture, a TV camera that gives up on a blocked view | Not yet tested by a player |
+| 0.10.0 | 28 Dec 2026 | 11 | Cameras of your own that stay fixed to an aircraft, smooth large battles, smaller files, kills visible from far away, all selected targets shown, swing wings and air brakes | Mostly passed, large battles were far smoother; air brakes and wings moved in visible steps, a chase-like view although Chase was off, the TV camera stared at a hill for seconds, the T/A-30's back screen was half hidden, distant kills looked bad outside Nose, film moves still felt unpolished |
 | 0.9.3 | 28 Dec 2026 | 10 | Cockpit voice, missiles that end where they hit, breathing in Cockpit, marked target in Nose, lasers recorded | Passed, also in a multiplayer match, except the VT-7's back seat, which still had no screen; air brakes snapped open, wings did not swing, distant kills showed almost no fire, freezes and a TV camera below the ground in a very large battle |
 | 0.9.2 | 28 Dec 2026 | 10 | Gunsights and selected weapon in Nose and Cockpit, hangar doors, lasers, sounds of wheels and gear, clearer Tactical markers and map | Mostly passed, 15 of 17 checks; Medusa's laser was not recorded, no screen in the VT-7, helmets and roof cut open in the Medusa's cabin, a friend's missile ended behind the aircraft it hit, TV camera in the water at the start of Dustbowl |
 | 0.9.1 | 28 Dec 2026 | 9 | Fixes from the first multiplayer match, real breathing, a director that notices when its view is blocked | Passed almost everything, breathing included; false missile alarms, silence behind supersonic jets, hangar doors stood still, no lasers, dark cockpit screens in some Canopy cameras. The multiplayer fixes are still to be tested |
@@ -38,6 +39,19 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 **Sharing recordings:** a version opens its own recording format and all older ones, but not newer ones. Everyone watching a recording should have the version that made it, or a later one.
 
 ## Versions
+
+### 0.11.0
+- **Added:** a first version of an editor, in Cinematic, with the "Editor" button or the O key. Pick moments of a recording, give each its own camera, trim them, put them in any order, split them, and set the speed at the start and at the end of each. Free and custom cameras can move smoothly from one view to another. An edit saves by itself as a small `.edit` file in `Debrief Replays/Edits` and plays from the list of recordings. It needs its recording, so a recording that is used by an edit is not deleted automatically.
+- **Added:** the director uses your custom cameras, on the type of aircraft that each was made on. All of them can be turned off under "Camera & director", and each one in its own panel.
+- **Changed:** the custom camera panel can be closed. Pressing Custom or Free again brings it back.
+- **Changed:** flash, fire and smoke of kills beyond the normal drawing distance only show in the Nose camera.
+- **Changed:** film moves are off by default and down to the calm ones: a slow pass, a wide view from the side, and a pull-back from the nose, plus the views past a wingman or back at a hit. They begin and end more softly and are only used in steady flight.
+- **Changed:** the VT-7 has no back screen any more, because there is no panel to put it on. The one in the T/A-30 is a single flat screen with a sharper picture.
+- **Fixed:** air brakes, swing wings, doors and nozzles moved in 5 to 18 steps a second. They now move in every picture.
+- **Fixed:** the wing camera slid behind the aircraft when it kept a target in view, which looked like the chase camera. It now stays beside the aircraft. When a camera has nothing to show, the director no longer falls back on Chase if that is turned off.
+- **Fixed:** the TV camera kept filming a hill for seconds after the aircraft went behind it. It now looks for places with a clear view of the whole stretch, may film from a hovering helicopter, moves on when the view is blocked, and hands over to another camera meanwhile.
+- **Fixed:** some short freezes at cuts of the director. Places for the TV camera are now found several seconds ahead, a little at a time.
+- **Fixed:** a planned shot could change its camera in the middle of a takeoff.
 
 ### 0.10.0
 The middle number goes up when a version brings new features or a new recording format, the last number when it only fixes and polishes. This one has both of the former.

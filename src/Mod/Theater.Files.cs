@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Debrief.Core;
@@ -42,7 +43,7 @@ namespace Debrief
                 string folder = f.Saved ? Plugin.Folder : SavedFolder;
                 Directory.CreateDirectory(folder);
                 string to = Free(folder, f.Title);
-                File.Move(f.Path, to);
+                File.Move(f.Path, to); Renamed(f.Title, Path.GetFileNameWithoutExtension(to));
                 // An old recording that is unlocked gets its full time again, and does not vanish at the next start.
                 if (f.Saved) File.SetCreationTime(to, DateTime.Now);
                 message = f.Saved ? NameOf(f) + " is unlocked." : NameOf(f) + " is locked. It is under Saved Recordings now.";
@@ -56,7 +57,7 @@ namespace Debrief
             renaming = null;
             name = Recorder.Safe(name).Trim().TrimEnd('.').Trim();
             if (name == "" || name == NameOf(f)) return;
-            try { File.Move(f.Path, Free(Path.GetDirectoryName(f.Path), f.From.ToString(Stamp, System.Globalization.CultureInfo.InvariantCulture) + " " + name)); message = "Renamed to " + name + "."; }
+            try { string to = Free(Path.GetDirectoryName(f.Path), f.From.ToString(Stamp, System.Globalization.CultureInfo.InvariantCulture) + " " + name); File.Move(f.Path, to); Renamed(f.Title, Path.GetFileNameWithoutExtension(to)); message = "Renamed to " + name + "."; }
             catch (Exception e) { message = "Could not rename it: " + e.Message; }
             ListFiles();
         }
@@ -71,10 +72,12 @@ namespace Debrief
         {
             int days = Settings.KeepDays.Value;
             if (days <= 0 || !Directory.Exists(Plugin.Folder)) return;
+            // An edit is nothing without its recording. One that cannot be read may need any of them, so then nothing is deleted.
+            var needed = new HashSet<string>(StringComparer.OrdinalIgnoreCase); if (Directory.Exists(EditsFolder)) foreach (var f in Directory.GetFiles(EditsFolder, "*" + Edit.Extension)) try { needed.Add(Edit.Load(f).Recording); } catch (Exception e) { Plugin.Log.LogWarning("No old recordings were deleted, because an edit could not be read: " + e.Message); return; }
             foreach (var f in new DirectoryInfo(Plugin.Folder).GetFiles("*" + ReplayFile.Extension, SearchOption.TopDirectoryOnly))
                 try
                 {
-                    if ((DateTime.Now - AgeFrom(f)).TotalDays <= days) continue;
+                    if (needed.Contains(Path.GetFileNameWithoutExtension(f.Name))) continue; if ((DateTime.Now - AgeFrom(f)).TotalDays <= days) continue;
                     ReplayFile.LoadHeader(f.FullName);   // nothing but our own recordings
                     f.Delete(); Plugin.Log.LogInfo("Deleted " + f.Name + ", which was older than " + days + " days and not locked.");
                 }

@@ -87,7 +87,7 @@ namespace Debrief
             if (panel != null)
             {
                 if (!panel.activeSelf) panel.SetActive(true);
-                bool dark = !float.IsNaN(r.Hour) && (r.Hour < 6f || r.Hour > 18f); if (surface != null) surface.SetColor(Emission, Color.white * (dark ? 1f : 2f));
+                bool dark = !float.IsNaN(r.Hour) && (r.Hour < 6f || r.Hour > 18f); if (surface != null) surface.SetColor(Emission, Color.white * (dark ? 1f : 2f)); Rear.Refresh(Color.white * (dark ? 1f : 2f));
                 foreach (var a in screen) a(r, t);
             }
             if (glass == null) return;

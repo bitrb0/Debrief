@@ -216,7 +216,7 @@ namespace Debrief.Core
         {
             var key = (k, p.From, p.To, p.Shot); if (stands.TryGetValue(key, out var done)) return done;
             var all = new List<Stand>(); stay = stays;
-            if (p.Shot == null) all.Add(Along(k, p.From, p.To));
+            if (p.Shot == null) Stretch(all, k, p.From, p.To);
             else
             {
                 float launch = p.Shot.Launch, hit = Ends(p.Shot);
@@ -271,10 +271,10 @@ namespace Debrief.Core
             leave += Math.Max(1.6f, Math.Min(Stare, s.To - leave - 3.2f)); float left = s.To - leave; if (left < 2.4f || !Returns(s.Shot) && left < 7f) return;
             int seen = 0; foreach (float t in new[] { leave + 1.8f, leave + 1.8f + (left - 1.8f) * 0.5f, s.To - 0.2f })
                 if (home.ExistsAt(t) && !(t >= home.DestroyedAt) && Vec3.Distance(s.Place, home.At(t).Pos) < 14000f && land.Sees(s.Place, Up(home, t), home.Size * 0.6f + 3f)) seen++;
-            if (seen >= 1) { s.Back = leave; return; }
-            if (left < 4f || k == s.Shot.Weapon) return;
+            if (seen >= 2) { s.Back = leave; return; }
+            if (left < 4f || k == s.Shot.Weapon) { if (seen == 1) s.Back = leave; return; }
             // A new place next to the old one is no change of view, only a jump.
-            float to = s.To; var next = Along(k, leave + 0.6f, to); if (Vec3.Distance(next.Place, s.Place) < Apart) { s.Back = leave; return; }
+            float to = s.To; var next = Along(k, leave + 0.6f, to); if (seen > 0 && Vec3.Distance(next.Place, s.Place) < Apart) { s.Back = leave; return; }
             s.To = leave + 0.6f; all.Add(next);
         }
 
@@ -290,15 +290,31 @@ namespace Debrief.Core
         private Stand stay;   // while a place is looked for: where the crew is already
         private struct Spot { public Vec3 At; public float Near, Weight; public bool Must; }
 
+        /// <summary>
+        /// Follows a unit through a stretch of time. Where it goes behind a hill or a wood for longer than a moment, the crew is somewhere else by then.
+        /// </summary>
+        private void Stretch(List<Stand> all, Track k, float from, float to, int left = 3)
+        {
+            var s = Along(k, from, to); all.Add(s); if (left == 0 || s.Deck != null || !s.Works) return;
+            float near = k.Size * 0.6f + 3f, hidden = float.NaN;
+            for (float t = from; t < to; t += 0.6f)
+            {
+                if (land.Sees(s.Place, Up(k, t), near)) { hidden = float.NaN; continue; }
+                if (float.IsNaN(hidden)) hidden = t; if (t - hidden < 1f) continue;
+                if (hidden - from < 4f || to - hidden < 4f) return;
+                s.To = hidden - 0.2f; stay = null; Stretch(all, k, s.To, to, left - 1); return;
+            }
+        }
+
         /// <summary>Beside the way of a unit.</summary>
         private Stand Along(Track k, float from, float to)
         {
             var ship = Aboard(k, from, to); if (ship != null) return ship;
             var spots = new List<Spot>(); float near = k.Size * 0.6f + 3f;
-            for (int i = 0; i <= 10; i++) spots.Add(new Spot { At = Up(k, from + (to - from) * i / 10f), Near = near, Weight = 1f });
-            float speed = Vec3.Distance(spots[0].At, spots[10].At) / Math.Max(1f, to - from), room = Math.Max(35f, Math.Min(450f, k.Size * 4f + speed * 1.1f));
+            const int N = 16; for (int i = 0; i <= N; i++) spots.Add(new Spot { At = Up(k, from + (to - from) * i / N), Near = near, Weight = 1f });
+            float speed = Vec3.Distance(spots[0].At, spots[N].At) / Math.Max(1f, to - from), room = Math.Max(35f, Math.Min(450f, k.Size * 4f + speed * 1.1f));
             var s = new Stand { From = from, To = to, Subject = k };
-            Search(s, spots, new[] { spots[5].At, spots[7].At, spots[3].At }, room, Math.Max(Math.Max(20f, k.Size * 2f), speed * 0.7f), default, 0f, float.PositiveInfinity);
+            Search(s, spots, new[] { spots[N / 2].At, spots[N * 7 / 10].At, spots[N * 3 / 10].At }, room, Math.Max(Math.Max(20f, k.Size * 2f), speed * 0.7f), default, 0f, float.PositiveInfinity);
             return s;
         }
 
@@ -402,6 +418,17 @@ namespace Debrief.Core
                         score += 0.5f * Vec3.Dot((at - spots[0].At).Normalized, going) + (ground <= 0.01f ? -0.6f : 0f) + 0.35f * Chance(seed + i * 31 + c * 7 + (int)(far * 10f));
                         tries.Add((score, at));
                     }
+            // Where hills, houses or woods are in the way of every place on the ground, the crew has a helicopter. It hangs still, and is only taken when it sees clearly more.
+            for (int c = 0; c < around.Length; c++)
+                foreach (float far in new[] { 1f, 2f })
+                    foreach (float high in new[] { 45f, 110f, 240f })
+                        for (int i = 0; i < 8; i++)
+                        {
+                            double a = (i + 0.25) * Math.PI / 4; float x = around[c].X + (float)Math.Sin(a) * room * far, z = around[c].Z + (float)Math.Cos(a) * room * far; var at = new Vec3(x, Math.Max(0f, land.Height(x, z)) + high, z);
+                            if (clear > 0f && Vec3.Distance(at, blast) < clear || land.Taken(at)) continue; float nearest = float.MaxValue, sum = 0f; bool ok = true;
+                            for (int n = 0; n < spots.Count; n++) { if (n > 0) nearest = Math.Min(nearest, Passes(at, spots[n - 1].At, spots[n].At)); float d = Vec3.Distance(at, spots[n].At); sum += (float)Math.Log(Math.Max(1f, d)); if (d > reach + 1.2f * Math.Max(0f, spots[n].At.Y - at.Y)) ok = false; }
+                            if (ok && nearest >= Math.Max(least, 40f)) tries.Add((-1.5f - high * 0.002f - Math.Abs(sum / spots.Count - (float)Math.Log(room * 1.2f)) + 0.35f * Chance(seed + i * 37 + c * 5 + (int)high), at));
+                        }
             // From up there one looks over the trees and the houses.
             var middle = around[0];
             foreach (var r in land.Roofs)
@@ -421,9 +448,14 @@ namespace Debrief.Core
             }
             foreach (var (score, at) in tries.OrderByDescending(x => x.Score))
             {
-                if (score + 6f <= best || ++looked > 60) break;
+                if (score + 6f <= best || ++looked > 90) break;
                 float seen = 0f; bool must = true;
-                for (int i = spots.Count - 1; i >= 0; i--) if (land.Sees(at, spots[i].At, spots[i].Near)) seen += spots[i].Weight; else if (spots[i].Must) { must = false; break; }
+                float left = all;
+                for (int i = spots.Count - 1; i >= 0; i--)
+                {
+                    left -= spots[i].Weight; if (land.Sees(at, spots[i].At, spots[i].Near)) seen += spots[i].Weight; else if (spots[i].Must) { must = false; break; }
+                    if (score + 6f * (seen + left) / all <= best) { must = false; break; }   // it cannot win any more
+                }
                 if (!must || score + 6f * seen / all <= best) continue;
                 best = score + 6f * seen / all; s.Place = at; s.Seen = seen / all;
             }

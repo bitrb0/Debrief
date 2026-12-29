@@ -53,7 +53,8 @@ namespace Debrief
         {
             var k = rig.Subject; var perch = rig.Kind == CameraKind.Canopy && rig.Strike == null && k != null && k.AliveAt(time) ? rig.Perch : null; bool inside = perch != null && perch.Value.At.x == 0f;
             // A camera on the outside looks in through the glass, and from there the game only draws a black shell with dead screens. So it gets the real cockpit as well.
-            bool there = puppets.Look(perch != null ? k : null); cabinOf = there ? k : null; there &= inside;
+            bool beside = rig.Kind == CameraKind.Mount && rig.Strike == null && k != null && k.IsFlyer && k.AliveAt(time) && rig.Fixed.At.magnitude < k.Size + 4f;
+            bool there = puppets.Look(perch != null || beside ? k : null); cabinOf = there ? k : null; there &= inside;
             if (lamp == null && there) { Light Lamp(string name, Color c, float range) { var l = new GameObject("Debrief " + name).AddComponent<Light>(); l.type = LightType.Point; l.color = c; l.range = range; l.shadows = LightShadows.None; return l; } lamp = Lamp("cabin lamp", new Color(1f, 0.1f, 0.05f), 3.5f); shine = Lamp("cabin screens", new Color(0.55f, 0.9f, 1f), 2.2f); }
             if (lamp == null) return; if (lamp.gameObject.activeSelf != there) { lamp.gameObject.SetActive(there); shine.gameObject.SetActive(there); } if (!there) return;
             var p = k.At(time); var rot = U.Q(p.Rot); var (at, eye) = perch.Value; float hour = rec.Skies.Count > 0 ? rec.SkyAt(time).Hour : 12f, day = Mathf.Clamp01(Mathf.Min(hour - 5f, 19f - hour) / 2f);

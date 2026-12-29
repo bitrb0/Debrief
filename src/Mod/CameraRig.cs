@@ -43,6 +43,15 @@ namespace Debrief
             set { if (strike == value) return; strike = value; yaw = pitch = 0; bearing = float.NaN; hitZoom = 1f; }
         }
         private Strike strike; private float hitZoom = 1f;
+        /// <summary>What takes over when a camera has nothing to show: the crew sees nothing, nobody sits in it, or nothing goes past. Never one that the player has switched off for the director.</summary>
+        public CameraKind Spare = CameraKind.Chase;
+        /// <summary>What the crew on the ground films right now, and how large it is.</summary>
+        public (Vector3 At, float Size) Filmed;
+        /// <summary>Whether the picture is that of the crew, and not of what stands in for it.</summary>
+        public bool Televised { get; private set; }
+        private Telecast.Stand blind; private float blindFrom;
+        /// <summary>From now on this crew sees nothing any more, until it has found another place.</summary>
+        public void Blind(float t) { if (Crew != null && Subject != null) { blind = Crewed(t); blindFrom = t; } }
         /// <summary>Who fired the missile that is being followed, so that the camera can keep clear of them.</summary>
         public Track Launcher;
         // Going from one thing to look at to the next: where the camera arm and the picture were before, and since when.
@@ -98,6 +107,12 @@ namespace Debrief
         /// <summary>Straightens it, so that the wings of the aircraft and the picture are parallel.</summary>
         public void LevelMount() { var e = mountTurn.eulerAngles; mountTurn = Quaternion.Euler(e.x, e.y, 0f); }
 
+        /// <summary>How the player has turned and zoomed a camera that follows.</summary>
+        public (float Yaw, float Pitch, float Zoom) Viewed => (yaw, pitch, zoom);
+        public void View(float turned, float raised, float close) { yaw = turned; pitch = raised; zoom = close; }
+        /// <summary>The free camera exactly here, for a film that says so.</summary>
+        public void Hold(Vector3 place, Quaternion turn, float lens) { Kind = CameraKind.Free; Position = place; Rotation = turn; Lens = freeLens = lens; }
+
         /// <summary>The free camera at one place, looking at another.</summary>
         public void Stand(Vector3 place, Vector3 look) { Position = place; Rotation = Quaternion.LookRotation(look - place); StartFree(); freeLens = 50f; }
 
@@ -109,6 +124,7 @@ namespace Debrief
             Vector3 mouse = UnityEngine.Input.mousePosition;
             if (looking && wasLooking) { dx = (mouse.x - lastMouse.x) * 0.12f; dy = (mouse.y - lastMouse.y) * 0.12f; }
             wasLooking = looking; lastMouse = mouse;
+            if (Kind == CameraKind.Mount && !float.IsNaN(ShotFrom)) return;   // the director holds it
             if (Kind == CameraKind.Mount)
             {
                 mountTurn = Quaternion.AngleAxis(dx, Vector3.up) * mountTurn * Quaternion.AngleAxis(-dy, Vector3.right); mountTurn.Normalize();
@@ -150,9 +166,9 @@ namespace Debrief
 
         private void Arrange(float t, Vector3 origin, bool film)
         {
-            bolted = filming = false;
+            bolted = filming = Televised = false;
             if (strike != null) { Witness(t, origin, film); return; }
-            if (Kind == CameraKind.TV && Crew != null && Subject != null && Subject.Samples.Count > 0 && Broadcast(t, film)) return;
+            if (Kind == CameraKind.TV && Crew != null && Subject != null && Subject.Samples.Count > 0 && Broadcast(t, film)) { Televised = true; return; }
             bool follows = Kind != CameraKind.Free && Subject != null && Subject.Samples.Count > 0; Vector3 middle = follows ? U.V(Subject.At(t).Pos) + Vector3.up * Mathf.Clamp(Subject.Size * 0.1f, 0.5f, 3f) : Vector3.zero;
             inside = follows && Roofed(middle, origin);
             if (follows) Follow(Mathf.Clamp(t, Subject.Start, Mathf.Min(Subject.End, Mathf.Max(Subject.LastSample, Subject.Start))), origin);
@@ -275,11 +291,13 @@ namespace Debrief
 
         /// <summary>Lets the crew look for its next place a little at a time.</summary>
         /// <param name="cut">What the director shows next, if it is in charge.</param>
-        public void Scout(float t, Cut? cut)
+        /// <returns>False when it needs more time.</returns>
+        public bool Scout(float t, Cut? cut)
         {
-            if (Crew == null) return;
-            if (cut is Cut c) { if (c.Camera == CameraKind.TV && c.Subject.Samples.Count > 0) { if (!Crew.Prepare(() => Crew.At(c.Subject, c.Start, c.Start, c.End, c.Shot, c.Group), 4)) return; Crew.Prepare(() => Crew.At(c.Subject, c.End - 0.1f, c.Start, c.End, c.Shot, c.Group), 4); } }
-            else if (Kind == CameraKind.TV && Subject != null && Subject.Samples.Count > 0) for (float ahead = 0f; ahead <= 9f; ahead += 3f) if (!Crew.Prepare(() => Crew.At(Subject, t + ahead, Settings.RideMissiles.Value), 4)) return;
+            if (Crew == null) return true;
+            if (cut is Cut c) { if (c.Camera == CameraKind.TV && c.Subject.Samples.Count > 0) { if (!Crew.Prepare(() => Crew.At(c.Subject, c.Start, c.Start, c.End, c.Shot, c.Group), 4)) return false; return Crew.Prepare(() => Crew.At(c.Subject, c.End - 0.1f, c.Start, c.End, c.Shot, c.Group), 4); } }
+            else if (Kind == CameraKind.TV && Subject != null && Subject.Samples.Count > 0) for (float ahead = 0f; ahead <= 9f; ahead += 3f) if (!Crew.Prepare(() => Crew.At(Subject, t + ahead, Settings.RideMissiles.Value), 4)) return false;
+            return true;
         }
 
         /// <summary>Whether the crew has a view of the hit that the director wants to show, or at least of this moment.</summary>
@@ -288,8 +306,8 @@ namespace Debrief
         /// <summary>The television crew. False when nobody can see the subject from the ground, for example in a hangar.</summary>
         private bool Broadcast(float t, bool film)
         {
-            var stand = Crewed(t); if (!stand.Works) return false;
-            var v = Crew.Show(stand, t); Position = U.V(v.Place);
+            var stand = Crewed(t); if (!stand.Works || stand == blind && t >= blindFrom) return false;
+            var v = Crew.Show(stand, t); Position = U.V(v.Place); Filmed = (U.V(v.At), v.Main.Size);
             // Whatever the plan says, nobody films from below the ground.
             float floor = Ground(Position + Vector3.up * 200f, GameBridge.Origin) + 0.3f; if (Position.y < floor) { if (undergroundTold++ < 5) Plugin.Log.LogWarning("The TV camera was " + (floor - Position.y).ToString("0") + " m below the ground at " + t.ToString("0") + " s and was lifted."); Position.y = floor; }
             Rotation = Quaternion.identity; Lens = Mathf.Clamp(v.Lens * zoom, 0.3f, 90f); Reach = v.Distance;
@@ -333,9 +351,11 @@ namespace Debrief
             Lens = Settings.Lens.Value; if (Kind == CameraKind.Chase || Kind == CameraKind.Flyby || Kind == CameraKind.Front || Kind == CameraKind.Movie || Kind == CameraKind.TV) at = Whole(t, at, ref size);
             float zoom = this.zoom * Settings.Distance.Value, high = Settings.Height.Value, side = Settings.Side.Value;
             var kind = Kind;
-            if (kind == CameraKind.Flyby && (inside || vel.magnitude < 15f && Subject.IsFlyer)) kind = CameraKind.Chase;   // nothing to fly by
-            if (kind == CameraKind.Cockpit && !Seated(t) || kind == CameraKind.TV || kind == CameraKind.Canopy && Perch == null ) kind = CameraKind.Chase;
-            if (kind == CameraKind.Movie) { if (Framing.Move == Move.None || float.IsNaN(ShotFrom)) kind = CameraKind.Chase; else if (!Clear(size, zoom, origin)) kind = inside ? CameraKind.Chase : CameraKind.Flyby; }
+            // Whether there is anything to fly by. For a planned shot that is decided once, or the camera would change in the middle of a takeoff.
+            float quick = float.IsNaN(ShotFrom) ? vel.magnitude : Subject.At(Mathf.Clamp(ShotFrom, Subject.Start, Subject.LastSample)).Vel.Length; bool passes = !inside && !(quick < 15f && Subject.IsFlyer);
+            if (kind == CameraKind.Cockpit && !Seated(t) || kind == CameraKind.TV || kind == CameraKind.Canopy && Perch == null) kind = Spare;
+            if (kind == CameraKind.Flyby && !passes) kind = Spare == CameraKind.Flyby ? CameraKind.Chase : Spare;
+            if (kind == CameraKind.Movie) { if (Framing.Move == Move.None || float.IsNaN(ShotFrom)) kind = Spare; else if (!Clear(size, zoom, origin)) kind = passes ? CameraKind.Flyby : Spare; }
             float turned = Framing.Turn + (float.IsNaN(ShotFrom) ? 0f : Framing.Drift * (t - ShotFrom));
             switch (kind)
             {
@@ -457,7 +477,9 @@ namespace Debrief
                         // Slide around the aircraft, always at the same distance, towards the place from where both are in one line of sight.
                         Vector3 best = (-to + Vector3.up * 0.35f).normalized, home = place.normalized; float reach = Mathf.Max(place.magnitude, size * 0.6f);
                         float free = 110f * Mathf.SmoothStep(0f, 1f, (1f + Vector3.Dot(home, best)) / 0.15f);
-                        place = Vector3.RotateTowards(home, best, free * Mathf.Deg2Rad, 0f) * reach;
+                        place = Vector3.RotateTowards(home, best, free * Mathf.Deg2Rad, 0f);
+                        // But always from beside it. Right behind it this would be the chase camera, which may not be wanted.
+                        float aside = Mathf.Max(0.52f, place.x * wingSide), rise = Mathf.Clamp(place.y, -0.4f, 0.4f); place = new Vector3(aside * wingSide, rise, Mathf.Sign(place.z) * Mathf.Sqrt(Mathf.Max(0.02f, 1f - aside * aside - rise * rise))) * reach;
                         aim = (body - place).normalized;
                         // Look between the two. What is behind the camera is let go of little by little, because the aircraft has to stay in view.
                         Vector3 there = (Quaternion.Inverse(rot) * (U.V(seen.At(t).Pos) - at) - place).normalized;
@@ -524,10 +546,12 @@ namespace Debrief
         /// <summary>The way it flies, without the small movements of the stick and without its roll.</summary>
         private Quaternion Course(float t)
         {
-            var way = Vector3.zero; for (int i = -4; i <= 4; i++) way += U.V(Subject.At(Mathf.Clamp(t + i * 0.25f, Subject.Start, Subject.LastSample)).Vel) * (5 - Mathf.Abs(i));
-            float fast = way.magnitude / 25f; if (fast > 13f) return Quaternion.LookRotation(way);
+            var way = Vector3.zero; float all = 0f; for (int i = -10; i <= 10; i++) { float w = Mathf.Exp(-i * i / 32f); all += w; way += U.V(Subject.At(Mathf.Clamp(t + i * 0.22f, Subject.Start, Subject.LastSample)).Vel) * w; }
+            float fast = way.magnitude / all; if (fast > 25f) return Quaternion.LookRotation(way);
             // What rolls or hovers points somewhere, but hardly goes there.
-            var points = Quaternion.LookRotation(Level(t, U.Q(Subject.At(t).Rot))); return fast < 5f ? points : Quaternion.Slerp(points, Quaternion.LookRotation(way), (fast - 5f) / 8f);
+            var points = Quaternion.LookRotation(Level(t, U.Q(Subject.At(t).Rot))); if (fast < 5f) return points;
+            // On the deck of a ship it may point one way and be carried the other. Half way between those two there is no sensible picture, so then only real speed counts.
+            float agree = Mathf.Clamp01(2f * Vector3.Dot(points * Vector3.forward, way.normalized)); return Quaternion.Slerp(points, Quaternion.LookRotation(way), Mathf.Clamp01((fast - 5f) / 8f) * Mathf.Lerp(agree, 1f, (fast - 13f) / 12f));
         }
 
         private (Track, float, float, Move, float, float) filmKey; private bool filmClear; private Move filmMove; private float filmSide = 1f, filmLift;
@@ -540,7 +564,7 @@ namespace Debrief
         {
             var key = (Subject, ShotFrom, ShotTo, Framing.Move, zoom, Settings.Lens.Value); if (key.Equals(filmKey)) return filmClear;
             filmKey = key; filmClear = false; float usual = Mathf.FloorToInt(ShotFrom) % 2 == 0 ? 1f : -1f, end = Mathf.Min(ShotTo, Subject.LastSample);
-            foreach (var move in new[] { Framing.Move, Move.Vista, Move.Reveal, Move.Top, Move.Slip })
+            foreach (var move in new[] { Framing.Move, Move.Vista, Move.Reveal, Move.Slip })
             foreach (float side in new[] { usual, -usual })
             {
                 if (filmClear || move == Move.Pair && Group == null) break; filmMove = move;
@@ -560,14 +584,14 @@ namespace Debrief
         /// <summary>The moves of a film camera, which need a beginning and an end. Only the director knows those.</summary>
         private void Film(float t, Vector3 at, float size, float zoom, float side, float lift)
         {
-            float whole = Mathf.Max(1f, ShotTo - ShotFrom), u = Mathf.Clamp01((t - ShotFrom) / whole), soft = Mathf.SmoothStep(0f, 1f, u); var course = Course(t); var high = Vector3.up * lift;
+            float whole = Mathf.Max(1f, ShotTo - ShotFrom), u = Mathf.Clamp01((t - ShotFrom) / whole), soft = u * u * u * (u * (u * 6f - 15f) + 10f); var course = Course(t); var high = Vector3.up * lift;
             switch (filmMove)
             {
                 case Move.Slip:
                 {
-                    // In formation, a little slower than the aircraft: it comes from behind, goes past close by, and pulls away.
-                    var place = new Vector3(side * 0.95f, Mathf.Lerp(-0.1f, 0.34f, soft), Mathf.Lerp(1.7f, -1.6f, Mathf.Lerp(u, soft, 0.5f))) * size * zoom; place.x += side * 3f;
-                    Position = at + course * place + high; Rotation = Quaternion.LookRotation(at + course * new Vector3(0f, 0f, size * 0.25f * (1f - 2f * soft)) - Position, Vector3.up);
+                    // In formation, a little slower than the aircraft: it comes from behind, goes past close by, and pulls away. The aircraft keeps its place in the picture.
+                    var place = new Vector3(side * 1.15f, Mathf.Lerp(0.04f, 0.3f, soft), Mathf.Lerp(1.5f, -1.35f, soft)) * size * zoom; place.x += side * 3f;
+                    Position = at + course * place + high; Rotation = Quaternion.LookRotation(at + course * new Vector3(0f, size * 0.04f, 0f) - Position, Vector3.up);
                     break;
                 }
                 case Move.Vista:
@@ -581,32 +605,11 @@ namespace Debrief
                     Rotation = Quaternion.LookRotation(at - Position, Vector3.up) * Quaternion.Euler(Lens * 0.06f, -side * Lens * 0.14f, 0f);
                     break;
                 }
-                case Move.Rise:
-                {
-                    // From below the tail, up over the back, until the land ahead lies open.
-                    var place = new Vector3(side * 0.35f * (1f - soft), Mathf.Lerp(-0.32f, 0.5f, soft), Mathf.Lerp(-1.25f, -1.75f, soft)) * size * zoom * 0.85f;
-                    Position = at + course * place + high; Rotation = Quaternion.LookRotation(at + course * new Vector3(0f, size * 0.05f, size * Mathf.Lerp(0.4f, 3f, soft)) - Position, Vector3.up);
-                    break;
-                }
                 case Move.Reveal:
                 {
                     // Close to the nose at first, and then out in front of it, until all of it and the land behind it are in the picture.
-                    var place = Vector3.Lerp(new Vector3(side * 0.62f, 0.1f, 1.02f), new Vector3(side * 1.45f, 0.42f, 2.5f), soft) * size * zoom;
-                    Position = at + course * place + high; Rotation = Quaternion.LookRotation(at + course * new Vector3(0f, 0f, size * Mathf.Lerp(0.28f, 0f, soft)) - Position, Vector3.up);
-                    break;
-                }
-                case Move.Top:
-                {
-                    // From right above, with the land going by below it, down to its side. The picture turns from its way to the horizon.
-                    var place = Vector3.Slerp(new Vector3(side * 0.12f, 2.1f, -0.2f), new Vector3(side * 1.35f, 0.75f, 0.7f), soft) * size * zoom;
-                    Position = at + course * place + high; Rotation = Quaternion.LookRotation(at - Position, Vector3.Slerp(course * Vector3.forward, Vector3.up, Mathf.SmoothStep(0f, 1f, u * 1.15f)));
-                    break;
-                }
-                case Move.Under:
-                {
-                    // Ahead of it and a little lower, slower than it, until it goes past overhead.
-                    var place = new Vector3(side * Mathf.Lerp(0.75f, 1f, soft), -0.62f, Mathf.Lerp(2.4f, -1.3f, Mathf.Lerp(u, soft, 0.5f))) * size * zoom;
-                    Position = at + course * place + high; Rotation = Quaternion.LookRotation(at - Position, Vector3.up);
+                    var place = Vector3.Lerp(new Vector3(side * 0.8f, 0.14f, 1.15f), new Vector3(side * 1.45f, 0.36f, 2.2f), soft) * size * zoom;
+                    Position = at + course * place + high; Rotation = Quaternion.LookRotation(at + course * new Vector3(0f, size * 0.03f, size * 0.12f) - Position, Vector3.up);
                     break;
                 }
                 case Move.Pair:

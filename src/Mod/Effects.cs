@@ -21,6 +21,8 @@ namespace Debrief
         private readonly Texture2D glow;
         private readonly Mesh quad;
         public bool Trails = true;
+        /// <summary>Whether the picture comes from the camera in the nose of something, with its dark, grainy filter.</summary>
+        public bool Recorder;
         private readonly Gunfire guns;
         private readonly Transform world = new GameObject("Debrief explosions").transform;
         private readonly Puppets puppets;
@@ -169,18 +171,19 @@ namespace Debrief
             Cost.Was("trails"); watch.Restart(); open.Clear(); try { Scars.Show(t); } catch (System.Exception e) { if (scarred++ < 3) Plugin.Log.LogWarning("Scorch marks: " + e); }
             try { Ruins?.Show(t, eye); } catch (System.Exception e) { if (scarred++ < 3) Plugin.Log.LogWarning("Ruins: " + e); }
             Cost.Was("land and ruins");
-            beacons.Begin(cam, origin);
+            // Only a gun camera sees far kills as flashes. In a clear picture they look drawn on, however far away they are.
+            beacons.Begin(cam, origin); bool recorder = Recorder;
             foreach (var b in blasts)
             {
-                if (t >= b.T && t < b.T + 2f && !Big(b)) beacons.Flash(b.At, t - b.T, b.Dud ? 5f : b.Size, b.Dud ? 5f : 9f, b.Dud ? 0.6f : 1.4f);
+                if (recorder && t >= b.T && t < b.T + 2f && !Big(b)) beacons.Flash(b.At, t - b.T, b.Dud ? 5f : b.Size, b.Dud ? 5f : 9f, b.Dud ? 0.6f : 1.4f);
                 double since = Cost.Now; bool had = b.Real != null, real = Real(b, t, eye); Cost.One(since, (had ? "showing " : "making ") + (b.Effect != null ? b.Effect.name : "a blast") + " of " + (t - b.T).ToString("0.0") + " s");
                 if (!real) { b.Real?.Show(-1f); b.Spray?.Show(-1f); }
                 if (b.Dud) { b.Fall?.Show(t, origin); continue; }
-                Draw(b, real ? -1f : t, origin, cam);
+                Draw(b, real || !recorder && U.Looks(b.At - eye) > Reach * Reach ? -1f : t, origin, cam);
                 // The hole in the clouds stays longer than anything else.
                 if (b.Real != null && t >= b.T && t < b.T + 400f && b.Real.Hole(t - b.T) is object hole) open.Add(hole);
             }
-            Cost.Was("blasts"); beacons.Show(t); beacons.End(); Cost.Was("beacons");
+            Cost.Was("blasts"); if (recorder) beacons.Show(t); beacons.End(); Cost.Was("beacons");
             if (open.Count > 0 || holed) { holed = open.Count > 0; try { GameBridge.SetHoles(open); } catch (System.Exception e) { if (scarred++ < 3) Plugin.Log.LogWarning("Holes in the clouds: " + e.Message); } }
         }
 

@@ -8,23 +8,23 @@ namespace Debrief
 {
     /// <summary>
     /// A screen for the back seat of a trainer. The game only made one for the front seat, and the back seat has a plain black panel. For the Canopy
-    /// camera a smaller copy of the front screen is put there. It lies on the first flat place in front of the second pilot,
+    /// camera a flat screen with the same picture is put there. It lies on the first flat place in front of the second pilot,
     /// or hangs in front of them where there is none. The shape of that panel is read from the graphics card, because the game keeps no other copy of it.
     /// </summary>
     internal static class Rear
     {
-        private static readonly string[] twoSeats = { "trainer", "VTOLTrainer1" };
+        private static readonly string[] twoSeats = { "trainer" };   // the VT-7 has no panel in front of the back seat
 
         /// <returns>The new screen, switched off, or nothing when this aircraft needs none or when no good place was found.</returns>
         public static Renderer Fit(GameObject model, Transform eye, Renderer front)
         {
-            if (eye == null || front == null || !Array.Exists(twoSeats, n => model.name.StartsWith(n)) || !(front.GetComponent<MeshFilter>() is MeshFilter f) || f.sharedMesh == null) return null;
+            if (eye == null || front == null || !Array.Exists(twoSeats, n => model.name.StartsWith(n))) return null;
             var root = model.transform; Vector3 Own(Vector3 world) => root.InverseTransformPoint(world);
             // Whoever sits further back is the second pilot.
             Vector3 first = default, second = default; float most = float.NegativeInfinity, least = float.PositiveInfinity;
             foreach (var p in GameBridge.Find(model, "Pilot")) { var at = Own(p.transform.position); if (at.z > most) { most = at.z; first = at; } if (at.z < least) { least = at.z; second = at; } }
             if (!(most - least > 0.6f && most - least < 4f)) return null;
-            var from = Own(eye.position) + second - first; var box = f.sharedMesh.bounds; var turn = root.worldToLocalMatrix * front.transform.localToWorldMatrix;
+            var from = Own(eye.position) + second - first; 
             var panel = new List<Vector3>(); int all = 0;
             foreach (var m in root.GetComponentsInChildren<MeshFilter>(true))
             {
@@ -39,19 +39,44 @@ namespace Debrief
                     if (high.x > -0.5f && low.x < 0.5f && high.y > -0.9f && low.y < 0.25f && high.z > 0.2f && low.z < 1.6f) panel.AddRange(three);
                 }
             }
-            // The front screen: its two long sides and the way it faces, which is towards the first pilot.
-            var axes = new[] { turn.MultiplyVector(Vector3.right * box.extents.x), turn.MultiplyVector(Vector3.up * box.extents.y), turn.MultiplyVector(Vector3.forward * box.extents.z) }; Array.Sort(axes, (a, b) => a.sqrMagnitude.CompareTo(b.sqrMagnitude));
-            var right = Mathf.Abs(axes[1].x) > Mathf.Abs(axes[2].x) ? axes[1] : axes[2]; var up = right == axes[1] ? axes[2] : axes[1]; if (right.x < 0f) right = -right; if (up.y < 0f) up = -up;
-            var faces = Vector3.Cross(up, right).normalized; if (Vector3.Dot(faces, Own(eye.position) - turn.MultiplyPoint3x4(box.center)) < 0f) faces = -faces;
-            var found = Seat(panel, from, right.magnitude, up.magnitude);
+            var found = Seat(panel, from, Wide, Tall);
             Plugin.Log.LogInfo("Back seat of " + model.name + ": " + all + " triangles, " + panel.Count / 3 + " in front of the second pilot. The screen " + (found.OnPanel ? "lies on the panel" : "hangs free, because no flat place was found") + ", " + (found.At - from).magnitude.ToString("0.00") + " m from the eyes and " + (from.y - found.At.y).ToString("0.00") + " m below them, at " + (found.Size * 100f).ToString("0") + "% of its size.");
-            var copy = Object.Instantiate(front.gameObject, front.transform.parent, false); copy.name = "Debrief rear screen";
-            for (int k = copy.transform.childCount - 1; k >= 0; k--) Object.DestroyImmediate(copy.transform.GetChild(k).gameObject);
-            var c = copy.transform; c.localScale = front.transform.localScale * found.Size;
-            var by = Quaternion.LookRotation(found.Faces, Vector3.Cross(found.Faces, Vector3.Cross(Vector3.up, found.Faces))) * Quaternion.Inverse(Quaternion.LookRotation(faces, up));
-            c.rotation = root.rotation * by * Quaternion.Inverse(root.rotation) * c.rotation; c.position += root.TransformPoint(found.At) - c.TransformPoint(box.center);
-            var own = copy.GetComponent<Renderer>(); own.enabled = false; return own;
+            // One flat sheet with the whole picture. The front screen is three panes at different depths, and in a copy of it the panel hid most of the largest one.
+            var copy = new GameObject("Debrief rear screen") { layer = front.gameObject.layer }; var c = copy.transform; c.SetParent(front.transform.parent, false);
+            c.rotation = root.rotation * Quaternion.LookRotation(-found.Faces, Vector3.Cross(found.Faces, Vector3.Cross(Vector3.up, found.Faces))); c.position = root.TransformPoint(found.At);
+            var size = c.parent != null ? c.parent.lossyScale : Vector3.one; c.localScale = new Vector3(2f * Wide * found.Size / Mathf.Max(0.01f, size.x), 2f * Tall * found.Size / Mathf.Max(0.01f, size.y), 1f);
+            copy.AddComponent<MeshFilter>().sharedMesh = Sheet(); var own = copy.AddComponent<MeshRenderer>(); own.sharedMaterial = Smooth(front.sharedMaterials); own.shadowCastingMode = ShadowCastingMode.Off; own.enabled = false; return own;
         }
+
+        // Half its width and half its height in metres. The picture is twice as wide as it is high.
+        private const float Wide = 0.27f, Tall = 0.135f;
+        private static Mesh sheet; private static Material surface; private static RenderTexture picture; private static Texture source;
+        private static Mesh Sheet()
+        {
+            if (sheet != null) return sheet; sheet = new Mesh { name = "Debrief rear screen", hideFlags = HideFlags.HideAndDontSave };
+            sheet.vertices = new[] { new Vector3(-0.5f, -0.5f), new Vector3(0.5f, -0.5f), new Vector3(0.5f, 0.5f), new Vector3(-0.5f, 0.5f) }; sheet.uv = new[] { Vector2.zero, Vector2.right, Vector2.one, Vector2.up }; sheet.normals = new[] { Vector3.back, Vector3.back, Vector3.back, Vector3.back };
+            sheet.triangles = new[] { 0, 2, 1, 0, 3, 2 }; sheet.RecalculateBounds(); return sheet;
+        }
+
+        /// <summary>
+        /// The look of the front screen with a picture of its own. From outside the canopy the screen is only some two hundred dots wide, and there the
+        /// thin lines of the original break up into specks. This picture also has smaller versions of itself, made for just that.
+        /// </summary>
+        private static Material Smooth(Material[] front)
+        {
+            if (surface != null && picture != null) return surface; var from = Array.Find(front, m => m != null && m.name.StartsWith("tacScreen")) ?? front[0];
+            surface = new Material(from) { name = from.name, hideFlags = HideFlags.HideAndDontSave };
+            foreach (var n in from.GetTexturePropertyNames())
+            {
+                if (!(from.GetTexture(n) is RenderTexture t)) continue; source = t;
+                if (picture == null) { picture = new RenderTexture(1024, 512, 0, t.format) { useMipMap = true, autoGenerateMips = true, filterMode = FilterMode.Trilinear, anisoLevel = 4, hideFlags = HideFlags.HideAndDontSave }; picture.Create(); }
+                surface.SetTexture(n, picture);
+            }
+            return surface;
+        }
+
+        /// <summary>Brings the picture up to date. Called while somebody looks into the cabin.</summary>
+        public static void Refresh(Color shine) { if (picture == null || source == null || surface == null) return; Graphics.Blit(source, picture); surface.SetColor("_EmissionColor", shine * 1.7f); }
 
         internal struct Spot { public Vector3 At, Faces; public float Size; public bool OnPanel; }
         /// <summary>
@@ -76,9 +101,9 @@ namespace Debrief
                 {
                     // Forward until no corner is behind anything, but not far: then it would stand on a stick.
                     float lift = 0.012f; int lies = 0;
-                    for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) { var at = middle + side * (x * wide * size) + upward * (y * tall * size); float off = (at - from).magnitude - To(at); if (off > 0f) lift = Mathf.Max(lift, off + 0.012f); if (Mathf.Abs(off) < 0.06f) lies++; }
+                    for (float x = -1f; x <= 1f; x += 0.25f) for (float y = -1f; y <= 1f; y += 0.5f) { var at = middle + side * (x * wide * size) + upward * (y * tall * size); float off = (at - from).magnitude - To(at); if (off > 0f) lift = Mathf.Max(lift, off + 0.012f); if (Mathf.Abs(off) < 0.06f) lies++; }
                     if (lift > 0.09f) continue;
-                    float cost = Mathf.Abs(down - 24f) * 0.02f + (0.75f - size) * 1.5f + (9 - lies) * 0.12f + lift * 3f; if (cost >= least) continue;
+                    float cost = Mathf.Abs(down - 24f) * 0.02f + (0.75f - size) * 1.5f + (1f - lies / 45f) * 1.08f + lift * 3f; if (cost >= least) continue;
                     least = cost; best = new Spot { At = middle + flat * lift, Faces = flat, Size = size, OnPanel = true };
                 }
             }
