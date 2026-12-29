@@ -6,8 +6,9 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 
 | Version | Date (US Eastern) | Recording format | Main change | Result in the game |
 | --- | --- | --- | --- | --- |
-| 0.14.1 | 29 Dec 2026 | 12 | New Mach cones in videos: smooth clouds that belong to the air, flicker and break up | Not tested by a player yet |
-| 0.14.0 | 29 Dec 2026 | 12 | Six looks for the screens, rocket-assisted takeoffs, tire smoke, realistic flames, a shock wave along the ground, vapor without layers, steadier smoke | The Mach cone looked like straws and rolled with the aircraft; the rest is tested together with 0.14.1 |
+| 0.14.2 | 29 Dec 2026 | 12 | No dark line around aircraft that roll in their own vapor | Not tested by a player yet |
+| 0.14.1 | 29 Dec 2026 | 12 | New Mach cones in videos: smooth clouds that belong to the air, flicker and break up | Seen in test videos only: a dark line around rolling aircraft. The rest is tested together with 0.14.2 |
+| 0.14.0 | 29 Dec 2026 | 12 | Six looks for the screens, rocket-assisted takeoffs, tire smoke, realistic flames, a shock wave along the ground, vapor without layers, steadier smoke | The Mach cone looked like straws and rolled with the aircraft; the rest is tested together with 0.14.2 |
 | 0.13.2 | 29 Dec 2026 | 12 | New smoke in videos with light and shadow of its own, and wakes that wind it up into spirals | Passed most of 22 checks; missile smoke sometimes came as single balls, smoke flickered and aircraft barely moved it, black trail behind ejected aircraft |
 | 0.13.1 | 29 Dec 2026 | 12 | New vapor and Mach cones in videos, drawn as real volumes with their own shadows, stronger wake in smoke | Checked in the game with automatic tests only; smoke was still that of the game, with stripes across the trails, and aircraft tore it without winding it up. Later: vapor showed its layers and came through the wing, and moved too slowly |
 | 0.13.0 | 29 Dec 2026 | 12 | Renders cinematics to MP4 videos with effects of their own, Track Following, own views and 3D symbols in Tactical, search for units | Checked in the game with automatic tests only; vapor looked like thin glossy layers, smoke hardly moved, Chase sat inside opening parachutes. Later: slow motion on hits did not start, own cameras in the editor could not be moved, the background blur missed distant aircraft, ground vehicles were missing in Top down |
@@ -46,6 +47,11 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 
 ## Versions
 
+### 0.14.2
+Only videos change. Recordings keep their format. Everything from 0.14.0 and 0.14.1 that no player has tested yet is tested with this version.
+
+- **Fixed:** a dark, ragged line around aircraft that roll in their own vapor or Mach cone. The mist is painted in two parts, behind the aircraft and in front of it. In a quick roll the outline drifted off the place where the two meet, by up to 4 points of the painting, and only 2 were allowed for. Now it is 8 for most videos and 12 for aircraft that fill the picture or videos in 4K.
+
 ### 0.14.1
 Only the Mach cones of videos change. Recordings keep their format.
 
@@ -55,7 +61,6 @@ Only the Mach cones of videos change. Recordings keep their format.
 - **Added:** hard turns and quick rolls stir up the air, which tears the cone. The shock that ends it trembles a little.
 - **Fixed:** an aircraft with its afterburner on was measured together with the flame. On the FS-12 that made the cone over 40% too large and put its small rear cloud behind the aircraft.
 - **Removed:** the small cloud over the cockpit near the speed of sound.
-- **Fixed:** a thin dark line around aircraft that roll in front of their own vapor.
 - The same moment always looks the same, also after rewinding and when a video is made again.
 
 ### 0.14.0

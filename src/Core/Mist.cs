@@ -215,7 +215,7 @@ namespace Debrief.Core
         /// <param name="paint">Four 16 bit numbers for every point: red, green, blue, and how solid.</param>
         public void March(Vec3 eye, Vec3 right, Vec3 over, Vec3 ahead, Window w, Glow g, int tile, float[] solid, ushort[] paint)
         {
-            int all = tile * tile, row = tile * 2; const float None = 1e8f, huge = 1e9f; if (split == null || split.Length != all) { split = new float[all]; both = new bool[all]; nearby = new float[all]; free = new bool[all]; } bool known = solid != null && solid.Length == all; const int Rim = 6;
+            int all = tile * tile, row = tile * 2; const float None = 1e8f, huge = 1e9f; if (split == null || split.Length != all) { split = new float[all]; both = new bool[all]; nearby = new float[all]; free = new bool[all]; } bool known = solid != null && solid.Length == all; int Rim = RimOf(tile);
             // Right beside the aircraft the mist is parted where it is on the aircraft itself, so that its outline has no bright or dark seam. The rim is wide enough
             // for an aircraft that rolls a little further before the mist is painted again. First along the rows, then along the columns.
             if (known) Parallel.For(0, tile, y =>
@@ -265,6 +265,8 @@ namespace Debrief.Core
                 }
             });
         }
+        /// <summary>How far around the aircraft's outline the mist is parted. In quick rolls the outline drifts up to 1/130 of the picture before it is painted again.</summary>
+        public static int RimOf(int tile) => Math.Max(4, tile / 64);
         private float[] split, nearby; private bool[] both, free;
         private static void Clip(float at, float way, float low, float high, ref float a, ref float b)
         {

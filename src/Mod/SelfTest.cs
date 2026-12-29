@@ -270,7 +270,7 @@ namespace Debrief
                 foreach (var l in looks.Where(l => row.Title.IndexOf(l.Recording, StringComparison.OrdinalIgnoreCase) >= 0)) yield return LookAt(l);
                 if (nuclear) { nuclear = false; yield return Nuclear(row); yield break; }
                 foreach (var r in rides.Where(r => row.Title.IndexOf(r.Of.Recording, StringComparison.OrdinalIgnoreCase) >= 0)) yield return RideAlong(r);
-                yield return Films(row);
+                yield return Films(row); if (moments.Any(m => row.Title.IndexOf(m, StringComparison.OrdinalIgnoreCase) >= 0)) yield return Moments();
                 if (!full || wanted.Count > 0 && !wanted.Any(w => row.Title.IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0)) yield break;
                 Reset(); var k = t.rig.Subject; if (k == null) { Check(false, "There is something to follow"); yield break; }
                 float at = Flying(k); Note("following " + k.TypeLabel + " at " + at.ToString("0.0") + " s");

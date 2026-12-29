@@ -232,6 +232,8 @@ namespace Debrief
             Cost.Was("wind and knocks"); last = t;
         }
 
+        /// <summary>How many separate sounds, like shots and explosions, can be heard right now.</summary>
+        public int Going => shots.Count(s => s != null && s.isPlaying);
         private bool held; private readonly List<AudioSource> onHold = new List<AudioSource>();
         /// <summary>
         /// Bangs are played in one piece, and some of them roll on for ten seconds. When the replay stops they stop with it, and go on where they were. When

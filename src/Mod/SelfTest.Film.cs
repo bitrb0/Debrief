@@ -17,19 +17,20 @@ namespace Debrief
             /// <summary>recording ; from ; to ; camera ; height ; pictures a second ; quality 0 to 3 ; name ; part of a unit's name ; options with commas between them</summary>
             private sealed class Reel { public string Recording, Name, Unit; public float From, To; public CameraKind Camera; public int Height, Fps, Quality; public Dictionary<string, string> With; public bool Has(string s) => With.ContainsKey(s); public float Value(string s, float other) => With.TryGetValue(s, out var v) ? float.Parse(v, CultureInfo.InvariantCulture) : other; }
             private readonly List<Reel> reels = new List<Reel>(); private readonly List<(string Recording, float At, string Unit)> views = new List<(string, float, string)>(); private readonly List<(string Recording, float From, float To, string Unit)> again = new List<(string, float, float, string)>();
-            private bool themed;
+            private bool themed; private readonly List<string> moments = new List<string>();
             private bool Rendering => t != null && t.run != null && t.Busy;
 
             private bool ReadFilm(string key, string value)
             {
                 var p = value.Split(';').Select(x => x.Trim()).ToArray(); float F(int i) => float.Parse(p[i], CultureInfo.InvariantCulture);
                 if (key == "film") { var with = new Dictionary<string, string>(); if (p.Length > 9) foreach (var o in p[9].Split(',')) { var q = o.Split('='); if (q[0].Trim() != "") with[q[0].Trim()] = q.Length > 1 ? q[1].Trim() : ""; } reels.Add(new Reel { Recording = p[0], From = F(1), To = F(2), Camera = (CameraKind)Enum.Parse(typeof(CameraKind), p[3], true), Height = (int)F(4), Fps = (int)F(5), Quality = (int)F(6), Name = p[7], Unit = p.Length > 8 ? p[8] : "", With = with }); return true; }
+                if (key == "moments") { moments.AddRange(value.Split('|').Select(x => x.Trim()).Where(x => x != "")); return true; }
                 if (key == "themes") { themed = value == "yes"; return true; }
                 if (key == "views") { views.Add((p[0], F(1), p.Length > 2 ? p[2] : "")); return true; }
                 if (key == "angles") { again.Add((p[0], F(1), F(2), p.Length > 3 ? p[3] : "")); return true; }
                 return false;
             }
-            private IEnumerable<string> FilmRecordings => reels.Select(r => r.Recording).Concat(views.Select(v => v.Recording)).Concat(again.Select(a => a.Recording));
+            private IEnumerable<string> FilmRecordings => reels.Select(r => r.Recording).Concat(views.Select(v => v.Recording)).Concat(again.Select(a => a.Recording)).Concat(moments);
 
             private IEnumerator Films(FileRow row)
             {

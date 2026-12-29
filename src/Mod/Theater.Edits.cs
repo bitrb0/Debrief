@@ -389,22 +389,25 @@ namespace Debrief
                 y += 36;
             }
             else { Write(new Rect(x, y - 2, w, 20), "Move the camera on the aircraft to where it should be at the end.", small, Skin.Muted); y += 20; }
-            if (Press(new Rect(x, y, 206, 30), "End the shot here", Skin.Primary))
-            {
-                if (mount && rig.Kind != CameraKind.Mount) { Tip("This shot starts on the aircraft, so it has to end there. Press " + CameraName(draft) + " at the bottom."); return; }
-                Before();
-                if (!mount && rig.Kind != CameraKind.Free)
-                {
-                    // The player took another camera to look for the end, like Chase turned to the other side. What it shows is the end, and the unit it follows is the one to stay with.
-                    int on = rig.Subject != null ? rec.Tracks.IndexOf(rig.Subject) : -1; if (rig.Kind != CameraKind.TV && on >= 0 && draft.Follow != Core.Follow.Turn) { draft.Tracked = on; if (Moves(UnitOf(on))) draft.Follow = Core.Follow.Along; }
-                }
-                var q = rig.Rotation; draft.Goal = mount ? See() : new View { At = U.V(rig.Position), Turn = new Quat(q.x, q.y, q.z, q.w), Lens = rig.Lens }; draft.TrackTo = draft.To; if (mount) draft.Follow = Core.Follow.Off;
-                bool still = draft.View is View first && draft.Goal is View end && Same(first, end); edit.Shots[picked] = draft; draft = null; seeking = 0; Changed(); Pick(picked);
-                if (still) Tip("The camera ends where it starts. Move it at the end of the shot, and then press End the shot here."); else { playing = true; Tip("Track Following is on for shot " + (picked + 1) + ". This is how it looks."); } return;
-            }
+            if (Press(new Rect(x, y, 206, 30), "End the shot here", Skin.Primary)) { EndHere(mount); return; }
             if (Button(new Rect(x + 214, y, 206, 30), "Cancel, change nothing")) { Back(); return; }
             if (shot.Goal != null && Button(new Rect(x + 428, y, 200, 30), "Take it out")) { Before(); shot.Goal = null; shot.Follow = Core.Follow.Off; seeking = 0; draft = null; Changed(); Pick(picked); Tip("The camera stays at its first place now."); return; }
             if (shot.Goal == null) Write(new Rect(x + 434, y + 6, 196, 20), mount ? "" : "Any camera works here.", small, Skin.Muted);
+        }
+
+        /// <summary>What the player sees now becomes the end of the shot.</summary>
+        private void EndHere(bool mount)
+        {
+            if (mount && rig.Kind != CameraKind.Mount) { Tip("This shot starts on the aircraft, so it has to end there. Press " + CameraName(draft) + " at the bottom."); return; }
+            Before();
+            if (!mount && rig.Kind != CameraKind.Free)
+            {
+                // The player took another camera to look for the end, like Chase turned to the other side. What it shows is the end, and the unit it follows is the one to stay with.
+                int on = rig.Subject != null ? rec.Tracks.IndexOf(rig.Subject) : -1; if (rig.Kind != CameraKind.TV && on >= 0 && draft.Follow != Core.Follow.Turn) { draft.Tracked = on; if (Moves(UnitOf(on))) draft.Follow = Core.Follow.Along; }
+            }
+            var q = rig.Rotation; draft.Goal = mount ? See() : new View { At = U.V(rig.Position), Turn = new Quat(q.x, q.y, q.z, q.w), Lens = rig.Lens }; draft.TrackTo = draft.To; if (mount) draft.Follow = Core.Follow.Off;
+            bool still = draft.View is View first && draft.Goal is View end && Same(first, end); edit.Shots[picked] = draft; draft = null; seeking = 0; Changed(); Pick(picked);
+            if (still) Tip("The camera ends where it starts. Move it at the end of the shot, and then press End the shot here."); else { playing = true; Tip("Track Following is on for shot " + (picked + 1) + ". This is how it looks."); } return;
         }
 
         /// <summary>The last picture of a film stays on the screen, with what one may want next.</summary>
