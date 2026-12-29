@@ -192,7 +192,7 @@ namespace Debrief
             // A cut to another camera is no movement either, and nobody hears the boom of something they were not watching.
             if (earSpeed.magnitude > 3000f) { cutAt = Pulse.Now; earSpeed = Vector3.zero; outrun.Clear(); }
             if (jumped) { heard.Clear(); outrun.Clear(); cutAt = Pulse.Now; }
-            foreach (var v in voices) v.Used = false;
+            foreach (var v in voices) v.Used = false; Hold(pace, dt, jumped);
             if (!quiet)
             {
                 near.Clear(); humming.Clear(); ranges.Clear(); wishes.Clear(); Tame(); Cost.Was("level");
@@ -230,6 +230,19 @@ namespace Debrief
             try { around?.Show(t, quiet ? 0f : volume * gain, origin, ear, jumped ? Vector3.zero : earSpeed, inside != null); }
             catch (Exception e) { Plugin.Log.LogWarning("The sound of wind and water is off: " + e.Message); around.Destroy(); around = null; }
             Cost.Was("wind and knocks"); last = t;
+        }
+
+        private bool held; private readonly List<AudioSource> onHold = new List<AudioSource>();
+        /// <summary>
+        /// Bangs are played in one piece, and some of them roll on for ten seconds. When the replay stops they stop with it, and go on where they were. When
+        /// the time jumps or is dragged, what was heard belongs to another moment, and is gone.
+        /// </summary>
+        private void Hold(float pace, float dt, bool jumped)
+        {
+            if (jumped || pace < 0f || pace == 0f && Mathf.Abs(dt) > 1e-4f) { foreach (var s in shots) s.Stop(); if (thunder != null) thunder.Stop(); onHold.Clear(); held = pace == 0f; return; }
+            if (pace == 0f == held) return; held = pace == 0f;
+            if (held) { onHold.Clear(); foreach (var s in shots) if (s.isPlaying) { s.Pause(); onHold.Add(s); } if (thunder != null && thunder.isPlaying) { thunder.Pause(); onHold.Add(thunder); } }
+            else { foreach (var s in onHold) if (s != null) s.UnPause(); onHold.Clear(); }
         }
 
         /// <summary>
@@ -523,6 +536,7 @@ namespace Debrief
             if (!puppets.Models.TryGetValue(k.ModelKey, out var model) || model == null) return list;
             try { if (k.Kind == UnitKind.Missile) Rockets(model, list); else if (k.IsFlyer) { Engines(model, list, seated); if (!seated) Scrape(model, list); } else if (k.Kind == UnitKind.Vehicle) Wheels(model, list); else if (k.Kind == UnitKind.Ship) Hull(model, list); } catch (Exception e) { Plugin.Log.LogWarning("Some sounds of " + k.TypeLabel + " are missing: " + e.Message); }
             try { if (k.Kind != UnitKind.Missile && firing.ContainsKey(k)) Guns(model, k.Loadout, list); } catch (Exception e) { Plugin.Log.LogWarning("Gun sound of " + k.TypeLabel + " is missing: " + e.Message); }
+            try { if (k.IsFlyer && k.Loadout.IndexOf("JATO", StringComparison.OrdinalIgnoreCase) >= 0) Boosters(k.Loadout, model, list); } catch (Exception e) { Plugin.Log.LogWarning("Rocket sound of " + k.TypeLabel + " is missing: " + e.Message); }
             try { if (beams.Has(k)) Rays(model, k.Loadout, list); } catch (Exception e) { Plugin.Log.LogWarning("Laser sound of " + k.TypeLabel + " is missing: " + e.Message); }
             return list;
         }
@@ -678,6 +692,19 @@ namespace Debrief
                 // There may be a dozen of them along the hull; two are enough to be heard.
                 int n = 0; foreach (var o in GameBridge.List(s, "waterSounds")) if (n < 2 && o is AudioSource a && a != null) { n++; Add(list, a, null, (k, t, ear) => { float v = k.At(t).Vel.Length; return (Mathf.Clamp01(v * v * 0.005f), 1f); }); }
                 n = 0; foreach (var o in GameBridge.List(s, "hullSounds")) if (n < 1 && o is AudioSource a && a != null) { n++; Add(list, a, null, (k, t, ear) => (0.25f + Mathf.Clamp01(k.At(t).Vel.Length * 0.05f), 1f)); }
+            }
+        }
+
+        /// <summary>The rockets of a rocket-assisted take-off, heard for as long as they burn. Eight at once would only be louder than a loudspeaker can play, so two are enough.</summary>
+        private void Boosters(string loadout, GameObject model, List<Loop> list)
+        {
+            var like = GameBridge.ArmsOf(model, loadout).Select((w, i) => (Weapon: w, Number: i)).Where(w => w.Weapon != null && GameBridge.Find(w.Weapon, "MountedJATO").Any()).ToList(); var which = like.Select(w => w.Number).ToList(); if (like.Count == 0) return;
+            foreach (var (weapon, number) in new[] { like[0], like[like.Count - 1] }.Distinct())
+            {
+                var m = GameBridge.Find(weapon, "MountedJATO").First(); float wait = Mathf.Max(0f, GameBridge.Value(m, "ignitionDelay")), burns = Mathf.Max(0.5f, GameBridge.Value(m, "burnTime")); int own = number;
+                float Age(Track k, float t) { float age = -1f; if (Rig.Boosted != null && Rig.Boosted(k, which).TryGetValue(own, out var times)) foreach (float s in times) if (t >= s + wait) age = t - s - wait; return age >= 0f && age <= burns && t < k.DestroyedAt ? age : -1f; }
+                Add(list, GameBridge.Speaker(m, "audioSource"), null, (k, t, ear) => { float age = Age(k, t); return (age < 0f ? 0f : Mathf.Min(1f, (burns - age) / 0.3f), 1f); }, null, 1f, 1.4f); if (list.Count > 0) list[list.Count - 1].Far = 3f;
+                list.Add(new Loop { Like = open, Clip = booster, Far = 0.85f, Boost = 1.05f, Doppler = ear => 0.7f, Play = (k, t, ear) => { float age = Age(k, t); return age < 0f ? (0f, 1f) : (Mathf.Min(1f, (burns - age) / 0.35f) * (0.6f + 0.4f * Mathf.Exp(-age * 1.6f)), 0.85f); } });
             }
         }
 

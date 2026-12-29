@@ -35,6 +35,7 @@ namespace Debrief
         /// <summary>What is left on the ground.</summary>
         public Scars Scars { get; }
         private readonly List<object> holes, noHoles = new List<object>(); private bool holed; private bool Big(Blast b) => b.Yield >= 2e5f || b.Real != null && b.Real.Towers;
+        private readonly Tires tires;
         private readonly HashSet<int> told = new HashSet<int>();
         private Vector3 lastEye; private float lastTime = -1;
 
@@ -60,6 +61,7 @@ namespace Debrief
             guns = new Gunfire(rec, quad, glow); fires = new Fires(rec, puppets, world); beacons = new Beacons(rec, quad, glow, lineLook);
             try { splashes = new Splashes(rec, puppets, world); if (splashes.Count > 0) Plugin.Log.LogInfo("Water splashes: " + splashes.Count + "."); } catch (System.Exception e) { Plugin.Log.LogWarning("No water splashes: " + e); }
             try { flares = new Flares(rec, puppets, world); if (flares.Count > 0) Plugin.Log.LogInfo("Flares: " + flares.Count + "."); } catch (System.Exception e) { Plugin.Log.LogWarning("No flares: " + e); }
+            try { tires = new Tires(rec, puppets, world); if (tires.Count > 0) Plugin.Log.LogInfo("Landings that may leave tire smoke: " + tires.Count + "."); } catch (System.Exception e) { Plugin.Log.LogWarning("No tire smoke: " + e); }
             foreach (var b in rec.Fires) told.Add(b.Unit);
             foreach (var k in rec.Tracks)
             {
@@ -104,7 +106,7 @@ namespace Debrief
             try { Ruins?.Destroy(); } catch (System.Exception e) { Plugin.Log.LogError(e); }
             Scars?.Destroy(); try { if (holed || holes.Count > 0) GameBridge.SetHoles(holes); } catch (System.Exception e) { Plugin.Log.LogWarning("The holes in the clouds were not put back: " + e.Message); }
             foreach (var b in blasts) { b.Real?.Destroy(); b.Spray?.Destroy(); b.Fall?.Destroy(); }
-            guns.Destroy(); fires.Destroy(); beacons.Destroy(); splashes?.Destroy(); flares?.Destroy(); if (world != null) Object.Destroy(world.gameObject);
+            guns.Destroy(); fires.Destroy(); beacons.Destroy(); splashes?.Destroy(); flares?.Destroy(); tires?.Destroy(); if (world != null) Object.Destroy(world.gameObject);
             Object.Destroy(root); Object.Destroy(glow); Object.Destroy(quad); Object.Destroy(lineLook);
             foreach (var b in blasts) { if (b.FireLook != null) Object.Destroy(b.FireLook); if (b.SmokeLook != null) Object.Destroy(b.SmokeLook); }
         }
@@ -116,7 +118,7 @@ namespace Debrief
             Vector3 pace = gone > 0.001f && gone < 0.2f ? (eye - lastEye) / (t - lastTime) : Vector3.zero;
             lastEye = eye; lastTime = t;
             guns.Show(rec, t, origin, cam, pace.sqrMagnitude < 4e6f ? pace : Vector3.zero); Cost.Was("guns");
-            fires.Show(t, eye, cam.transform.forward, cam.fieldOfView); Cost.Was("fires"); splashes?.Show(t, eye); Cost.Was("splashes"); flares?.Show(t, eye); Cost.Was("flares");
+            fires.Show(t, eye, cam.transform.forward, cam.fieldOfView); Cost.Was("fires"); splashes?.Show(t, eye); Cost.Was("splashes"); flares?.Show(t, eye); Cost.Was("flares"); tires?.Show(t, eye); Cost.Was("tires");
             foreach (var k in rec.Tracks)
             {
                 bool missile = k.Kind == UnitKind.Missile;
@@ -125,7 +127,7 @@ namespace Debrief
                 // Missile smoke hangs in the air for a while after the missile is gone.
                 float linger = missile ? 25f : 0f, length = missile ? 14f : wreck ? 10f : 25f;
                 float end = Mathf.Min(k.End, k.LastSample);
-                bool on = t > k.Start && t < end + linger + 0.1f && (wreck ? !told.Contains(k.Index) : (missile ? !film || !puppets.Knows(k) : Trails && !film));
+                bool on = t > k.Start && t < end + linger + 0.1f && (wreck ? !film && !told.Contains(k.Index) : (missile ? !film || !puppets.Knows(k) : Trails && !film));
                 if (!lines.TryGetValue(k, out var line))
                 {
                     if (!on) continue;

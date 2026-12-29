@@ -157,7 +157,7 @@ namespace Debrief
                 stage.Aim(rig.World(origin), rig.Rotation, rig.Lens);
                 float half = Mathf.Tan(rig.Lens * 0.5f * Mathf.Deg2Rad); U.Closer = Mathf.Clamp(half * 2.4f, 0.03f, 1f);
                 U.Sight = rig.Rotation * Vector3.forward; U.Edge = Mathf.Cos(Mathf.Min(Mathf.Atan(half * 2.1f) + 0.06f, 3f));
-                var pilot = Pilot(); look.Show(Film, rig.Reach, rig.Lens, Through, Faint()); Spent(0);
+                var pilot = Pilot(); look.Show(Film, rig.Reach, rig.Lens, Through, Faint(), rig.Soft); Spent(0);
                 // Trouble with one of these spoils part of the picture, which is no reason to end the replay.
                 if (trouble[0] < Enough) try { puppets.Show(rec, time, origin, stage.Camera.transform.position, Film); puppets.Sit(InCockpit ? rig.Subject : null, sounds != null ? sounds.Lights : default); Instruments(origin); } catch (Exception e) { Trouble(0, "models", e); }
                 Spent(1);
@@ -169,7 +169,7 @@ namespace Debrief
                 if (settling > 0) { settling--; try { GameBridge.SettleExposure(); } catch { } }
                 settledAt = time; Accustom();
                 if (sounds != null)
-                    try { sounds.Show(time, pace, origin, stage.Camera.transform.position, InCockpit ? rig.Subject : null, rig.Subject, Attached, Lost(out float dead) ? dead : -1f, pilot, rig.Kind == CameraKind.Nose && rig.Strike == null, Crewed, Crewed != null ? AboveGround(rig.Subject.At(time)) : 0f, !Film && Settings.MuteTactical.Value || Pulse.Rendering); }
+                    try { sounds.Show(time, scrubbing || stripping ? 0f : pace, origin, stage.Camera.transform.position, InCockpit ? rig.Subject : null, rig.Subject, Attached, Lost(out float dead) ? dead : -1f, pilot, rig.Kind == CameraKind.Nose && rig.Strike == null, Crewed, Crewed != null ? AboveGround(rig.Subject.At(time)) : 0f, !Film && Settings.MuteTactical.Value || Pulse.Rendering); }
                     catch (Exception e) { Plugin.Log.LogError("Sound is off for this replay: " + e); sounds.Destroy(); sounds = null; }
                 Spent(3);
                 if (chart != null)
@@ -358,26 +358,27 @@ namespace Debrief
             message = "The replay stopped because of an error. Details are in BepInEx/LogOutput.log.";
         }
 
-        /// <summary>Slow motion around hits, only for the director's film.</summary>
+        /// <summary>Slow motion around hits, in Cinematic, whoever chooses the camera.</summary>
         private float HitPace()
         {
-            if (!Film || !director || reverse || !Settings.SlowHits.Value || speeds[speed] < 0.9f) return 1f;
+            if (!Film || reverse || !Settings.SlowHits.Value || speeds[speed] < 0.9f || analysis == null) return 1f;
+            if (hitsOf != analysis) { hitsOf = analysis; hits = Blow.All(analysis); slowed = null; }
             float pace = 1f;
-            foreach (var e in analysis.Events)
+            foreach (var h in hits)
             {
-                if (e.Kind != EventKind.Kill || !(time > e.T - 0.7f && time < e.T + 0.9f)) { if (slowed == e) slowed = null; continue; }
+                if (h.T > time + 1f) break; if (!(time > h.T - 0.6f && time < h.T + 0.9f)) { if (slowed == h) slowed = null; continue; }
                 // Whoever shows it, the one that is hit, the missile, a wingman or somebody on the ground: as long as it can be seen, it is slow. Once slow, it stays slow until it is over.
-                if (slowed == e || rig.Subject == e.Subject || e.Shot != null && rig.Subject == e.Shot.Weapon || rig.Strike != null && rig.Strike.Shot == e.Shot && e.Shot != null || InSight(e)) { slowed = e; pace = 0.3f; }
+                if (slowed == h || rig.Subject == h.Of || h.Shot != null && (rig.Subject == h.Shot.Weapon || rig.Strike != null && rig.Strike.Shot == h.Shot) || InSight(h.Of)) { slowed = h; pace = 0.3f; }
             }
             return pace;
         }
-        private ReplayEvent slowed;
+        private Analysis hitsOf; private List<Blow> hits; private Blow slowed;
         /// <summary>Is the one that is hit in the picture, and large enough to be more than a dot?</summary>
-        private bool InSight(ReplayEvent e)
+        private bool InSight(Track k)
         {
-            var k = e.Subject; if (k == null || !k.ExistsAt(time)) return false; var way = U.V(k.At(time).Pos) - rig.Position; float far = way.magnitude;
+            if (k == null || !k.ExistsAt(time)) return false; var way = U.V(k.At(time).Pos) - rig.Position; float far = way.magnitude;
             if (far < 1f || !Seen(way, out var at) || at.x < W * 0.04f || at.x > W * 0.96f || at.y < viewH * 0.04f || at.y > viewH * 0.96f) return false;
-            float size = k.IsFlyer ? 16f : k.Kind == UnitKind.Ship ? 90f : 8f; return size / far / (2f * Mathf.Tan(rig.Lens * 0.5f * Mathf.Deg2Rad)) > 0.012f;
+            float size = k.IsFlyer ? 16f : k.Kind == UnitKind.Ship ? 90f : 8f; return size / far / (2f * Mathf.Tan(rig.Lens * 0.5f * Mathf.Deg2Rad)) > 0.006f;
         }
 
         private Track cutLook;
@@ -707,7 +708,7 @@ namespace Debrief
             // Pipelines, cranes and tunnels stand on the map already, so they need no look-alike. Older recordings do not say so.
             foreach (var k in rec.Tracks) if (k.Kind == UnitKind.Other && puppets.Models.TryGetValue(k.ModelKey, out var m) && GameBridge.KindOf(m) == UnitKind.Building) k.Kind = UnitKind.Building;
             int absent = puppets.FindAbsent(rec); if (absent > 0) Plugin.Log.LogInfo(absent + " recorded buildings are not on the map now, so they get look-alikes.");
-            var whole = rec; var about = analysis; Rig.Aims = k => new Aiming(whole, about, k); Rig.Leaves = k => Descent.LeavesOnGround(whole, k); Rig.Drops = k => whole.Format >= 12 ? null : Bays.Drops(whole, k); slowTold = 0;
+            var whole = rec; var about = analysis; Rig.Aims = k => new Aiming(whole, about, k); Rig.Leaves = k => Descent.LeavesOnGround(whole, k); Rig.Drops = k => whole.Format >= 12 ? null : Bays.Drops(whole, k); Rig.Left = k => Bays.Drops(whole, k); var lit = new Dictionary<Track, Dictionary<int, List<float>>>(); Rig.Boosted = (k, which) => lit.TryGetValue(k, out var times) ? times : lit[k] = Boosts.All(whole, k, which); slowTold = 0;
             try { gates = new Gates(rec, GameBridge.Origin); puppets.Gates = gates; Laser.Fired = new Lasers(rec); Plugin.Log.LogInfo("Hangar doors that open: " + gates.Count + ". Laser beams: " + (rec.Format < 10 ? "not in this recording (made before 0.9.2)" : rec.Beams.Count + " moments") + "."); } catch (Exception e) { gates = null; Plugin.Log.LogWarning("Hangar doors stay as they are: " + e); }
             puppets.Prepare(rec); effects = new Effects(rec, puppets); effects.Tell(analysis); Seeker.Veil = effects.Veil; rig.Quakes = analysis.Shots.Where(s => s.Nuclear).Select(s => Strike.Of(s, s.Yield)).ToList(); settledAt = float.NaN;
             look = new Look(GameBridge.LookLayer);

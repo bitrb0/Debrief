@@ -24,12 +24,10 @@ namespace Debrief
 
         private sealed class Cloud
         {
-            public readonly Vapor Air = new Vapor(); public readonly Mist Mist = new Mist(); public readonly Mesh Body, Tail; public readonly GameObject BodyShell, TailShell; public readonly Vector3[] TailPoints; public readonly Color[] TailColors; public Track Of; public float Made = float.NaN; public int Used;
-            private readonly Material skin; private Texture2D cuts; private ushort[] paint; private Vec3[] corners; private int slices, turn; private float gap; private Vector3 along;
-            /// <summary>Every pass of one picture has the slices in slightly different places, so that they leave no steps on the aircraft.</summary>
-            public Vector3 Shift() { turn++; float u = turn * 0.6180340f; return along * ((u - Mathf.Floor(u) - 0.5f) * gap); }
-            /// <summary>Slices in one row of the picture that holds them all.</summary>
-            private const int Across = 8;
+            public readonly Vapor Air = new Vapor(); public readonly Mist Mist = new Mist(); public readonly Mesh Body, Tail; public readonly GameObject BodyShell, TailShell; public readonly Vector3[] TailPoints; public readonly Color[] TailColors; public Track Of; public bool Seen; public readonly List<Renderer> Parts = new List<Renderer>(); public float Made = float.NaN; public int Used;
+            private readonly Material skin; private Texture2D cuts; private ushort[] paint; private float[] solid; private readonly Vector3[] corners = new Vector3[8]; private Vector3 seen;
+            /// <summary>Whether the camera sees the mist from another side than when it was painted.</summary>
+            public bool Turned(Vector3 eye) => Vector3.Angle(eye, seen) > 0.35f || Mathf.Abs(eye.magnitude / Mathf.Max(0.1f, seen.magnitude) - 1f) > 0.02f;
 
             public Cloud(Material look)
             {
@@ -42,62 +40,61 @@ namespace Debrief
                 shell = new GameObject(name) { hideFlags = HideFlags.HideAndDontSave }; shell.AddComponent<MeshFilter>().sharedMesh = mesh; var r = shell.AddComponent<MeshRenderer>(); r.sharedMaterial = look; r.shadowCastingMode = ShadowCastingMode.Off; r.receiveShadows = false; r.lightProbeUsage = LightProbeUsage.Off; return mesh;
             }
 
-            /// <summary>Cuts the mist into slices that face the camera. Each is a flat square with its own part of one large picture.</summary>
+            /// <summary>Paints the mist behind the aircraft and the mist in front of it as the camera sees them, and puts the two up behind and in front of it.</summary>
             /// <param name="tall">How many points of the video the aircraft with its mist is high, about.</param>
-            public void Cut(Vector3 eye, Quaternion view, Mist.Glow glow, float tall)
+            /// <param name="world">The aircraft in the world, and the camera there.</param>
+            public bool Cut(Vector3 eye, Quaternion view, Mist.Glow glow, float tall, Camera camera, List<Renderer> parts)
             {
-                int tile = tall > 1500f ? 384 : tall > 700f ? 256 : tall > 300f ? 192 : tall > 120f ? 128 : 64, many = tall > 300f ? 48 : tall > 120f ? 32 : 16, rows = many / Across;
-                if (cuts == null || cuts.width != tile * Across || cuts.height != tile * rows)
+                seen = eye; float high = Mathf.Tan(camera.fieldOfView * 0.5f * Mathf.Deg2Rad); Vector3 r = view * Vector3.right, u = view * Vector3.up, f = view * Vector3.forward; if (!Mist.Frame(U.V(eye), U.V(r), U.V(u), U.V(f), high * camera.aspect, high, out var w)) return false;
+                int tile = tall > 900f ? 768 : tall > 420f ? 512 : tall > 200f ? 320 : tall > 90f ? 192 : 96;
+                if (cuts == null || cuts.height != tile)
                 {
-                    if (cuts != null) UnityEngine.Object.Destroy(cuts); cuts = new Texture2D(tile * Across, tile * rows, TextureFormat.RGBAHalf, false, true) { name = "Debrief vapor", hideFlags = HideFlags.HideAndDontSave, wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear }; skin.mainTexture = cuts; paint = new ushort[tile * Across * tile * rows * 4]; slices = 0;
+                    if (cuts != null) UnityEngine.Object.Destroy(cuts); cuts = new Texture2D(tile * 2, tile, TextureFormat.RGBAHalf, false, true) { name = "Debrief vapor", hideFlags = HideFlags.HideAndDontSave, wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear }; skin.mainTexture = cuts; paint = new ushort[tile * 2 * tile * 4];
                 }
-                if (corners == null || corners.Length != many * 4) corners = new Vec3[many * 4];
-                turn = 0; along = view * Vector3.forward; Mist.Shade(glow.ToSun, glow.Up); gap = Mist.Cut(U.V(eye), U.V(view * Vector3.right), U.V(view * Vector3.up), U.V(view * Vector3.forward), glow, tile, Across, many, paint, corners); cuts.SetPixelData(paint, 0); cuts.Apply(false, false);
-                var points = new Vector3[many * 4]; for (int i = 0; i < points.Length; i++) points[i] = U.V(corners[i]); if (slices != many) Body.Clear(); Body.vertices = points;
-                if (slices != many)
+                solid = Depth.Of(camera, w, tile, parts, solid); Mist.Shade(glow.ToSun, glow.Up); Mist.March(U.V(eye), U.V(r), U.V(u), U.V(f), w, glow, tile, solid, paint); cuts.SetPixelData(paint, 0); cuts.Apply(false, false);
+                for (int i = 0; i < 8; i++) { float d = i < 4 ? w.Far : w.Near; corners[i] = eye + d * (f + r * ((i & 1) == 0 ? w.L : w.R) + u * ((i & 2) == 0 ? w.B : w.T)); }
+                bool first = Body.vertexCount == 0; Body.vertices = corners; if (first)
                 {
-                    slices = many; var places = new Vector2[many * 4]; var white = new Color[many * 4]; var faces = new int[many * 6];
-                    for (int i = 0; i < many; i++) { for (int k = 0; k < 4; k++) { places[i * 4 + k] = new Vector2((i % Across + (k & 1)) / (float)Across, (i / Across + (k >> 1)) / (float)rows); white[i * 4 + k] = Color.white; } int f = i * 6, v = i * 4; faces[f] = v; faces[f + 1] = v + 2; faces[f + 2] = v + 1; faces[f + 3] = v + 1; faces[f + 4] = v + 2; faces[f + 5] = v + 3; }
-                    Body.uv = places; Body.colors = white; Body.SetTriangles(faces, 0, false);
+                    var places = new Vector2[8]; var white = new Color[8]; for (int i = 0; i < 8; i++) { places[i] = new Vector2(((i & 1) + (i >> 2)) * 0.5f, (i >> 1) & 1); white[i] = Color.white; }
+                    Body.uv = places; Body.colors = white; Body.SetTriangles(new List<int> { 0, 2, 1, 1, 2, 3, 4, 6, 5, 5, 6, 7 }, 0, false);
                 }
-                Body.bounds = new Bounds(Vector3.zero, Vector3.one * 80f);
+                Body.bounds = new Bounds(Vector3.zero, Vector3.one * 160f); return true;
             }
             public void Hide() { if (BodyShell.activeSelf) BodyShell.SetActive(false); if (TailShell.activeSelf) TailShell.SetActive(false); }
             public void Destroy() { UnityEngine.Object.Destroy(Body); UnityEngine.Object.Destroy(Tail); UnityEngine.Object.Destroy(BodyShell); UnityEngine.Object.Destroy(TailShell); UnityEngine.Object.Destroy(skin); if (cuts != null) UnityEngine.Object.Destroy(cuts); }
         }
 
-        private static readonly List<Cloud> clouds = new List<Cloud>(); private static readonly Dictionary<string, Outline> outlines = new Dictionary<string, Outline>(); private static Material look; private static Puppets puppets; private static int number; private static Haze haze; private static bool failed;
+        private static readonly List<Cloud> clouds = new List<Cloud>(); private static readonly Dictionary<string, Outline> outlines = new Dictionary<string, Outline>(); private static Material look; private static Puppets puppets; private static int number; private static bool failed;
         /// <summary>The most aircraft with vapor in one picture. The nearest come first.</summary>
         private const int Most = 6;
         /// <summary>What was shown in the last picture, for the log and the test.</summary>
         public static string Shown { get; private set; } = "";
         public static float Strongest { get; private set; }
         /// <summary>For the test: the densest air so far, in words.</summary>
-        public static string Told = "", Smoked = ""; public static int Puffs, Torn;
+        public static string Told = "", Smoked = ""; public static int Puffs, Torn, Flames;
 
         public static void Begin(Recording rec, Puppets of, float from, float to)
         {
-            End(); Smoked = ""; Puffs = Torn = 0; On = true; failed = false; puppets = of; number = 0; Strongest = 0f; Shown = "";
+            End(); Smoked = ""; Puffs = Torn = Flames = 0; On = true; failed = false; puppets = of; number = 0; Strongest = 0f; Shown = "";
             if (Settings.RenderStir.Value) try { Stirs = new Stir(rec, from - 45f, to + 1f, k => outlines.TryGetValue(Key(k, null), out var o) && o != null ? o.X[o.X.Length - 1] : k.Size > 6f && k.Size < 80f ? k.Size * 0.40f : 6f); Plugin.Log.LogInfo("Stirred smoke: " + Stirs.Count + " stretches of flight."); } catch (Exception e) { Stirs = null; Plugin.Log.LogWarning("Smoke is not stirred in this video: " + e); }
-            smogFailed = false; if (Settings.RenderSmoke.Value) try { smog = new Smog(); } catch (Exception e) { smog = null; Plugin.Log.LogError("The smoke of videos is off: " + e); }
-            if (Settings.RenderHeat.Value) try { haze = Haze.Of(); } catch (Exception e) { haze = null; Plugin.Log.LogWarning("No ground heat in this video: " + e); }
+            smogFailed = false; if (Settings.RenderSmoke.Value || Settings.RenderFlames.Value) try { smog = new Smog(); } catch (Exception e) { smog = null; Plugin.Log.LogError("The smoke of videos is off: " + e); }
         }
 
         public static void End()
         {
             if (smog != null) { if (smog.Times > 0) Plugin.Log.LogInfo("Smoke of this video: " + Smoked + ", " + (smog.Took / smog.Times).ToString("0") + " ms each time, of which reading " + (smog.Reading / smog.Times).ToString("0") + ", wakes " + (smog.Winding / smog.Times).ToString("0") + ", shadows " + (smog.Shading / smog.Times).ToString("0") + "."); smog.Destroy(); smog = null; }
-            On = false; Stirs = null; foreach (var c in clouds) c.Destroy(); clouds.Clear(); if (look != null) UnityEngine.Object.Destroy(look); look = null; haze?.Destroy(); haze = null; puppets = null; outlines.Clear(); tries.Clear();
+            On = false; Stirs = null; foreach (var c in clouds) c.Destroy(); clouds.Clear(); if (look != null) UnityEngine.Object.Destroy(look); look = null; Depth.Destroy(); puppets = null; outlines.Clear(); tries.Clear();
         }
 
         private static string Key(Track k, Rig rig) => k.ModelKey + "/" + (rig != null ? Mathf.RoundToInt(rig.SweepAt * 8f) : 0);
 
         public static void Show(Recording rec, float t, Vector3 origin, Camera camera)
         {
-            if (camera != null && Smokes) try { smog.Show(Stirs, t, origin, camera); Smoked = smog.MostPuffs + " puffs of " + smog.MostSystems + " sources, " + smog.MostTorn + " torn by aircraft"; Puffs = smog.MostPuffs; Torn = smog.MostTorn; } catch (Exception e) { smogFailed = true; smog.Destroy(); smog = null; Plugin.Log.LogError("The smoke of videos is off: " + e); }
+            if (camera != null && Smokes) try { smog.Show(Stirs, t, origin, camera); Smoked = smog.MostPuffs + " puffs of " + smog.MostSystems + " sources, " + smog.MostTorn + " torn by aircraft, " + smog.MostFlames + " flames"; Puffs = smog.MostPuffs; Torn = smog.MostTorn; Flames = smog.MostFlames; } catch (Exception e) { smogFailed = true; smog.Destroy(); smog = null; Plugin.Log.LogError("The smoke of videos is off: " + e); }
             if (failed || camera == null) return; number++;
             try
             {
-                haze?.Show(t, origin, camera); if (!Settings.RenderVapor.Value && !Settings.RenderCone.Value) return; var eye = camera.transform.position; var near = new List<(float Far, Track Who, Damp Air, Rig Rig, GameObject Body)>();
+                if (!Settings.RenderVapor.Value && !Settings.RenderCone.Value) return; var eye = camera.transform.position; var near = new List<(float Far, Track Who, Damp Air, Rig Rig, GameObject Body)>();
                 foreach (var k in rec.Tracks)
                 {
                     if (k.Kind != UnitKind.Aircraft || !k.ExistsAt(t) || t >= k.DestroyedAt) continue; float far = U.Looks(U.V(k.At(t).Pos) + origin - eye); if (far > 2.5e7f) continue; var rig = puppets.RigOf(k); if (rig == null || !rig.HasVapor) continue; var d = At(k, t); if (d.Sheet < 0.01f && d.Rope < 0.01f && d.Tip < 0.01f && d.Cone < 0.01f) continue;
@@ -118,10 +115,19 @@ namespace Debrief
         {
             var sum = new Damp(); const int n = 5; for (int i = 0; i < n; i++)
             {
-                float then = Mathf.Max(k.Start, t - 0.07f * i); var p = k.At(then); float fast = p.Vel.Length; if (fast < 20f) continue; var into = Quaternion.Inverse(U.Q(p.Rot)) * U.V(p.Vel); float angle = Mathf.Atan2(-into.y, into.z) * Mathf.Rad2Deg; if (Mathf.Abs(angle) > 90f) continue;
+                float then = Mathf.Max(k.Start, t - 0.035f * i); var p = k.At(then); float fast = p.Vel.Length; if (fast < 20f) continue; var into = Quaternion.Inverse(U.Q(p.Rot)) * U.V(p.Vel); float angle = Mathf.Atan2(-into.y, into.z) * Mathf.Rad2Deg; if (Mathf.Abs(angle) > 90f) continue;
                 var d = Damp.Of(k.LoadFactor(then), angle, fast / Mathf.Max(290f, 340f - p.Pos.Y * 0.004f), p.Pos.Y); sum.Sheet += d.Sheet / n; sum.Rope += d.Rope / n; sum.Tip += d.Tip / n; sum.Cone += d.Cone / n; sum.Swift += d.Swift / n;
             }
             if (!Settings.RenderVapor.Value) sum.Sheet = sum.Rope = sum.Tip = 0f; if (!Settings.RenderCone.Value) sum.Cone = 0f; return sum;
+        }
+
+        /// <summary>All of the aircraft that can hide something.</summary>
+        private static List<Renderer> Solids(Cloud c, GameObject body)
+        {
+            // Of the coarser versions for a distance only the finest one counts, or they would all be drawn into each other.
+            c.Parts.Clear(); var coarse = new HashSet<Renderer>(); foreach (var g in body.GetComponentsInChildren<LODGroup>(false)) { var all = g.GetLODs(); for (int i = 1; i < all.Length; i++) foreach (var r in all[i].renderers) if (r != null) coarse.Add(r); if (all.Length > 0) foreach (var r in all[0].renderers) coarse.Remove(r); }
+            foreach (var r in body.GetComponentsInChildren<Renderer>(false)) { if (!(r is MeshRenderer || r is SkinnedMeshRenderer) || !r.enabled || r.forceRenderingOff || coarse.Contains(r) || r.bounds.extents.magnitude > 60f) continue; var m = r.sharedMaterial; if (m == null || m.renderQueue > 2500) continue; c.Parts.Add(r); }
+            return c.Parts;
         }
 
         private static void Put(Cloud c, Track k, Damp d, Rig rig, GameObject body, float t, Vector3 origin, Camera camera)
@@ -131,16 +137,16 @@ namespace Debrief
             if (sky[2].maxColorComponent <= 0.0001f) for (int i = 0; i < 6; i++) sky[i] = RenderSettings.ambientLight.linear;
             // Shape and light of what sits on the aircraft change slowly. Once for every picture is enough, and it moves with the aircraft in between.
             var eye = camera.transform.position - origin;
-            if (float.IsNaN(c.Made) || t < c.Made || t - c.Made > 0.012f)
+            var back = Quaternion.Inverse(turn); var from = back * (eye - at); if (float.IsNaN(c.Made) || t < c.Made || t - c.Made > 0.012f || c.Turned(from))
             {
-                c.Made = t; c.Mist.Make(o, d, t, k.Index); 
+                c.Made = t; c.Mist.Make(o, d, t, k.Index); c.Seen = false;
                 if (c.Mist.Any)
                 {
-                    var back = Quaternion.Inverse(turn); var side = (sky[0] + sky[1] + sky[4] + sky[5]) * 0.25f; var high = sky[2] * 0.6f + side * 0.4f; var low = sky[3] * 0.6f + side * 0.4f; Vec3 V(Color q) => new Vec3(q.r, q.g, q.b); var from = back * (eye - at); float room = Mathf.Max(o.Length, 2f * o.X[o.X.Length - 1]);
-                    int lines = camera.targetTexture != null ? camera.targetTexture.height : camera.pixelHeight; c.Cut(from, back * camera.transform.rotation, new Mist.Glow { ToSun = U.V(back * light), Up = U.V(back * Vector3.up), Sun = V(shine), High = V(high), Low = V(low) }, room / Mathf.Max(2f, from.magnitude) * lines / (2f * Mathf.Tan(camera.fieldOfView * 0.5f * Mathf.Deg2Rad)));
+                    var side = (sky[0] + sky[1] + sky[4] + sky[5]) * 0.25f; var high = sky[2] * 0.6f + side * 0.4f; var low = sky[3] * 0.6f + side * 0.4f; Vec3 V(Color q) => new Vec3(q.r, q.g, q.b); float room = Mathf.Max(o.Length, 2f * o.X[o.X.Length - 1]);
+                    int lines = camera.targetTexture != null ? camera.targetTexture.height : camera.pixelHeight; c.Seen = c.Cut(from, back * camera.transform.rotation, new Mist.Glow { ToSun = U.V(back * light), Up = U.V(back * Vector3.up), Sun = V(shine), High = V(high), Low = V(low) }, room / Mathf.Max(2f, from.magnitude) * lines / (2f * Mathf.Tan(camera.fieldOfView * 0.5f * Mathf.Deg2Rad)), camera, Solids(c, body));
                 }
             }
-            c.BodyShell.transform.SetPositionAndRotation(at + origin + turn * c.Shift(), turn); if (c.BodyShell.activeSelf != c.Mist.Any) c.BodyShell.SetActive(c.Mist.Any);
+            c.BodyShell.transform.SetPositionAndRotation(at + origin, turn); bool there = c.Mist.Any && c.Seen; if (c.BodyShell.activeSelf != there) c.BodyShell.SetActive(there);
             int last = o.X.Length - 1; var edge = new Vector3(o.X[last], o.Y[last], Mathf.Lerp(o.Rear[last], o.Front[last], 0.35f));
             c.Air.Trail(d, t, k.Index, U.V(eye - at), (side, ago) => { var q = k.At(Mathf.Max(k.Start, t - ago)); return U.V(U.V(q.Pos) + U.Q(q.Rot) * new Vector3(side * edge.x, edge.y, edge.z) - at); });
             Light(c.Air, c.TailPoints, c.TailColors, light, shine, sky); c.Tail.vertices = c.TailPoints; c.Tail.colors = c.TailColors; c.Tail.bounds = new Bounds(Vector3.zero, Vector3.one * 1200f); c.TailShell.transform.SetPositionAndRotation(at + origin, Quaternion.identity); if (!c.TailShell.activeSelf) c.TailShell.SetActive(true);
@@ -203,36 +209,6 @@ namespace Debrief
                 return lit > 200 ? o : null;
             }
             finally { cmd.Release(); RenderTexture.active = was; RenderTexture.ReleaseTemporary(rt); UnityEngine.Object.Destroy(quad); UnityEngine.Object.Destroy(copy); UnityEngine.Object.Destroy(paint); }
-        }
-
-        /// <summary>Warm air over the ground far away, made of the same shimmer that the game draws behind engines.</summary>
-        private sealed class Haze
-        {
-            private const float Cell = 260f; private const int Room = 160; private ParticleSystem system; private readonly ParticleSystem.Particle[] shown = new ParticleSystem.Particle[Room]; private readonly Dictionary<(int, int), float> ground = new Dictionary<(int, int), float>(); private Color tint;
-            public static Haze Of()
-            {
-                if (Rig.Shimmer == null) { Plugin.Log.LogWarning("No aircraft in this replay has the shimmer that ground heat is made of."); return null; }
-                var own = UnityEngine.Object.Instantiate(Rig.Shimmer.gameObject); own.name = "Debrief ground heat"; own.hideFlags = HideFlags.HideAndDontSave; own.transform.SetParent(null, false); own.transform.localScale = Vector3.one; foreach (Transform c in own.transform) UnityEngine.Object.Destroy(c.gameObject); foreach (var b in own.GetComponents<MonoBehaviour>()) UnityEngine.Object.Destroy(b);
-                var h = new Haze { system = own.GetComponent<ParticleSystem>() }; own.SetActive(true); h.system.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear); var main = h.system.main; main.simulationSpace = ParticleSystemSimulationSpace.World; main.maxParticles = Room; main.playOnAwake = false; h.tint = main.startColor.Evaluate(0, 0.5f); var e = h.system.emission; e.enabled = false; var col = h.system.collision; col.enabled = false; h.system.GetComponent<ParticleSystemRenderer>().enabled = true; h.system.Play(false); h.system.Pause(false); return h;
-            }
-            public void Destroy() { if (system != null) UnityEngine.Object.Destroy(system.gameObject); }
-
-            public void Show(float t, Vector3 origin, Camera camera)
-            {
-                if (system == null) return; int layer = GameBridge.UnderClouds; if (layer >= 0) system.gameObject.layer = layer; var eye = camera.transform.position; var ahead = camera.transform.forward; float wide = Mathf.Atan(Mathf.Tan(camera.fieldOfView * 0.5f * Mathf.Deg2Rad) * camera.aspect) + 0.06f, turn = Mathf.Atan2(ahead.x, ahead.z); int n = 0; var home = eye - origin;
-                // Rings of places on the map, so that nothing swims along with the camera. A long lens sees farther ones.
-                float first = Mathf.Lerp(700f, 1800f, Mathf.InverseLerp(40f, 6f, camera.fieldOfView)), last = first * 3.5f;
-                for (int i = 0; i < 420 && n < Room; i++)
-                {
-                    float far = Mathf.Lerp(first, last, (i % 21) / 21f), way = turn + wide * ((i / 21) / 9.5f - 1f); int x = Mathf.FloorToInt((home.x + Mathf.Sin(way) * far) / Cell), z = Mathf.FloorToInt((home.z + Mathf.Cos(way) * far) / Cell); bool twice = false; for (int k = 0; k < i % 21 && !twice; k++) { float f = Mathf.Lerp(first, last, k / 21f); twice = Mathf.FloorToInt((home.x + Mathf.Sin(way) * f) / Cell) == x && Mathf.FloorToInt((home.z + Mathf.Cos(way) * f) / Cell) == z; } if (twice) continue;
-                    uint seed = (uint)x * 374761393u + (uint)z * 668265263u; seed = (seed ^ (seed >> 13)) * 1274126177u; float a = (seed & 1023) / 1023f, b = (seed >> 10 & 1023) / 1023f, c = (seed >> 20 & 1023) / 1023f, px = (x + a) * Cell, pz = (z + b) * Cell;
-                    if (!ground.TryGetValue((x, z), out float high)) { if (ground.Count > 20000) ground.Clear(); high = Physics.Raycast(new Vector3(px, 9000f, pz) + new Vector3(origin.x, origin.y, origin.z), Vector3.down, out var hit, 12000f, GameBridge.GroundLayers, QueryTriggerInteraction.Ignore) ? hit.point.y - origin.y : float.NaN; ground[(x, z)] = high; }
-                    if (float.IsNaN(high) || high < 0.5f) continue; float dx = px - home.x, dz = pz - home.z, flat = Mathf.Sqrt(dx * dx + dz * dz), steep = Mathf.Abs(home.y - high) / flat, strong = (1f - Mathf.InverseLerp(0.05f, 0.16f, steep)) * Mathf.InverseLerp(first * 0.7f, first * 1.3f, flat); if (strong < 0.03f) continue;
-                    float lives = 2.4f + 1.5f * c, age = Mathf.Repeat(t + a * 7f, lives), part = age / lives, size = flat * 0.045f * (0.8f + 0.5f * b); var col = tint; col.a *= 0.45f * strong * Mathf.Sin(part * Mathf.PI);
-                    shown[n++] = new ParticleSystem.Particle { position = new Vector3(px, high + size * 0.12f + age * flat * 0.0022f, pz) + origin, startLifetime = 100f, remainingLifetime = 50f, startColor = col, startSize = size, rotation = c * 360f, randomSeed = seed | 1u };
-                }
-                system.SetParticles(shown, n); system.Simulate(0f, false, false, false);
-            }
         }
     }
 }

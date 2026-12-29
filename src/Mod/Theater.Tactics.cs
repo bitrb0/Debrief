@@ -12,13 +12,13 @@ namespace Debrief
     /// </summary>
     internal sealed partial class Theater
     {
-        private enum Tactic { None, Dogfight, Top, Battle, Shot, Side }
+        private enum Tactic { None, Dogfight, Top, Battle, Shot }
         private static readonly (Tactic Is, string Sign, string Name, string Does)[] tactics = {
             (Tactic.Dogfight, "duel", "Dogfight", "Stays centered between two aircraft that fight each other, and zooms out when they part."),
             (Tactic.Top, "above", "Top down", "Straight from above with north up, like a map of the real ground."),
             (Tactic.Battle, "group", "Whole fight", "Keeps every aircraft of the fight around the followed one in the picture."),
-            (Tactic.Shot, "shot", "Missile shot", "Shows a missile, its target and whoever fired it from the side."),
-            (Tactic.Side, "side", "Altitude", "Level from the side, so that heights can be compared.") };
+            (Tactic.Shot, "shot", "Missile shot", "Shows a missile, its target and whoever fired it from the side.") };
+        private string tacticCast; private float glideAt = -99f, glideFar; private Vector3 glideOff; private readonly List<int> shownNow = new List<int>();
         private Tactic tactic; private Track foe; private Vector3 tacticMiddle; private float tacticFar, tacticTurn, tacticAt, tacticTime; private bool tacticFresh; private string tacticText = "";
         private bool Tactical => !Film && tactic != Tactic.None && !rolling && !director;
 
@@ -66,19 +66,18 @@ namespace Debrief
             rig.Overview = true; var k = rig.Subject; if (k.Samples.Count == 0) return; float real = Pulse.Now, passed = Mathf.Clamp(real - tacticAt, 0f, 0.1f); bool fresh = tacticFresh || real - tacticAt > 0.4f || Mathf.Abs(time - tacticTime) > 3f; tacticAt = real; tacticTime = time; tacticFresh = false;
             Vector3 At(Track u) => U.V(u.At(Mathf.Clamp(time, u.Start, Mathf.Min(u.End, Mathf.Max(u.Start, u.LastSample)))).Pos);
             Vector3 me = At(k), middle = me; var points = new List<Vector3> { me }; float raise = 18f, least = 90f; Vector3? across = null; Track other = null;
-            switch (tactic)
+            shownNow.Clear(); shownNow.Add(k.Index); switch (tactic)
             {
                 case Tactic.Dogfight:
-                case Tactic.Side:
-                    other = foe = Opponent(k); if (other != null) { var you = At(other); points.Add(you); middle = (me + you) * 0.5f; across = you - me; }
-                    if (tactic == Tactic.Side) { raise = 3f; foreach (var p in points.ToArray()) points.Add(new Vector3(p.x, Mathf.Max(0f, CameraRig.Ground(p, GameBridge.Origin)), p.z)); float low = points.Min(p => p.y), high = points.Max(p => p.y); middle.y = (low + high) * 0.5f; least = 250f; }
+                    other = foe = Opponent(k); if (other != null) { shownNow.Add(other.Index); var you = At(other); points.Add(you); middle = (me + you) * 0.5f; across = you - me; }
+
                     break;
                 case Tactic.Top: raise = 89.9f; least = 5000f; tacticText = "From above: " + k.Label; break;
-                case Tactic.Battle: { var all = Fight(k); points = all.Select(At).ToList(); var box = new Bounds(points[0], Vector3.zero); foreach (var p in points) box.Encapsulate(p); middle = box.center; raise = 38f; least = 400f; tacticText = all.Count + " aircraft, " + all.Count(u => Enemy(u)) + " of them enemies"; break; }
+                case Tactic.Battle: { var all = Fight(k); shownNow.AddRange(all.Select(u => u.Index).OrderBy(i => i)); points = all.Select(At).ToList(); var box = new Bounds(points[0], Vector3.zero); foreach (var p in points) box.Encapsulate(p); middle = box.center; raise = 38f; least = 400f; tacticText = all.Count + " aircraft, " + all.Count(u => Enemy(u)) + " of them enemies"; break; }
                 case Tactic.Shot:
                     {
                         var s = Threat(k); if (s == null) { tacticText = "No missile from or at " + k.Label + " in the air right now"; break; }
-                        Vector3 m = At(s.Weapon), g = At(s.Target); points = new List<Vector3> { m, g }; float gap = Vector3.Distance(m, g); if (s.Shooter != null && s.Shooter.ExistsAt(time) && Vector3.Distance(At(s.Shooter), m) < gap * 1.5f + 1500f) points.Add(At(s.Shooter));
+                        Vector3 m = At(s.Weapon), g = At(s.Target); points = new List<Vector3> { m, g }; float gap = Vector3.Distance(m, g); if (s.Shooter != null && s.Shooter.ExistsAt(time) && Vector3.Distance(At(s.Shooter), m) < gap * 1.5f + 1500f) { points.Add(At(s.Shooter)); shownNow.Add(s.Shooter.Index); } shownNow.Add(s.Weapon.Index); shownNow.Add(s.Target.Index);
                         var box = new Bounds(points[0], Vector3.zero); foreach (var p in points) box.Encapsulate(p); middle = box.center; across = g - m; least = 120f; float speed = U.V(s.Weapon.At(time).Vel).magnitude; tacticText = s.Weapon.TypeLabel + " to " + s.Target.Label + "   " + Range(gap) + "   " + Speed(speed); break;
                     }
             }
@@ -87,7 +86,7 @@ namespace Debrief
                 var a = k.At(time); var b = other.At(time); float gap = Vec3.Distance(a.Pos, b.Pos), closing = gap > 1f ? -Vec3.Dot(b.Vel - a.Vel, (b.Pos - a.Pos) * (1f / gap)) : 0f, over = a.Pos.Y - b.Pos.Y;
                 tacticText = k.Label + "  and  " + other.Label + "   " + Range(gap) + "   " + (closing >= 0f ? "closing " : "opening ") + Speed(Mathf.Abs(closing)) + "   " + Height(Mathf.Abs(over)) + (over >= 0f ? " above" : " below");
             }
-            else if (tactic == Tactic.Dogfight || tactic == Tactic.Side) tacticText = "No other aircraft to fight nearby";
+            else if (tactic == Tactic.Dogfight) tacticText = "No other aircraft to fight nearby";
             // From the side of the line between the two, whichever side is closer, and without haste: a turning fight must not spin the world.
             if (across is Vector3 line && new Vector2(line.x, line.z).magnitude > 30f)
             {
@@ -98,8 +97,12 @@ namespace Debrief
             var (yaw, pitch, zoom) = rig.Viewed; var turn = Quaternion.Euler(Mathf.Clamp(raise - pitch, -5f, 89.9f), (tactic == Tactic.Top ? 0f : tacticTurn) + yaw, 0f); const float Lens = 45f;
             // The panels cover both sides of the picture, so everything has to fit between them.
             float far = Mathf.Max(least, Overview.Fit(points.Select(U.V).ToList(), U.V(middle), new Quat(turn.x, turn.y, turn.z, turn.w), Lens, W / viewH, 0.44f, 0.56f));
-            if (fresh) { tacticFar = far; tacticMiddle = middle; }
-            else { tacticFar = Mathf.Exp(Mathf.Lerp(Mathf.Log(tacticFar), Mathf.Log(far), 1f - Mathf.Exp(-(far > tacticFar ? 5f : 1.6f) * passed))); tacticMiddle = Vector3.Distance(middle, tacticMiddle) > tacticFar * 0.8f ? Vector3.Lerp(tacticMiddle, middle, 1f - Mathf.Exp(-6f * passed)) : middle; }
+            // Somebody else in the picture, like a missile that was just fired or one that is gone: the camera glides over in one go, and does not run after them.
+            string cast = tactic + string.Join(",", shownNow); if (fresh) { glideAt = -99f; tacticFar = far; } else if (cast != tacticCast) { glideAt = real; glideOff = tacticMiddle - middle; glideFar = tacticFar; } tacticCast = cast;
+            float gone = Mathf.Clamp01((real - glideAt) / 2f), rest = 1f - gone * gone * gone * (gone * (gone * 6f - 15f) + 10f);
+            // Everything here moves at hundreds of metres a second, so what fades is how far off the camera is, and not the place itself.
+            tacticMiddle = middle + glideOff * rest;
+            if (gone < 1f) tacticFar = Mathf.Exp(Mathf.Lerp(Mathf.Log(far), Mathf.Log(Mathf.Max(1f, glideFar)), rest)); else tacticFar = Mathf.Exp(Mathf.Lerp(Mathf.Log(tacticFar), Mathf.Log(far), 1f - Mathf.Exp(-(far > tacticFar ? 5f : 1.6f) * passed)));
             float away = tacticFar * zoom * zoom; var at = tacticMiddle - turn * Vector3.forward * away; float floor = CameraRig.Ground(at + Vector3.up * 3000f, GameBridge.Origin) + 4f; if (at.y < floor) { at.y = floor; if ((tacticMiddle - at).sqrMagnitude > 1f) turn = Quaternion.LookRotation(tacticMiddle - at); }
             rig.Set(at, turn, Lens);
         }

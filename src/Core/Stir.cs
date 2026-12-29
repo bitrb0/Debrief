@@ -31,7 +31,7 @@ namespace Debrief.Core
                     // Parked and taxiing aircraft leave the air as it is.
                     if (far > 30f * (next - t) && far < 900f * (next - t))
                     {
-                        var leg = new Leg { Who = k, From = t, To = next, A = a, B = b, Half = h, Along = gone }; float r = 3f * h + 45f; Count++;
+                        var leg = new Leg { Who = k, From = t, To = next, A = a, B = b, Half = h, Along = gone }; float r = 3.6f * h + 45f; Count++;
                         for (int x = In(Math.Min(a.X, b.X) - r); x <= In(Math.Max(a.X, b.X) + r); x++) for (int z = In(Math.Min(a.Z, b.Z) - r); z <= In(Math.Max(a.Z, b.Z) + r); z++) { if (!legs.TryGetValue((x, z), out var l)) legs[(x, z)] = l = new List<Leg>(); l.Add(leg); }
                     }
                     gone += far; a = b;
@@ -45,7 +45,7 @@ namespace Debrief.Core
         {
             float mass = 2200f * (float)Math.Pow(half, 1.1), g = Math.Max(-9f, Math.Min(9f, load)); if (Math.Abs(g) < 0.3f) g = g < 0f ? -0.3f : 0.3f;
             // A little more than life, because a video only has a few seconds to show it.
-            float turning = 1.5f * mass * 9.81f * g / (1.1f * Math.Max(60f, speed) * 2f * Apart * half); return Math.Max(-900f, Math.Min(900f, turning));
+            float turning = 2.2f * mass * 9.81f * g / (1.1f * Math.Max(60f, speed) * 2f * Apart * half); return Math.Max(-1500f, Math.Min(1500f, turning));
         }
 
         /// <summary>The aircraft that disturbed the air here, the ones that matter most.</summary>
@@ -58,7 +58,7 @@ namespace Debrief.Core
             for (int i = low; i < all.Count && all[i].From < t; i++)
             {
                 var l = all[i]; var way = l.B - l.A; float far = way.Length; if (far < 0.01f) continue; var ahead = way * (1f / far); float along = Vec3.Dot(pos - l.A, ahead); if (along < 0f || along >= far) continue;
-                float when = l.From + (l.To - l.From) * along / far; if (when >= t) continue; var middle = l.A + ahead * along; var off = pos - middle; float near = 2.4f * l.Half + wide; if (off.Length > near + 45f) continue;
+                float when = l.From + (l.To - l.From) * along / far; if (when >= t) continue; var middle = l.A + ahead * along; var off = pos - middle; float near = 3f * l.Half + wide; if (off.Length > near + 45f) continue;
                 var up = l.Who.At(when).Rot.Rotate(new Vec3(0, 1, 0)); up = (up - ahead * Vec3.Dot(up, ahead)).Normalized; var right = Vec3.Cross(up, ahead); float side = Vec3.Dot(off, right), over = Vec3.Dot(off, up); if (Math.Abs(side) > near) continue;
                 float spin = Turning(l.Half, far / (l.To - l.From), l.Who.LoadFactor(when)), sink = spin / (6.2832f * 2f * Apart * l.Half), deep = Sunk(sink, Math.Max(0f, t - when)); if (over > near + Math.Max(0f, -deep) || over < -near - Math.Max(0f, deep)) continue;
                 var p = new Pass { When = when, Along = l.Along + along, Half = l.Half, Spin = spin, Sink = sink, Middle = middle, Ahead = ahead, Right = right, Up = up, Own = left >= when - 0.05f && left < when + 0.4f && off.Length < 1.5f * l.Half };
@@ -100,10 +100,10 @@ namespace Debrief.Core
                     if (!p.Own && since < 2.5f)
                     {
                         // The body pushes the air aside, and the engines blow it back.
-                        move += p.Ahead * (-34f * mine * (float)Math.Exp(-since / 0.45f) * step); float push = 0.32f * mine * (float)Math.Exp(-since / 0.07f) / 0.07f * step; move += p.Right * (left0 * push) + p.Up * (high0 * push);
+                        move += p.Ahead * (-62f * mine * (float)Math.Exp(-since / 0.45f) * step); float push = 0.70f * mine * (float)Math.Exp(-since / 0.07f) / 0.07f * step; move += p.Right * (left0 * push) + p.Up * (high0 * push);
                     }
                     // What is left of the wake is rough.
-                    float r2 = left0 * left0 + (high0 + sunk * 0.5f) * (high0 + sunk * 0.5f), close = (float)Math.Exp(-r2 / (2.2f * h * h)), rough = 0.36f * close * (float)Math.Sqrt(Math.Min(6f, Math.Abs(p.Sink))) * Math.Min(1f, since * 1.2f) * (float)Math.Exp(-since / 5f) * step; mixed = Math.Max(mixed, close);
+                    float r2 = left0 * left0 + (high0 + sunk * 0.5f) * (high0 + sunk * 0.5f), close = (float)Math.Exp(-r2 / (2.2f * h * h)), rough = 0.62f * close * (float)Math.Sqrt(Math.Min(6f, Math.Abs(p.Sink))) * Math.Min(1f, since * 1.2f) * (float)Math.Exp(-since / 5f) * step; mixed = Math.Max(mixed, close);
                     if (rough > 1e-4f) { float f = 1.9f / h, u = since * 0.35f; float gx = side * f, gy = over * f, gz = p.Along * f; move += p.Right * ((Grain.At(gx + u, gy, gz) - 0.5f) * rough * 5f) + p.Up * ((Grain.At(gx + 19.7f, gy + u, gz) - 0.5f) * rough * 5f) + p.Ahead * ((Grain.At(gx, gy + 41.3f, gz + u) - 0.5f) * rough * 5f); }
                     pos += move;
                 }

@@ -5,12 +5,12 @@ using System.Linq;
 namespace Debrief.Core
 {
     /// <summary>
-    /// Everything that is left of an aircraft that broke up, as one picture: where its middle is, and how many metres of it a camera has to show. A piece
-    /// that is far away from all the others does not count, or the rest would only be dots.
+    /// What is left of an aircraft that broke up, as one picture: where most of it is, and how many metres of that a camera has to show. It is not the middle
+    /// of everything, because there is often nothing but sky: it is where the pieces are closest together, and one of them is always near the middle.
     /// </summary>
     public sealed class Debris
     {
-        private const float Step = 0.2f, Most = 210f, Least = 22f; private const int Few = 5;
+        private const float Step = 0.2f, Most = 90f, Least = 20f; private const int Few = 5;
         private readonly Track track; private readonly float from; private readonly Vec3[] middle; private readonly float[] reach;
         /// <summary>From when on there is a field, and not just an aircraft.</summary>
         public float From => from;
@@ -24,7 +24,7 @@ namespace Debrief.Core
 
         private Debris(Track k, float from)
         {
-            track = k; this.from = from; int n = (int)(Math.Max(4f, Math.Min(60f, k.Pieces.Max(p => p.Path.Samples.Count > 0 ? p.Path.LastSample : from) - from + 1f)) / Step); var raw = new Vec3[n]; var wide = new float[n]; var c = Body(from); var was = new Dictionary<Piece, Vec3>(); float full = Least;
+            track = k; this.from = from; int n = (int)(Math.Max(4f, Math.Min(60f, k.Pieces.Max(p => p.Path.Samples.Count > 0 ? p.Path.LastSample : from) - from + 1f)) / Step); var raw = new Vec3[n]; var wide = new float[n]; var c = Body(from); var was = new Dictionary<Piece, Vec3>(); float full = Least, near = 14f + Math.Min(50f, k.Size) * 0.8f;
             for (int i = 0; i < n; i++)
             {
                 float t = from + i * Step; var all = new List<(Vec3 At, float Weight)>(); var move = new Vec3(0, 0, 0); int moved = 0;
@@ -35,11 +35,15 @@ namespace Debrief.Core
                 }
                 // The hull counts like several pieces, because it is the largest and mostly on fire.
                 all.Add((Body(t), Math.Max(2f, all.Count * 0.3f))); if (moved > 0) c += move * (1f / moved);
-                // In the beginning it is where most of it is: around the hull, or where the pieces have already gone.
-                if (i == 0) { float Near(Vec3 at) => all.Sum(a => Vec3.Distance(a.At, at) < Most ? a.Weight : 0f); float best = Near(c) * 1.3f; foreach (var a in all.ToList()) { float n1 = Near(a.At); if (n1 > best && Vec3.Distance(a.At, c) < 500f) { best = n1; c = a.At; } } }
-                // To the middle of all that is near the middle, again and again until it stays there.
-                for (int round = 0; round < (i == 0 ? 8 : 3); round++) { var sum = new Vec3(0, 0, 0); float w = 0f; foreach (var (at, weight) in all) if (Vec3.Distance(at, c) < Most) { sum += (at - c) * weight; w += weight; } if (w <= 0f) { c = Body(t); continue; } c += sum * ((i == 0 ? 1f : 0.35f) / w); }
-                var far = all.Select(a => Vec3.Distance(a.At, c)).Where(d => d < Most).OrderBy(d => d).ToList(); full = far.Count > 0 ? far[(int)((far.Count - 1) * 0.9f)] : full; raw[i] = c; wide[i] = Math.Max(Least, full + 8f);
+                // How crowded a place is. What is near counts fully, and what is far hardly at all.
+                float Crowd(Vec3 at) { double w = 0; foreach (var (other, weight) in all) { float d = Vec3.Distance(other, at) / near; if (d < 3f) w += weight * Math.Exp(-d * d); } return (float)w; }
+                // The most crowded place of all. The camera only leaves one crowd for another when that is clearly larger, or it would swing to and fro.
+                float best = Crowd(c) * (i == 0 ? 1.05f : 1.4f); foreach (var (at, _) in all) if (Vec3.Distance(at, c) < 500f) { float crowd = Crowd(at); if (crowd > best) { best = crowd; c = at; } }
+                // Then to the middle of that crowd, again and again until it stays there.
+                for (int round = 0; round < 6; round++) { var sum = new Vec3(0, 0, 0); float w = 0f; foreach (var (at, weight) in all) { float d = Vec3.Distance(at, c) / near; if (d > 3f) continue; float g = weight * (float)Math.Exp(-d * d); sum += (at - c) * g; w += g; } if (w <= 1e-5f) { c = Body(t); break; } c += sum * (1f / w); }
+                // Never at a gap between them: something is always close to the middle of the picture.
+                var closest = c; float gap = float.MaxValue; foreach (var (at, _) in all) { float d = Vec3.Distance(at, c); if (d < gap) { gap = d; closest = at; } } if (gap > near * 0.3f) c += (closest - c) * (1f - near * 0.3f / gap);
+                var far = all.Select(a => Vec3.Distance(a.At, c)).Where(d => d < Math.Min(Most, near * 2.2f)).OrderBy(d => d).ToList(); full = far.Count > 0 ? far[(int)((far.Count - 1) * 0.85f)] : full; raw[i] = c; wide[i] = Math.Max(Least, full + 6f);
             }
             // Nobody jumps with a camera: both go softly.
             middle = new Vec3[n]; reach = new float[n]; for (int i = 0; i < n; i++) { var sum = new Vec3(0, 0, 0); float r = 0f, w = 0f; for (int j = Math.Max(0, i - 8); j <= Math.Min(n - 1, i + 8); j++) { float g = 0.5f + 0.5f * (float)Math.Cos(Math.PI * (j - i) / 9.0); sum += raw[j] * g; r += wide[j] * g; w += g; } middle[i] = sum * (1f / w); reach[i] = r / w; }

@@ -31,7 +31,7 @@ namespace Debrief.Core
     /// </summary>
     public sealed class Mist
     {
-        private const int Wide = 112, Deep = 176, Along = 128, Steps = 6, Lx = 44, Ly = 22, Lz = 44;
+        private const int Wide = 112, Deep = 176, Along = 128, Lx = 44, Ly = 22, Lz = 44;
         private readonly float[] strong = new float[2 * Wide * Deep], grain = new float[2 * Wide * Deep], tall = new float[Wide], floor = new float[Wide], shade = new float[Lx * Ly * Lz], above = new float[Lx * Ly * Lz];
         private readonly float[] rx = new float[2 * Along], ry = new float[2 * Along], rr = new float[2 * Along], rs = new float[2 * Along], rc = new float[2 * Along], rn = new float[2 * Along], rb = new float[2 * Along];
         private float x1, za, zb, sheet, ropeFrom, ropeFar, rope, cone, size, thick, rear, egg, puff, puffAt, puffHigh, puffSize, tail, tailAt, tailSize, t, own;
@@ -43,12 +43,14 @@ namespace Debrief.Core
         public Vec3 Low => new Vec3(-bx, by0, bz0);
         public Vec3 High => new Vec3(bx, by1, bz1);
 
+        /// <summary>How much quicker than the first version everything in the mist moves. Air over a wing passes it in a tenth of a second.</summary>
+        public const float Pace = 2f;
         private static float Rise(float a, float b, float x) { x = (x - a) / (b - a); return x <= 0f ? 0f : x >= 1f ? 1f : x * x * (3f - 2f * x); }
 
         /// <summary>Works out where the droplets are at one moment.</summary>
         public void Make(Outline o, Damp d, float time, int seed)
         {
-            t = time % 4096f; own = (seed * 7.31f) % 61f; sheet = d.Sheet < 0.01f ? 0f : d.Sheet; rope = d.Rope < 0.01f ? 0f : d.Rope; cone = d.Cone < 0.01f ? 0f : d.Cone * (1f - 0.35f * d.Sheet); Any = sheet > 0f || rope > 0f || cone > 0f; if (!Any) return;
+            t = time * Pace % 4096f; own = (seed * 7.31f) % 61f; sheet = d.Sheet < 0.01f ? 0f : d.Sheet; rope = d.Rope < 0.01f ? 0f : d.Rope; cone = d.Cone < 0.01f ? 0f : d.Cone * (1f - 0.35f * d.Sheet); Any = sheet > 0f || rope > 0f || cone > 0f; if (!Any) return;
             int last = o.X.Length - 1; x1 = o.X[last] + 0.5f; za = float.MinValue; zb = float.MaxValue; float y0 = 0f, y1 = 0f, root = o.Front[0] - o.Rear[0]; for (int i = 0; i <= last; i++) { za = Math.Max(za, o.Front[i]); zb = Math.Min(zb, o.Rear[i]); y0 = Math.Min(y0, o.Y[i]); y1 = Math.Max(y1, o.Y[i]); }
             za += 0.1f; zb -= 0.35f * Math.Min(root, 6f); if (sheet > 0f) Parallel.For(0, 2, s => Sheets(o, d, s));
             bx = 0.5f; by0 = y0 - 0.2f; by1 = y1 + 0.5f; bz0 = 0f; bz1 = 0f; if (sheet > 0f) { bx = x1; by1 = y1 + 0.42f * Math.Min(root, 6f) + 0.3f; bz0 = zb; bz1 = za; }
@@ -96,10 +98,10 @@ namespace Debrief.Core
 
         /// <summary>How much light is lost on one metre through the droplets at a place, as the aircraft sees it.</summary>
         /// <param name="fine">With the small shapes. Shadows do without.</param>
-        public float Thick(float x, float y, float z, bool fine)
+        public float Thick(float x, float y, float z, bool fine, bool bare = false)
         {
             float sum = 0f; int s = x < 0f ? 0 : 1; float ax = Math.Abs(x);
-            if (sheet > 0f && ax < x1 && z > zb && z < za)
+            if (sheet > 0f && !bare && ax < x1 && z > zb && z < za)
             {
                 float fx = ax / x1 * (Wide - 1), fz = (z - zb) / (za - zb) * (Deep - 1); int i = (int)fx, j = (int)fz; if (i > Wide - 2) i = Wide - 2; if (j > Deep - 2) j = Deep - 2; float u = fx - i, v = fz - j, high = y - (floor[i] + (floor[i + 1] - floor[i]) * u), scale = tall[i] + (tall[i + 1] - tall[i]) * u;
                 if (high > 0f && high < scale * 1.75f)
@@ -129,7 +131,7 @@ namespace Debrief.Core
             }
             if (cone > 0f)
             {
-                sum += (0.36f + 1.10f * egg) * cone * Disc(x, y, z, rear, size, thick, 0f, fine); if (puff > 0f && z > puffAt - 0.2f && z < bz1) sum += 1.5f * puff * Disc(x, y - puffHigh, z, puffAt, puffSize, puffSize * 1.7f, 1f, fine); if (tail > 0f && z < tailAt + tailSize) sum += 0.8f * tail * Disc(x, y, z, tailAt, tailSize, tailSize * 0.6f, 0f, fine);
+                sum += (0.20f + 0.72f * egg) * cone * Disc(x, y, z, rear, size, thick, 0f, fine); if (puff > 0f && z > puffAt - 0.2f && z < bz1) sum += 1.5f * puff * Disc(x, y - puffHigh, z, puffAt, puffSize, puffSize * 1.7f, 1f, fine); if (tail > 0f && z < tailAt + tailSize) sum += 0.8f * tail * Disc(x, y, z, tailAt, tailSize, tailSize * 0.6f, 0f, fine);
             }
             return sum;
         }
@@ -142,7 +144,11 @@ namespace Debrief.Core
             a -= (0.012f + 0.16f * egg * v) * wide * v * v + (fine ? 0.02f * wide * (Grain.At(x * 0.45f, y * 0.45f + own, t * 1.6f) - 0.5f) : 0f); if (a <= 0f) return 0f;
             float front = deep * (float)Math.Pow(1f - v, 1.28f - 0.62f * egg) + 0.008f * wide, w = a / front; if (w >= 1f) return 0f;
             // Droplets grow on the way back, so the front is thin and the back is full.
-            float solid = Rise(0f, 0.017f * wide, a) * Rise(0f, 0.55f, 1f - w) * Rise(0f, 0.05f + 0.13f * egg, 1f - v) * (0.72f + 0.28f * (1f - w)) * (1f + 1.6f * (1f - egg) * v * v * v) * (0.80f + 0.40f * lobe); if (fine) solid *= 0.30f + 0.95f * Grain.At(cx * 2.6f + own, cy * 2.6f, a * 0.5f + t * 1.4f) + 0.45f * Grain.At(cx * 8f, cy * 8f + own, r * 0.12f + t * 3f);
+            float solid = Rise(0f, 0.017f * wide, a) * Rise(0f, 0.55f, 1f - w) * Rise(0f, 0.05f + 0.13f * egg, 1f - v) * (0.72f + 0.28f * (1f - w)) * (1f + 1.6f * (1f - egg) * v * v * v) * (0.80f + 0.40f * lobe); if (fine)
+            {
+                // The damp in the air is uneven, and what is damp rushes through in streaks. So the cone is never one even white sheet.
+                float broad = Grain.At(cx * 2.4f + own, cy * 2.4f, a * 0.35f + t * 1.6f), streak = Grain.At(cx * 7f, cy * 7f + own, a * 0.22f + r * 0.10f + t * 3.4f), thread = Grain.At(cx * 17f + own, cy * 17f, a * 0.4f + t * 6f), much = Math.Max(0f, 0.95f * broad + 0.62f * streak + 0.28f * thread - 0.42f); solid *= 0.10f + 2.0f * much * much;
+            }
             return upper > 0f ? solid * Rise(-0.35f, 0.55f, cy) : solid;
         }
 
@@ -169,45 +175,86 @@ namespace Debrief.Core
         /// <summary>Light as it falls on the mist, already without any encoding. All directions are as the aircraft sees them.</summary>
         public struct Glow { public Vec3 ToSun, Up; public Vec3 Sun, High, Low; }
 
-        /// <summary>
-        /// Cuts the volume into flat slices that face the camera, the farthest first, and paints each one. Drawn over each other they are the volume again, and
-        /// whatever solid stands between them hides the ones behind it.
-        /// </summary>
-        /// <param name="eye">The camera, and its three directions, as the aircraft sees them.</param>
-        /// <param name="tile">Points across one slice.</param> <param name="across">Slices in one row of the picture.</param>
-        /// <param name="paint">Four 16 bit numbers for every point: red, green, blue, and how solid.</param>
-        /// <param name="corners">Four corners for every slice.</param>
-        /// <returns>The distance between two slices.</returns>
-        public float Cut(Vec3 eye, Vec3 right, Vec3 over, Vec3 ahead, Glow g, int tile, int across, int slices, ushort[] paint, Vec3[] corners)
+        /// <summary>Which part of the picture the mist takes up: how far to the left, right, bottom and top on one metre ahead, and the nearest and farthest of it.</summary>
+        /// <param name="wide">Half the width of the whole picture on one metre ahead.</param>
+        /// <returns>False when none of it is in the picture.</returns>
+        public bool Frame(Vec3 eye, Vec3 right, Vec3 over, Vec3 ahead, float wide, float high, out Window w)
         {
-            float l0 = 1e9f, l1 = -1e9f, h0 = 1e9f, h1 = -1e9f, d0 = 1e9f, d1 = -1e9f; for (int i = 0; i < 8; i++) { var p = new Vec3((i & 1) == 0 ? -bx : bx, (i & 2) == 0 ? by0 : by1, (i & 4) == 0 ? bz0 : bz1) - eye; float a = Vec3.Dot(p, right), b = Vec3.Dot(p, over), c = Vec3.Dot(p, ahead); l0 = Math.Min(l0, a); l1 = Math.Max(l1, a); h0 = Math.Min(h0, b); h1 = Math.Max(h1, b); d0 = Math.Min(d0, c); d1 = Math.Max(d1, c); }
-            d0 = Math.Max(0.15f, d0); d1 = Math.Max(d0 + 0.5f, d1); float gap = (d1 - d0) / slices, wide = (l1 - l0) / (tile - 3), high = (h1 - h0) / (tile - 3); int row = tile * across; l0 -= wide; h0 -= high;
-            Vec3 toward = g.ToSun; ushort er = Half(g.High.X * 0.6f + g.Sun.X * 0.3f), eg = Half(g.High.Y * 0.6f + g.Sun.Y * 0.3f), eb = Half(g.High.Z * 0.6f + g.Sun.Z * 0.3f);
-            Parallel.For(0, slices * 8, job =>
+            w = default; if (!Any) return false; float l0 = 1e9f, l1 = -1e9f, h0 = 1e9f, h1 = -1e9f, d0 = 1e9f, d1 = -1e9f; bool behind = false;
+            for (int i = 0; i < 8; i++) { var p = new Vec3((i & 1) == 0 ? -bx : bx, (i & 2) == 0 ? by0 : by1, (i & 4) == 0 ? bz0 : bz1) - eye; float c = Vec3.Dot(p, ahead); d0 = Math.Min(d0, c); d1 = Math.Max(d1, c); if (c < 0.2f) { behind = true; continue; } float a = Vec3.Dot(p, right) / c, b = Vec3.Dot(p, over) / c; l0 = Math.Min(l0, a); l1 = Math.Max(l1, a); h0 = Math.Min(h0, b); h1 = Math.Max(h1, b); }
+            if (d1 < 0.3f) return false; wide *= 1.1f; high *= 1.1f; if (behind) { l0 = -wide; l1 = wide; h0 = -high; h1 = high; } l0 = Math.Max(l0, -wide); l1 = Math.Min(l1, wide); h0 = Math.Max(h0, -high); h1 = Math.Min(h1, high); if (l1 - l0 < 1e-6f || h1 - h0 < 1e-6f) return false;
+            // An empty rim, or the edge of the picture would be smeared outwards.
+            float mx = (l1 - l0) * 0.02f, my = (h1 - h0) * 0.02f; w = new Window { L = l0 - mx, R = l1 + mx, B = h0 - my, T = h1 + my, Near = Math.Max(0.25f, d0), Far = Math.Max(0.6f, d1) }; return true;
+        }
+        public struct Window { public float L, R, B, T, Near, Far; }
+
+        /// <summary>
+        /// Follows the line of sight through the mist for every point of the picture, and makes two pictures of it side by side: on the left the mist behind the
+        /// aircraft, on the right the mist in front of it. The aircraft itself then goes between the two, so nothing shows through it and nothing has steps.
+        /// </summary>
+        /// <param name="solid">How far ahead the aircraft is at every point, or a huge number where it is not. Empty for not known.</param>
+        /// <param name="paint">Four 16 bit numbers for every point: red, green, blue, and how solid.</param>
+        public void March(Vec3 eye, Vec3 right, Vec3 over, Vec3 ahead, Window w, Glow g, int tile, float[] solid, ushort[] paint)
+        {
+            int all = tile * tile, row = tile * 2; const float None = 1e8f; if (split == null || split.Length != all) { split = new float[all]; both = new bool[all]; } bool known = solid != null && solid.Length == all; const int Rim = 2;
+            // Right beside the aircraft the mist is parted where it is on the aircraft itself, so that its outline has no bright or dark seam.
+            Parallel.For(0, tile, y =>
             {
-                int s = job / 8, part = job % 8; float d = d1 - (s + 0.5f) * gap, reach = gap / d; int left = s % across * tile, low = s / across * tile;
-                if (part == 0) for (int i = 0; i < 4; i++) corners[s * 4 + i] = eye + ahead * d + right * (l0 + ((i & 1) == 0 ? 0f : tile * wide)) + over * (h0 + ((i & 2) == 0 ? 0f : tile * high));
-                for (int y = tile * part / 8; y < tile * (part + 1) / 8; y++)
+                for (int x = 0; x < tile; x++)
                 {
-                    var from = eye + ahead * d + over * (h0 + (y + 0.5f) * high) + right * (l0 + 0.5f * wide); int at = ((low + y) * row + left) * 4;
-                    for (int x = 0; x < tile; x++, at += 4)
-                    {
-                        // Several steps along the line of sight for every slice, so that thin mist seen at a slant has no steps in it.
-                        float px = from.X + right.X * wide * x, py = from.Y + right.Y * wide * x, pz = from.Z + right.Z * wide * x, solid = 0f, lie = 0f, sx = (px - eye.X) * reach, sy = (py - eye.Y) * reach, sz = (pz - eye.Z) * reach;
-                        if (x > 0 && y > 0 && x < tile - 1 && y < tile - 1) { for (int n = 0; n < Steps; n++) { float m = (n + 0.5f) / Steps - 0.5f, qx = px + sx * m, qy = py + sy * m, qz = pz + sz * m; if (qx > -bx && qx < bx && qy > by0 && qy < by1 && qz > bz0 && qz < bz1) { float q = Thick(qx, qy, qz, true); solid += q; lie += q * m; } } if (solid > 0f) { lie /= solid; px += sx * lie; py += sy * lie; pz += sz * lie; } solid /= Steps; }
-                        if (solid < 0.004f) { paint[at] = er; paint[at + 1] = eg; paint[at + 2] = eb; paint[at + 3] = 0; continue; }
-                        Shaded(px, py, pz, out float ts, out float tu); float wx = px - eye.X, wy = py - eye.Y, wz = pz - eye.Z, len = 1f / (float)Math.Sqrt(wx * wx + wy * wy + wz * wz + 1e-6f), cos = (wx * toward.X + wy * toward.Y + wz * toward.Z) * len;
-                        // Droplets throw most light onward, so mist glows against the sun. Light that bounces around inside reaches deeper than straight light.
-                        float glow = 0.62f + 0.38f * Math.Min(5f, 0.64f / (float)Math.Pow(1.36f - 1.2f * cos, 1.5f)), sun = 0.47f * glow * (0.58f * (float)Math.Exp(-0.9f * ts) + 0.28f * (float)Math.Exp(-0.30f * ts) + 0.14f * (float)Math.Exp(-0.09f * ts)), open = (float)Math.Exp(-0.55f * tu), sky = 0.34f + 0.44f * open, down = 0.34f * (1f - 0.6f * open);
-                        float r = g.Sun.X * sun + g.High.X * sky + g.Low.X * down, gr = g.Sun.Y * sun + g.High.Y * sky + g.Low.Y * down, b = g.Sun.Z * sun + g.High.Z * sky + g.Low.Z * down;
-                        // Thin and even droplets near the sun split the light into faint colors.
-                        float play = 0.10f * Rise(0.80f, 0.97f, cos) * (float)Math.Exp(-1.2f * solid); if (play > 0.002f) { float w = solid * 5f + cos * 26f; r *= 1f + play * (float)Math.Sin(w); gr *= 1f + play * (float)Math.Sin(w + 2.1f); b *= 1f + play * (float)Math.Sin(w + 4.2f); }
-                        paint[at] = Half(r); paint[at + 1] = Half(gr); paint[at + 2] = Half(b); paint[at + 3] = Half(1f - (float)Math.Exp(-solid * gap));
-                    }
+                    int n = y * tile + x; float d = known ? solid[n] : None; bool edge = d >= None; if (known) for (int j = -Rim; j <= Rim; j++) { int v = y + j; if (v < 0 || v >= tile) continue; for (int i = -Rim; i <= Rim; i++) { int u = x + i; if (u < 0 || u >= tile) continue; float q = solid[v * tile + u]; if (q >= None) edge = true; else if (solid[n] >= None && q < d) d = q; } }
+                    split[n] = d; both[n] = edge;
                 }
             });
-            return gap;
+            ushort er = Half(g.High.X * 0.6f + g.Sun.X * 0.3f), eg = Half(g.High.Y * 0.6f + g.Sun.Y * 0.3f), eb = Half(g.High.Z * 0.6f + g.Sun.Z * 0.3f); float dx = (w.R - w.L) / tile, dy = (w.T - w.B) / tile, fine = sheet > 0f ? 0.055f : rope > 0f ? 0.07f : 0.12f, coarse = fine * 3f;
+            Parallel.For(0, tile, y =>
+            {
+                var from = ahead + over * (w.B + (y + 0.5f) * dy); for (int x = 0; x < tile; x++)
+                {
+                    int n = y * tile + x, back = (y * row + x) * 4, front = back + tile * 4; paint[back] = paint[front] = er; paint[back + 1] = paint[front + 1] = eg; paint[back + 2] = paint[front + 2] = eb; paint[back + 3] = paint[front + 3] = 0; if (x == 0 || y == 0 || x == tile - 1 || y == tile - 1) continue;
+                    var way = from + right * (w.L + (x + 0.5f) * dx); float len = way.Length, a = 0.2f, b = 1e9f; Clip(eye.X, way.X, -bx, bx, ref a, ref b); Clip(eye.Y, way.Y, by0, by1, ref a, ref b); Clip(eye.Z, way.Z, bz0, bz1, ref a, ref b); if (b <= a) continue; float cut = split[n]; if (!both[n]) b = Math.Min(b, cut); if (b <= a) continue;
+                    float cos = Vec3.Dot(way, g.ToSun) / len;
+                    // Droplets throw most light onward, so mist glows against the sun. Light that bounces around inside reaches deeper than straight light.
+                    float glow = 0.47f * (0.62f + 0.38f * Math.Min(5f, 0.64f / (float)Math.Pow(1.36f - 1.2f * cos, 1.5f)));
+                    // Seen from below, the wing hides what lies on it. Where exactly its skin is, is only known to a hand's breadth, so there nothing of the layer on top counts.
+                    var skin = eye + way * cut; bool under = cut < None && way.Y > 0f && Over(skin.X, skin.Y, skin.Z) < 0.45f;
+                    // A different start for every line, or all lines would have their steps at the same places.
+                    float start = 52.9829189f * ((0.06711056f * x + 0.00583715f * y) % 1f); start -= (float)Math.Floor(start);
+                    float ds = fine / len, step = coarse / len, s = a - start * step, r = 0f, gr = 0f, bl = 0f, left = 1f; int empty = 0; bool parted = false, dense = false; int limit = 900; if ((b - a) / ds > 420f) { ds = (b - a) / 420f; step = ds * 3f; }
+                    while (s < b && limit-- > 0)
+                    {
+                        float now = dense ? ds : step, to = s + now; if (!parted && to >= cut) to = cut; if (to > b) to = b; float mid = Math.Max(a, (s + to) * 0.5f), part = (to - Math.Max(s, a)) * len;
+                        if (part > 0f)
+                        {
+                            float px = eye.X + way.X * mid, py = eye.Y + way.Y * mid, pz = eye.Z + way.Z * mid, q = Thick(px, py, pz, true, under && !parted);
+                            if (q > 0f && !dense) { dense = true; empty = 0; s = Math.Max(s - step + ds, a - ds); if (parted && s < cut) s = cut; continue; }
+                            if (q > 0f)
+                            {
+                                empty = 0; Shaded(px, py, pz, out float ts, out float tu); float sun = glow * (0.58f * (float)Math.Exp(-0.9f * ts) + 0.28f * (float)Math.Exp(-0.30f * ts) + 0.14f * (float)Math.Exp(-0.09f * ts)), open = (float)Math.Exp(-0.55f * tu), sky = 0.34f + 0.44f * open, down = 0.34f * (1f - 0.6f * open), take = left * (1f - (float)Math.Exp(-q * part));
+                                r += take * (g.Sun.X * sun + g.High.X * sky + g.Low.X * down); gr += take * (g.Sun.Y * sun + g.High.Y * sky + g.Low.Y * down); bl += take * (g.Sun.Z * sun + g.High.Z * sky + g.Low.Z * down); left -= take; if (left < 0.004f && !both[n]) break;
+                            }
+                            else if (dense && ++empty > 5) dense = false;
+                        }
+                        s = to; if (!parted && s >= cut) { Put(paint, front, r, gr, bl, 1f - left, cos); r = gr = bl = 0f; left = 1f; parted = true; }
+                    }
+                    Put(paint, parted || cut >= None ? back : front, r, gr, bl, 1f - left, cos);
+                }
+            });
         }
+        private float[] split; private bool[] both;
+        private static void Clip(float at, float way, float low, float high, ref float a, ref float b)
+        {
+            if (Math.Abs(way) < 1e-7f) { if (at < low || at > high) b = -1f; return; } float p = (low - at) / way, q = (high - at) / way; if (p > q) { float o = p; p = q; q = o; } if (p > a) a = p; if (q < b) b = q;
+        }
+        private static void Put(ushort[] paint, int at, float r, float g, float b, float solid, float cos)
+        {
+            if (solid < 0.002f) return; r /= solid; g /= solid; b /= solid;
+            // Thin and even droplets near the sun split the light into faint colors.
+            float play = 0.10f * Rise(0.80f, 0.97f, cos) * (1f - solid); if (play > 0.002f) { float w = solid * 5f + cos * 26f; r *= 1f + play * (float)Math.Sin(w); g *= 1f + play * (float)Math.Sin(w + 2.1f); b *= 1f + play * (float)Math.Sin(w + 4.2f); }
+            paint[at] = Half(r); paint[at + 1] = Half(g); paint[at + 2] = Half(b); paint[at + 3] = Half(solid);
+        }
+        /// <summary>How far above the wing a place is, or a huge number when no wing is there.</summary>
+        private float Over(float x, float y, float z) { float ax = Math.Abs(x); if (sheet <= 0f || ax >= x1) return 1e9f; float f = ax / x1 * (Wide - 1); int i = Math.Min(Wide - 2, (int)f); return y - (floor[i] + (floor[i + 1] - floor[i]) * (f - i)); }
 
         /// <summary>A number in 16 bits, for the graphics card. Only for numbers from 0 to 65000.</summary>
         public static ushort Half(float v) { if (!(v > 6.2e-5f)) return 0; if (v > 65000f) v = 65000f; var b = new Bits { F = v }; int i = b.I; return (ushort)(((i >> 13) & 0x3FF) | ((((i >> 23) & 0xFF) - 112) << 10)); }

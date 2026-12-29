@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Debrief.Core;
 using UnityEngine;
 
@@ -18,7 +19,8 @@ namespace Debrief
         private struct Smoke { public ParticleSystem System; public Transform Nozzle; public Func<Track, SmokePlan> Plan; }
         private struct SmokePlan { public float Rate, Gap; public bool Attached, Carried, Swept, Shimmers, Hollow; public Filming.Veil Veil; public Func<float, float, Plume.Puff> Emit; }
         private struct Limb { public string Name; public bool Main; public Transform T; public Vector3 Pos; public Quaternion Rest; public Renderer[] Skin, Lost; public bool[] LostOn; public Piece Story; }
-        private struct Glow { public Light Light; public float From, To; }
+        /// <summary>Lit from one second to another, counted from the start of the unit or, for a rocket that stays on an aircraft, from when it was fired.</summary>
+        private struct Glow { public Light Light; public float From, To; public bool Rocket; public int Weapon; public List<float> Fired; }
         private struct Wheel { public Transform T; public Quaternion Rest; public float Radius; }
         private struct Steering { public Transform T; public float Lock, Speed, Folds; public bool Shared; }
         private struct Tower { public Transform T, Barrel; public Aiming.Mount Mount; }
@@ -33,7 +35,7 @@ namespace Debrief
         private struct Bay { public Transform T, Anchor; public Vector3 Base, Pos; public Quaternion Rest; public float Angle, Up, Down, Stays; public int Number; public List<(int Weapon, float Lead)> Uses; public (Transform T, Transform To)[] Struts; public Renderer[] Lamps; public List<(float From, float To)> Open; public Servo Slow; }
         private readonly List<Bay> bays = new List<Bay>();
         /// <summary>When cargo left an aircraft of an older recording. Null when the recording itself says when each door was open.</summary>
-        public static Func<Track, List<float>> Drops;
+        public static Func<Track, List<float>> Drops, Left;
         /// <summary>For the self-test: how far the widest door is open, from 0 to 1.</summary>
         internal float BayNow;
 
@@ -93,7 +95,7 @@ namespace Debrief
             if (!moves) return rig;
             rig.weapons.AddRange(weapons);
             // Each group on its own: a mod aircraft built in an unusual way may lose one of them, not all.
-            Try(rig.ReadGears, model); Try(rig.ReadBlades, model); Try(rig.ReadSurfaces, model); Try(rig.ReadSwings, model); Try(rig.ReadBrakes, model); Try(rig.ReadEngines, model); Try(rig.ReadVapor, model); Try(rig.ReadMotors, model); Try(rig.ReadVectoring, model); Try(rig.ReadCabin, model); Try(rig.ReadCanopy, model); Try(rig.ReadBays, model);
+            Try(rig.ReadGears, model); Try(rig.ReadBlades, model); Try(rig.ReadSurfaces, model); Try(rig.ReadSwings, model); Try(rig.ReadBrakes, model); Try(rig.ReadEngines, model); Try(rig.ReadVapor, model); Try(rig.ReadMotors, model); Try(_ => rig.ReadRockets(), model); Try(rig.ReadVectoring, model); Try(rig.ReadCabin, model); Try(rig.ReadCanopy, model); Try(rig.ReadBays, model);
             return rig;
         }
 
@@ -623,6 +625,28 @@ namespace Debrief
                 }
         }
 
+        /// <summary>For a track the moments at which each of its take-off rockets was fired.</summary>
+        public static Func<Track, IReadOnlyList<int>, Dictionary<int, List<float>>> Boosted;
+        private readonly List<int> rockets = new List<int>();
+        private List<float> FiredBy(Track k, int weapon) => Boosted != null && Boosted(k, rockets).TryGetValue(weapon, out var times) ? times : new List<float>();
+
+        /// <summary>Rockets that help a transport off the ground or bring it to a stop. They push where they hang, with flames, a light and a wall of smoke.</summary>
+        private void ReadRockets()
+        {
+            for (int i = 0; i < weapons.Count; i++) if (weapons[i] != null && GameBridge.Find(weapons[i], "MountedJATO").Any()) rockets.Add(i);
+            foreach (int i in rockets)
+            {
+                var m = GameBridge.Find(weapons[i], "MountedJATO").First(); int weapon = i; float wait = Mathf.Max(0f, GameBridge.Value(m, "ignitionDelay")), burns = Mathf.Max(0.5f, GameBridge.Value(m, "burnTime")); var seen = new HashSet<ParticleSystem>();
+                foreach (var o in GameBridge.List(m, "particleSystems"))
+                    if (o is ParticleSystem top && top != null) foreach (var p in top.GetComponentsInChildren<ParticleSystem>(true))
+                    {
+                        if (!seen.Add(p)) continue; bool local = p.main.simulationSpace == ParticleSystemSimulationSpace.Local, ribbon = p.trails.enabled; float rate = ribbon ? 6f : p.emission.rateOverTime.Evaluate(0, 0.5f);
+                        smokes.Add(new Smoke { System = p, Nozzle = p.transform, Plan = k => { var fired = FiredBy(k, weapon); return new SmokePlan { Rate = fired.Count == 0 ? 0f : rate, Attached = local, Carried = ribbon, Emit = (t, chance) => { foreach (float s in fired) if (t >= s + wait && t <= s + wait + burns && t < k.DestroyedAt) return Plume.Puff.Of(1f); return default; } }; } });
+                    }
+                foreach (var l in weapons[i].GetComponentsInChildren<Light>(true)) glows.Add(new Glow { Light = l, From = wait, To = wait + burns, Rocket = true, Weapon = weapon });
+            }
+        }
+
         private void ReadMotors(GameObject model)
         {
             foreach (var m in GameBridge.Find(model, "Missile"))
@@ -677,7 +701,7 @@ namespace Debrief
             foreach (var s in spins) { var c = s; c.T = M(s.T); if (c.T != null) rig.spins.Add(c); }
             foreach (var s in surfaces) { var c = s; c.T = M(s.T); c.Upper = M(s.Upper); c.Lower = M(s.Lower); if (c.T != null) rig.surfaces.Add(c); }
             foreach (var b in burners) { var c = b; c.Flame = C(b.Flame); c.Glow = C(b.Glow); if (c.Glow != null) c.Metal = c.Glow.material; rig.burners.Add(c); }
-            foreach (var g in glows) { var c = g; c.Light = C(g.Light); if (c.Light != null) rig.glows.Add(c); }
+            foreach (var g in glows) { var c = g; c.Light = C(g.Light); if (g.Rocket) c.Fired = FiredBy(track, g.Weapon); if (c.Light != null) rig.glows.Add(c); }
             foreach (var w in wheels) { var c = w; c.T = M(w.T); if (c.T != null) rig.wheels.Add(c); }
             foreach (var s in steerings) { var c = s; c.T = M(s.T); if (c.T != null) rig.steerings.Add(c); }
             foreach (var n in nozzles) { var c = n; c.T = M(n.T); if (c.T != null) rig.nozzles.Add(c); }
@@ -687,7 +711,7 @@ namespace Debrief
             foreach (var b in bays)
             {
                 var c = b; c.T = M(b.T); c.Anchor = M(b.Anchor); c.Struts = Array.ConvertAll(b.Struts, s => (M(s.T), M(s.To))); c.Lamps = Array.ConvertAll(b.Lamps, C); c.Slow = new Servo();
-                c.Open = drops == null ? Bays.Said(track, b.Number) : b.Anchor != null ? Bays.Ramp(track, drops, 1f / Mathf.Max(0.05f, b.Up), b.Stays) : Bays.Fired(track, b.Uses, b.Stays);
+                c.Open = drops == null && b.Anchor != null ? Bays.Sure(Bays.Said(track, b.Number), Left != null ? Bays.Ramp(track, Left(track), 1f / Mathf.Max(0.05f, b.Up), b.Stays) : new List<(float, float)>()) : drops == null ? Bays.Said(track, b.Number) : b.Anchor != null ? Bays.Ramp(track, drops, 1f / Mathf.Max(0.05f, b.Up), b.Stays) : Bays.Fired(track, b.Uses, b.Stays);
                 // One that never opened stays as it was built.
                 if (c.T != null && c.Open.Count > 0 && (b.Anchor == null || c.Anchor != null)) rig.bays.Add(c);
             }
@@ -744,7 +768,7 @@ namespace Debrief
             for (int i = 0; i < weapons.Count; i++)
                 if (weapons[i] != null) { bool there = !track.IsSpent(i, t); if (weapons[i].activeSelf != there) weapons[i].SetActive(there); }
             foreach (var s in spins) s.T.localRotation = s.Rest * Quaternion.AngleAxis(Mathf.Repeat(t * s.Speed, 360f), s.Axis);
-            foreach (var g in glows) { float age = t - track.Start; g.Light.enabled = age >= g.From && age <= g.To; }
+            foreach (var g in glows) { float age = t - track.Start; if (g.Rocket) { age = -1f; foreach (float s in g.Fired) if (t >= s) age = t - s; } g.Light.enabled = age >= g.From && age <= g.To; }
             foreach (var l in lids)
             {
                 float open = Opened(track, t, l.Speed); if (open <= 0f && lidShown <= 0f) continue;   // as it was built

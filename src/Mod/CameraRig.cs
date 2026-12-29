@@ -112,6 +112,18 @@ namespace Debrief
 
         /// <summary>How the player has turned and zoomed a camera that follows.</summary>
         public (float Yaw, float Pitch, float Zoom) Viewed => (yaw, pitch, zoom);
+        /// <summary>
+        /// The same, for a shot of a cinematic. There the chase camera always flies level behind the aircraft, whatever the player has chosen for flying
+        /// by hand, so the turn is counted from there. Otherwise the picture would jump to another side as soon as the camera is used.
+        /// </summary>
+        public (float Yaw, float Pitch, float Zoom) Planned(float t)
+        {
+            if (Kind != CameraKind.Chase || Subject == null || !Subject.IsFlyer || !float.IsNaN(ShotFrom) || Look != null && Look != Subject && Look.ExistsAt(t) || Hangs(t) > 0f) return Viewed;
+            var away = Position - middleWas; if (away.sqrMagnitude < 1f) return Viewed; away = Quaternion.Inverse(Quaternion.LookRotation(Level(t, Facing(Mathf.Max(Subject.Start, t - Settings.Delay.Value))), Vector3.up)) * away.normalized;
+            float up = Mathf.Asin(Mathf.Clamp(away.y, -1f, 1f)) * Mathf.Rad2Deg - Mathf.Atan(0.15f + Settings.Height.Value * 0.5f) * Mathf.Rad2Deg;
+            return (Mathf.DeltaAngle(0f, Mathf.Atan2(-away.x, -away.z) * Mathf.Rad2Deg - Settings.Side.Value), up, zoom);
+        }
+        private Vector3 middleWas;
         public void View(float turned, float raised, float close) { yaw = turned; pitch = raised; zoom = close; }
         /// <summary>The free camera exactly here, for a film that says so.</summary>
         public void Hold(Vector3 place, Quaternion turn, float lens) { Kind = CameraKind.Free; Position = place; Rotation = turn; Lens = freeLens = lens; }
@@ -169,7 +181,7 @@ namespace Debrief
 
         private void Arrange(float t, Vector3 origin, bool film)
         {
-            bolted = Televised = false;
+            bolted = Televised = false; Soft = 0f;
             if (strike != null) { if (strike.Shot.Nuclear) Witness(t, origin, film); else if (Reported(strike) && Report(t, film)) Televised = true; else Passing(t, origin, film); return; }
             if (Kind == CameraKind.TV && Crew != null && Subject != null && Subject.Samples.Count > 0 && Broadcast(t, film)) { Televised = true; return; }
             bool follows = Kind != CameraKind.Free && Subject != null && Subject.Samples.Count > 0; Vector3 middle = follows ? U.V(Subject.At(t).Pos) + Vector3.up * Mathf.Clamp(Subject.Size * 0.1f, 0.5f, 3f) : Vector3.zero;
@@ -353,6 +365,9 @@ namespace Debrief
             float floor = Ground(Position + Vector3.up * 200f, GameBridge.Origin) + 0.3f; if (Position.y < floor) { if (undergroundTold++ < 5) Plugin.Log.LogWarning("The TV camera was " + (floor - Position.y).ToString("0") + " m below the ground at " + t.ToString("0") + " s and was lifted."); Position.y = floor; }
             Rotation = Quaternion.identity; Lens = Mathf.Clamp(v.Lens * zoom, 0.3f, 90f); Reach = v.Distance;
             Rotation = Quaternion.LookRotation(U.V(v.Way)) * Quaternion.Euler(pitch, yaw, 0f);
+            // Only an operator who has just taken the camera has to find the focus, not one who goes on filming from the same place.
+            if (film && Settings.FocusPull.Value && Reach > 60f && !stand.Hit) { float begins = float.IsNaN(ShotFrom) ? stand.From : Mathf.Max(ShotFrom, stand.From); if (begins == ShotFrom || stand.Same == null) Soft = FocusPull.At(t - begins, begins, v.Main != null ? v.Main.Index : 0); }
+            Grip(U.V(v.At));
             float hands = Settings.Shake.Value * 4f; if (hands < 0.05f) return true;
             // Hands: a slow drift, small corrections, a tremble. All of it in parts of the picture, because a long lens shows more of it.
             float Wave(float pace, float row) => Mathf.PerlinNoise(t * pace, row) - 0.5f;
@@ -362,6 +377,21 @@ namespace Debrief
             if (stand.Hit && stand.Shot != null) { float felt = t - Mathf.Min(stand.Shot.End, stand.Shot.Weapon.LastSample) - v.Distance / 340f; if (felt > 0f && v.Distance < 3000f) jolt = Mathf.Exp(-3.5f * felt) * 0.9f; }
             Rotation *= Quaternion.Euler(Drift(2.1f), Drift(31.4f), Wave(0.4f, 17.3f) * 3.5f * Mathf.Min(hands, 2f)) * Shiver(t, jolt * Lens / 12f * Mathf.Min(hands, 2f));
             return true;
+        }
+
+        /// <summary>How far out of focus the picture is, 0 to 1, while the operator of the TV camera turns the focus ring.</summary>
+        public float Soft { get; private set; }
+        /// <summary>Which picture of a video is exposed right now, or -1.</summary>
+        public static long Exposing = -1; private long gripped = -1; private Vector3 grip;
+        /// <summary>
+        /// The operator is always a little behind or ahead. Within the time that one picture of a video is exposed, a long lens turns that into a smear over
+        /// half the subject, where a real one would have kept the subject and blurred the land behind it. So for that moment the camera holds on to it.
+        /// </summary>
+        private void Grip(Vector3 at)
+        {
+            if (Exposing < 0 || (at - Position).sqrMagnitude < 1f) { gripped = -1; return; } var now = Quaternion.Inverse(Rotation) * (at - Position).normalized;
+            if (gripped != Exposing) { gripped = Exposing; grip = now; return; } if (Vector3.Angle(grip, now) > Lens || now.z < 0.1f) return;
+            Rotation *= Quaternion.FromToRotation(Vector3.Slerp(grip, now, 0.1f), now);
         }
 
         private static Quaternion Shiver(float t, float amount)
@@ -416,10 +446,10 @@ namespace Debrief
                     // From the side, clear of the parachutes that stream out behind.
                     float hangs = looks ? 0f : Hangs(t); if (hangs > 0f) { ahead = Quaternion.AngleAxis(105f * hangs, Vector3.up) * Level(t, late); size = Mathf.Lerp(size, Mathf.Max(size, 18f), hangs); at += Vector3.up * (4f * hangs); }
                     float d = Arm((size * 1.5f + 5f) * 1.12f * zoom * (1f + Framing.Further), size * 0.6f + 1f);
-                    // The director's shot is level: a little above, and straight ahead instead of down at the subject.
+                    // The director's shot stands a little lower. Both look at the subject, so that it is in the middle, also between cinema bars.
                     bool level = !float.IsNaN(ShotFrom) && !looks; var back = new Vector3(0, ((level ? 0.15f : 0.24f) + high * 0.5f) * d, -d);
                     // First the picture as it is without a hand on the mouse: an arm behind the subject, and a view along it or at the target.
-                    Quaternion arm = Quaternion.LookRotation(ahead, up), view = level ? Quaternion.identity : Quaternion.LookRotation(new Vector3(0, 0.06f * d, size * 0.8f) - back);
+                    Quaternion arm = Quaternion.LookRotation(ahead, up), view = Quaternion.LookRotation((level ? Vector3.zero : new Vector3(0, 0.03f * d, size * 0.35f)) - back);
                     if (looks)
                     {
                         // Never let go of the subject, however the other one moves.
@@ -436,7 +466,7 @@ namespace Debrief
                     armNow = arm; viewNow = view;
                     // Then turn all of it around the subject, which so keeps its place in the picture.
                     arm *= Quaternion.Euler(pitch + Framing.Rise, yaw + side + turned, 0);
-                    Position = at + arm * back; Rotation = arm * view;
+                    Position = at + arm * back; Rotation = arm * view; middleWas = at;
                     if (Launcher != null && Launcher.IsFlyer && Launcher.ExistsAt(t)) KeepClear(U.V(Launcher.At(t).Pos), arm * Vector3.forward, up, Vector3.Distance(Position, at));
                     break;
                 }

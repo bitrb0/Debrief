@@ -46,23 +46,26 @@ namespace Debrief
         private bool broken; private Picture shown = Picture.Eye; private float strainShown;
         /// <param name="strain">How much of the sight a pilot loses under load, 0 to 1: the edges go dark first, then the colors.</param>
         /// <param name="through">The picture of an old gun camera is pale, greenish and soft. That of a seeker has no color, and a radar sees nothing of the land.</param>
-        public void Show(bool film, float distance, float lens, Picture through, float strain = 0f)
+        public void Show(bool film, float distance, float lens, Picture through, float strain = 0f, float pull = 0f)
         {
             if (broken) return;
-            try { Apply(film, distance, lens, through, strain); }
+            try { Apply(film, distance, lens, through, strain, pull); }
             catch (Exception e) { broken = true; Plugin.Log.LogWarning("The film look is off: " + e); Restore(); if (host != null) host.SetActive(false); }
         }
 
-        private void Apply(bool film, float distance, float lens, Picture through, float strain)
+        private void Apply(bool film, float distance, float lens, Picture through, float strain, float pull)
         {
             bool gun = through != Picture.Eye, movie = through == Picture.Film;
-            if (host != null) host.SetActive(gun || strain > 0f || film && (Smear > 0.01f || Soft > 0.01f));
+            if (host != null) host.SetActive(gun || strain > 0f || film && (Smear > 0.01f || Soft > 0.01f || pull > 0.002f));
             if (film)
             {
                 Override(blur, "intensity", Smear); Override(blur, "clamp", 0.05f); Override(blur, "quality", 2);
-                float f = Soft;
-                Override(focus, "mode", f > 0.01f ? 2 : 0);   // 2 is the camera-like one
-                Override(focus, "focusDistance", Mathf.Max(0.5f, distance)); Override(focus, "aperture", Mathf.Lerp(16f, 1f, f)); Override(focus, "focalLength", Mathf.Clamp(12f / Mathf.Tan(lens * 0.5f * Mathf.Deg2Rad) * (1f + 4f * f), 1f, 300f));
+                float f = Soft; distance = Mathf.Max(0.5f, distance);
+                Override(focus, "mode", f > 0.01f || pull > 0.002f ? 2 : 0);   // 2 is the camera-like one
+                // How strong the lens blurs is its length squared by its opening. The blur of what is out of focus is that divided by the distance of what is in focus.
+                float open = Mathf.Lerp(16f, 1f, f), length = Mathf.Clamp(12f / Mathf.Tan(lens * 0.5f * Mathf.Deg2Rad) * (1f + 4f * f), 1f, 300f), strength = f > 0.01f ? length * length / (1000f * open) : 0f, set = Core.FocusPull.Distance(distance, pull, ref strength);
+                if (pull > 0.002f) { open = 1f; length = Mathf.Clamp(Mathf.Sqrt(strength * 1000f), 1f, 300f); }
+                Override(focus, "focusDistance", Mathf.Max(0.3f, set)); Override(focus, "aperture", open); Override(focus, "focalLength", length);
             }
             // The game always has dark corners, and an exposure of its own. The pilot's eye starts from those, or the picture would jump at the first bit of load.
             if (!gun)

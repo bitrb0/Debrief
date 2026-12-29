@@ -301,6 +301,13 @@ namespace Debrief
             writer.AddFlare(from != null && units.TryGetValue(from.GetInstanceID(), out var s) ? s.Track : -1, U.V(at), U.V(velocity));
         }
 
+        /// <summary>A rocket that stays on the aircraft and pushes it.</summary>
+        public void RocketFired(Component rocket)
+        {
+            var unit = GameBridge.UnitAbove(rocket); if (unit == null || !units.TryGetValue(unit.GetInstanceID(), out var s)) return; int number = s.Weapons.FindIndex(w => w != null && (w == rocket.gameObject || rocket.transform.IsChildOf(w.transform))); if (number < 0) return;
+            writer.SetClock(clock); Burn(s, null, Boosts.Of(number), rocket.transform, unit.transform);
+        }
+
         /// <summary>The game tells every player where a warhead goes off, so this is right for a guest as well, whose own copy of the missile runs a little behind.</summary>
         public void Detonated(Rigidbody body, Vector3 place, Vector3 normal, bool armed, bool armor, bool ground)
         {

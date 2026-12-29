@@ -30,6 +30,7 @@ namespace Debrief
             Hook(harmony, GameBridge.MethodOf("UnitPart", "SpawnFragments"), null, nameof(AfterBurst));
             Hook(harmony, GameBridge.MethodOf("DamageParticles", "Awake"), null, nameof(AfterFire));
             Hook(harmony, GameBridge.MethodOf("IRFlare", "LaunchFlare"), null, nameof(AfterFlare));
+            Hook(harmony, GameBridge.MethodOf("MountedJATO", "Fire"), nameof(BeforeRocket), null);
             // These two run on every player's computer in a multiplayer match, so a guest records the same explosions as the host.
             Hook(harmony, GameBridge.MethodOf("Missile", "Detonate", "Warhead"), nameof(BeforeBlast), null);
             Hook(harmony, GameBridge.MethodOf("MapBuilding", "Destruct"), nameof(BeforeRazed), null);
@@ -54,6 +55,8 @@ namespace Debrief
         private static void AfterFire(Component __instance) => Tell(() => Recorder.FireStarted(__instance));
 
         private static void AfterFlare(Component __instance, Component __0, Vector3 __2) => Tell(() => Recorder.FlareThrown(__instance, __0, __2));
+
+        private static void BeforeRocket(Component __instance) => Tell(() => { if (!(GameBridge.Read(__instance, "fired") is bool over && over)) Recorder.RocketFired(__instance); });
 
         private static void BeforeBlast(object __instance, Rigidbody __0, Vector3 __2, Vector3 __3, bool __4, bool __6, bool __7) =>
             Tell(() => { if (!(GameBridge.Read(__instance, "detonated") is bool over && over)) Recorder.Detonated(__0, __2, __3, __4, __6, __7); });

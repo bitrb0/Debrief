@@ -76,7 +76,7 @@ namespace Debrief
             Slide("Brightness", Settings.RenderExposure, -1f, true); Slide("Contrast", Settings.RenderContrast, -1f, true); Slide("Color", Settings.RenderColor, -1f, true); Slide("Warmth", Settings.RenderWarmth, -1f, true);
 
             x = r.x + 24 + wide + 32; y = top; Head("Only in videos"); Tick("Realistic vapor", Settings.RenderVapor, 0); Tick("Realistic Mach cone", Settings.RenderCone, 222); y += 38; Tick("Realistic smoke", Settings.RenderSmoke, 0); Tick("Aircraft stir smoke", Settings.RenderStir, 222); y += 38;
-            Tick("Hot air over ground", Settings.RenderHeat, 0); Tick("Sharper textures", Settings.RenderSharp, 222); y += 38; Tick("Cinema bars", Settings.RenderBars, 0); Tick("Fade in and out", Settings.RenderFades, 222); y += 38; Tick("Sound", Settings.RenderSound, 0); Tick("Instruments", Settings.RenderGlass, 222); y += 48;
+            Tick("Realistic flames", Settings.RenderFlames, 0); Tick("Sharper textures", Settings.RenderSharp, 222); y += 38; Tick("Cinema bars", Settings.RenderBars, 0); Tick("Fade in and out", Settings.RenderFades, 222); y += 38; Tick("Sound", Settings.RenderSound, 0); Tick("Instruments", Settings.RenderGlass, 222); y += 48;
             Head("File"); Write(new Rect(x, y + 5, 60, 24), "Name", text, Color.white); GUI.SetNextControlName("Debrief video"); renderName = GUI.TextField(new Rect(x + 66, y, wide - 66 - 44, 32), renderName, 60, Skin.Field); Write(new Rect(x + wide - 38, y + 5, 40, 24), ".mp4", text, Skin.Muted); y += 38;
             Write(new Rect(x, y + 5, 60, 24), "Folder", text, Color.white); renderFolder = GUI.TextField(new Rect(x + 66, y, wide - 66 - 96, 32), renderFolder, 240, Skin.Field); if (Button(new Rect(x + wide - 90, y, 90, 32), "Choose")) { Browse(Directory.Exists(renderFolder) ? renderFolder : DefaultFolder); return; } y += 38;
             if (Button(new Rect(x + 66, y, 180, 30), "My Videos folder")) renderFolder = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos); if (Button(new Rect(x + 252, y, wide - 252, 30), "Debrief folder")) renderFolder = DefaultFolder; y += 46;
@@ -168,7 +168,7 @@ namespace Debrief
                         playing = false; double at = Math.Max(0.0, Math.Min(edit.Length, j.Shutter.At(j.Picture, j.Pass)));
                         // When the pictures come faster than they can be put together, this frame only waits.
                         if (j.Picture >= j.Pictures || j.Lab.Waiting > 14 || j.Asked - j.Got > 6) { Pulse.Step(0f); if (j.Picture >= j.Pictures && j.Lab.Over) { j.Mp4.Finish(); To(Phase.Closing); } return; }
-                        Pulse.Step(j.Warm == 0 ? 0f : (float)Math.Max(0.0, at - j.Shown)); j.Shown = at; roll = (float)at; j.Warm++; if (j.Warm <= 4) return; if (j.Warm == 5) j.FirstAt = Time.realtimeSinceStartup;
+                        Pulse.Step(j.Warm == 0 ? 0f : (float)Math.Max(0.0, at - j.Shown)); j.Shown = at; roll = (float)at; CameraRig.Exposing = j.Picture; j.Warm++; if (j.Warm <= 4) return; if (j.Warm == 5) j.FirstAt = Time.realtimeSinceStartup;
                         j.Armed = true; j.ArmedGlass = j.Glass && j.Pass == 0; return;
                     }
                 case Phase.Closing:
@@ -291,7 +291,7 @@ namespace Debrief
         private void Cleared(Run j, bool drop)
         {
             void Try(Action a) { try { a(); } catch (Exception e) { Plugin.Log.LogError("After rendering: " + e); } }
-            Try(StopTape); Try(() => { if (j.Desk != null) { j.Desk.enabled = false; Destroy(j.Desk.gameObject); j.Desk = null; } }); Try(() => Filming.End()); Try(() => Pulse.End()); Try(() => { if (j.Main != null) { j.Main.targetTexture = j.MainWas; j.Main.ResetProjectionMatrix(); if (j.Smooth != null) GameBridge.Smoothing(j.Main, j.Smooth); } }); Try(() => { if (j.Second != null) { j.Second.targetTexture = j.SecondWas; j.Second.ResetProjectionMatrix(); } });
+            CameraRig.Exposing = -1; Try(StopTape); Try(() => { if (j.Desk != null) { j.Desk.enabled = false; Destroy(j.Desk.gameObject); j.Desk = null; } }); Try(() => Filming.End()); Try(() => Pulse.End()); Try(() => { if (j.Main != null) { j.Main.targetTexture = j.MainWas; j.Main.ResetProjectionMatrix(); if (j.Smooth != null) GameBridge.Smoothing(j.Main, j.Smooth); } }); Try(() => { if (j.Second != null) { j.Second.targetTexture = j.SecondWas; j.Second.ResetProjectionMatrix(); } });
             Try(() => { foreach (var (t, was) in j.Sharp) if (t != null) t.mipMapBias = was; j.Sharp.Clear(); }); Try(() => { AsyncGPUReadback.WaitAllRequests(); }); Try(() => { j.Lab?.Stop(); if (drop) j.Mp4?.Drop(); });
             Try(() => { foreach (var b in borrowed) RenderTexture.ReleaseTemporary(b.Of); borrowed.Clear(); foreach (var x in new[] { j.Raw, j.Film, j.Small }) if (x != null) { x.Release(); Destroy(x); } if (j.Pane != null) { j.Pane.Release(); Destroy(j.Pane); } });
             QualitySettings.vSyncCount = j.Sync; Application.targetFrameRate = j.Rate; Application.runInBackground = j.Background; KeepAwake(false); inkFlips = false; jumpedAt = Pulse.Now; settling = 3;

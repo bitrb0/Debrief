@@ -10,11 +10,12 @@ namespace Debrief
     /// <summary>Everything the player can change in the replay itself. Kept in the mod's settings file between games.</summary>
     internal static class Settings
     {
-        public static ConfigEntry<bool> Cinematic, SlowHits, ImpactView, RideMissiles, FollowTarget, MuteTactical, Launches, Missiles, Kills, Flying, PlayersOnly, WholeBattle, Aims, DynamicShots, TargetCamera, ClearView, Hud, MenuButton, FoldTools, FoldUnits, FoldNumbers, FoldLists, FoldZoom, FoldBar;
+        public static ConfigEntry<ThemeKind> Theme;
+        public static ConfigEntry<bool> Cinematic, FocusPull, SlowHits, ImpactView, RideMissiles, FollowTarget, MuteTactical, Launches, Missiles, Kills, Flying, PlayersOnly, WholeBattle, Aims, DynamicShots, TargetCamera, ClearView, Hud, MenuButton, FoldTools, FoldUnits, FoldNumbers, FoldLists, FoldZoom, FoldBar;
         public static ConfigEntry<float> Distance, Height, Side, Lens, Delay, Shake, MotionBlur, Focus, Detail, Volume, ShotLength, TrailWidth, CabinLight, Haze;
         public static ConfigEntry<ChaseStyle> Chase; public static ConfigEntry<Corner> MenuPlace;
         public static ConfigEntry<int> KeepDays, RenderHeight, RenderFps, RenderQuality, RenderLook, AngleCount;
-        public static ConfigEntry<bool> RenderVapor, RenderCone, RenderSmoke, RenderStir, RenderHeat, RenderSharp, RenderBars, RenderFades, RenderSound, RenderGlass, ManyAngles;
+        public static ConfigEntry<bool> RenderVapor, RenderCone, RenderSmoke, RenderStir, RenderFlames, RenderSharp, RenderBars, RenderFades, RenderSound, RenderGlass, ManyAngles;
         public static ConfigEntry<float> RenderShutter, RenderFocus, RenderGlow, RenderGrain, RenderCorners, RenderExposure, RenderContrast, RenderColor, RenderWarmth, RenderPass;
         public static ConfigEntry<string> RenderFolder;
         public static readonly Dictionary<CameraKind, ConfigEntry<bool>> Angles = new Dictionary<CameraKind, ConfigEntry<bool>>();
@@ -29,7 +30,7 @@ namespace Debrief
             RideMissiles = f.Bind("Camera", "RideMissiles", false, "With the director off: ride along with what the followed aircraft fires, then return to it.");
             ImpactView = f.Bind("Camera", "ImpactView", true, "Just before a followed weapon hits, switch to the TV camera on the ground, or to one that the target flies past when it is too high for that.");
             FollowTarget = f.Bind("Camera", "FollowTarget", false, "With the director off: show the followed aircraft's current target from the same angle, and return when it has none.");
-            SlowHits = f.Bind("Director", "SlowMotionOnHits", false, "Slow down for a moment when something is hit, in Cinematic mode with the director on.");
+            SlowHits = f.Bind("Director", "SlowMotionOnHits", false, "Slow down for a moment when something in the picture is hit, in Cinematic mode.");
             Distance = Range("Camera", "Distance", 1f, 0.4f, 4f, "How far the camera stands from what it follows.");
             Height = Range("Camera", "Height", 0f, -1f, 1f, "Lower or higher than normal.");
             Side = Range("Camera", "Side", 0f, -180f, 180f, "Turns the chase camera around the aircraft, in degrees.");
@@ -39,6 +40,8 @@ namespace Debrief
             Shake = Range("Camera", "Shake", 0.25f, 0f, 1f, "Camera shake in Cinematic mode.");
             MotionBlur = Range("Look", "MotionBlurAmount", 0f, 0f, 1f, "Motion blur in Cinematic mode.");
             Focus = Range("Look", "BackgroundBlur", 0f, 0f, 1f, "Blurs what is not at the distance of the aircraft, in Cinematic mode.");
+            Theme = f.Bind("Look", "Theme", ThemeKind.Original, "How the screens of Debrief look. The cog in the window of the main menu shows them all.");
+            FocusPull = f.Bind("Look", "FocusPull", true, "Now and then a shot of the TV camera begins out of focus, and the operator turns the ring until it is sharp.");
             Detail = Range("Look", "Detail", 1.5f, 1f, 4f, "Keeps full detail on objects that are further away, in Cinematic mode. Lower this if replays stutter.");
             Volume = Range("Sound", "Volume", 0.8f, 0f, 1f, "How loud replays are.");
             MuteTactical = f.Bind("Sound", "MuteInTactical", true, "No sound in Tactical mode.");
@@ -52,7 +55,7 @@ namespace Debrief
             MenuPlace = f.Bind("Display", "MenuButtonPlace", Corner.BottomRight, "The corner of the main menu in which that button is.");
             ManyAngles = f.Bind("Director", "SeveralAngles", false, "The director shows hits, crashes, ejections and other big events several times, each time from another angle."); AngleCount = f.Bind("Director", "HowManyAngles", 3, new ConfigDescription("How many times such an event is shown.", new AcceptableValueRange<int>(2, 4)));
             const string R = "Render"; RenderHeight = f.Bind(R, "Height", 1080, "Lines of the video: 720, 1080, 1440 or 2160."); RenderFps = f.Bind(R, "PicturesPerSecond", 60, "24, 30 or 60."); RenderQuality = f.Bind(R, "Quality", 1, "0 draft, 1 good, 2 high, 3 best. More passes for every picture, and more time."); RenderLook = f.Bind(R, "Look", 0, "0 natural, 1 cinema, 2 golden, 3 cold, 4 noir, 5 old film.");
-            RenderVapor = f.Bind(R, "RealisticVapor", true, "Vapor over the wings in hard turns as on photos, only in videos."); RenderCone = f.Bind(R, "RealisticMachCone", true, "The cloud around an aircraft near the speed of sound as on photos, only in videos."); RenderSmoke = f.Bind(R, "RealisticSmoke", true, "Smoke, dust and steam with light and shadow of their own, only in videos."); RenderStir = f.Bind(R, "StirredSmoke", true, "Aircraft that fly through smoke wind it up behind their wings, only in videos. Fires and explosions need the setting above as well."); RenderHeat = f.Bind(R, "GroundHeat", false, "The air shimmers over warm ground far away, only in videos.");
+            RenderVapor = f.Bind(R, "RealisticVapor", true, "Vapor over the wings in hard turns as on photos, only in videos."); RenderCone = f.Bind(R, "RealisticMachCone", true, "The cloud around an aircraft near the speed of sound as on photos, only in videos."); RenderSmoke = f.Bind(R, "RealisticSmoke", true, "Smoke, dust and steam with light and shadow of their own, only in videos."); RenderStir = f.Bind(R, "StirredSmoke", true, "Aircraft that fly through smoke wind it up behind their wings, only in videos. Fires and explosions need the setting above as well."); RenderFlames = f.Bind(R, "RealisticFlames", true, "Fires and fireballs with flames as on photos, only in videos.");
             RenderSharp = f.Bind(R, "SharperTextures", true, "Finer textures than the screen could show without flicker."); RenderBars = f.Bind(R, "CinemaBars", false, "Black bars at the top and the bottom, as in the cinema."); RenderFades = f.Bind(R, "Fades", false, "The video begins and ends in black."); RenderSound = f.Bind(R, "Sound", true, "With sound."); RenderGlass = f.Bind(R, "Instruments", true, "Instruments in the Nose and Cockpit cameras.");
             RenderShutter = Range(R, "MotionBlur", 0.5f, 0f, 1f, "How long the shutter is open. Half is what film cameras do."); RenderFocus = Range(R, "BackgroundBlur", 0f, 0f, 1f, "Blurs what is not at the distance of the aircraft."); RenderGlow = Range(R, "Glow", 0.15f, 0f, 1f, "Shine around bright lights."); RenderGrain = Range(R, "Grain", 0f, 0f, 1f, "Film grain."); RenderCorners = Range(R, "DarkCorners", 0f, 0f, 1f, "Darker corners.");
             RenderExposure = Range(R, "Brightness", 0f, -1f, 1f, "Brighter or darker."); RenderContrast = Range(R, "Contrast", 0f, -1f, 1f, "More or less contrast."); RenderColor = Range(R, "Color", 0f, -1f, 1f, "More or less color."); RenderWarmth = Range(R, "Warmth", 0f, -1f, 1f, "Warmer or colder."); RenderFolder = f.Bind(R, "Folder", "", "Where videos go. Empty is the folder Videos beside the recordings."); RenderPass = Range(R, "SecondsPerPass", 0f, 0f, 2f, "Measured by Debrief, for the estimate of the time.");

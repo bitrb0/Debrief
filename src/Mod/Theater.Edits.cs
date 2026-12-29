@@ -198,7 +198,7 @@ namespace Debrief
         private void Take(EditShot s)
         {
             s.Camera = rig.Kind; s.Unit = rig.Subject != null ? rec.Tracks.IndexOf(rig.Subject) : -1; s.Look = -1; s.Named = ""; s.Together = false; s.Goal = null; s.Follow = Core.Follow.Off; s.View = See(); s.PlanFrom = s.From; s.PlanTo = s.To;
-            (s.Yaw, s.Pitch, s.Zoom) = rig.Viewed; if (s.Camera == CameraKind.Free || s.Camera == CameraKind.Mount) { s.Yaw = s.Pitch = 0f; s.Zoom = 1f; }
+            (s.Yaw, s.Pitch, s.Zoom) = rig.Planned(time); if (s.Camera == CameraKind.Free || s.Camera == CameraKind.Mount) { s.Yaw = s.Pitch = 0f; s.Zoom = 1f; }
             if (s.Camera == CameraKind.Mount && mountNow != null && !director) s.Named = mountNow.Name; if (LookedAt is Track l) s.Look = rec.Tracks.IndexOf(l);
             // When a missile arrives in this moment, the picture is that of the impact camera.
             if (rig.Strike != null && rig.Kind != CameraKind.TV) { s.Camera = CameraKind.Impact; s.Unit = rec.Tracks.IndexOf(rig.Strike.Shot.Weapon); }
@@ -222,7 +222,7 @@ namespace Debrief
             }
             else Take(s);
             Before(); int at = picked >= 0 && picked < edit.Shots.Count ? picked + 1 : edit.Shots.Count; edit.Shots.Insert(at, s); Pick(at); Changed();
-            Tip("Added as shot " + (at + 1) + ", " + Exact(s.Length) + " long. Drag its blue ends in the panel to change that.");
+            Tip("Added as shot " + (at + 1) + ", " + Exact(s.Length) + " long. Drag its ends in the panel to change that.");
         }
         private void Changed() { dirty = true; editHelp = false; rolled = -1; if (rolling && only < 0) roll = Mathf.Min(roll, edit.Length); }
         /// <summary>Shows one shot by itself, from its beginning.</summary>
@@ -275,7 +275,7 @@ namespace Debrief
             Write(new Rect(a + 4, y + 7, x + w - a - 4, 22), edit.Shots.Count + (edit.Shots.Count == 1 ? " shot, " : " shots, ") + Exact(edit.Length), right, Skin.Muted); y += 46;
             Fill(new Rect(x, y - 6, w, 1), Skin.Edge); if (shot == null) return;
 
-            Caption(x, y, "Shot " + (picked + 1)); Write(new Rect(x + 90, y - 2, w - 90, 20), "Drag the blue ends to make it longer or shorter", small, Skin.Muted); y += 22; a = x;
+            Caption(x, y, "Shot " + (picked + 1)); Write(new Rect(x + 90, y - 2, w - 90, 20), "Drag the ends to make it longer or shorter", small, Skin.Muted); y += 22; a = x;
             if (Press(Say(Next(ref a, 58), "Plays only this shot."), "Play", Skin.Primary)) { Roll(edit.Start(picked), picked); playing = true; return; }
             if (Button(Say(Next(ref a, 72), "Moves this shot one place forward."), "Earlier") && picked > 0) { Before(); edit.Shots.RemoveAt(picked); edit.Shots.Insert(--picked, shot); Changed(); Pick(picked); return; }
             if (Button(Say(Next(ref a, 60), "Moves this shot one place back."), "Later") && picked < edit.Shots.Count - 1) { Before(); edit.Shots.RemoveAt(picked); edit.Shots.Insert(++picked, shot); Changed(); Pick(picked); return; }
@@ -301,7 +301,7 @@ namespace Debrief
 
         private static readonly string[] steps = {
             "Find a moment. Drag the long line at the bottom, or let it play.", "Choose a camera at the bottom left. With the director on, its whole shot is taken.",
-            "Press \"Add shot\". It is 8 seconds long at first.", "Drag the two blue ends in this panel to make it longer or shorter.",
+            "Press \"Add shot\". It is 8 seconds long at first.", "Drag the two colored ends in this panel to make it longer or shorter.",
             "Press \"Find a new moment\" and do the same again for the next shot.", "\"Play all\", above the long line, plays all of it. \"Render\" makes a video file. It is saved by itself, on the Cinematics page of the Debrief menu." };
         private void DrawSteps(float x, float y, float w, float high)
         {
@@ -349,6 +349,8 @@ namespace Debrief
             else Nearby();
             seeking = 2; backOnly = picked; backTo = edit.Start(picked); AtEnd(draft.Goal != null);
         }
+        /// <summary>Whether the player left the camera where the tracking alone would have put it.</summary>
+        private bool Same(View first, View end) { var v = Following.Same(first, draft.Follow, UnitOf(draft.Tracked), draft.TrackFrom, draft.To); return Vec3.Distance(v.At, end.At) < 0.5f && Quat.AngleDegrees(v.Turn, end.Turn) < 0.5f && Mathf.Abs(v.Lens - end.Lens) < 0.3f; }
         private bool Moves(Track k) => k != null && Vec3.Distance(k.At(Mathf.Clamp(draft.From, k.Start, k.End)).Pos, k.At(Mathf.Clamp(draft.To, k.Start, k.End)).Pos) > 15f;
 
         /// <summary>What can be seen from the first place, the unit of the shot first and then by how near it is to the middle of the picture.</summary>
@@ -389,12 +391,20 @@ namespace Debrief
             else { Write(new Rect(x, y - 2, w, 20), "Move the camera on the aircraft to where it should be at the end.", small, Skin.Muted); y += 20; }
             if (Press(new Rect(x, y, 206, 30), "End the shot here", Skin.Primary))
             {
-                if (rig.Kind != draft.Camera) { Tip("The end needs the same kind of camera as the start. Press " + CameraName(draft) + " at the bottom."); return; }
-                Before(); draft.Goal = See(); draft.TrackTo = draft.To; if (mount) draft.Follow = Core.Follow.Off; edit.Shots[picked] = draft; draft = null; seeking = 0; Changed(); Pick(picked); Tip("Track Following is on for shot " + (picked + 1) + ". Press Play to see it."); return;
+                if (mount && rig.Kind != CameraKind.Mount) { Tip("This shot starts on the aircraft, so it has to end there. Press " + CameraName(draft) + " at the bottom."); return; }
+                Before();
+                if (!mount && rig.Kind != CameraKind.Free)
+                {
+                    // The player took another camera to look for the end, like Chase turned to the other side. What it shows is the end, and the unit it follows is the one to stay with.
+                    int on = rig.Subject != null ? rec.Tracks.IndexOf(rig.Subject) : -1; if (rig.Kind != CameraKind.TV && on >= 0 && draft.Follow != Core.Follow.Turn) { draft.Tracked = on; if (Moves(UnitOf(on))) draft.Follow = Core.Follow.Along; }
+                }
+                var q = rig.Rotation; draft.Goal = mount ? See() : new View { At = U.V(rig.Position), Turn = new Quat(q.x, q.y, q.z, q.w), Lens = rig.Lens }; draft.TrackTo = draft.To; if (mount) draft.Follow = Core.Follow.Off;
+                bool still = draft.View is View first && draft.Goal is View end && Same(first, end); edit.Shots[picked] = draft; draft = null; seeking = 0; Changed(); Pick(picked);
+                if (still) Tip("The camera ends where it starts. Move it at the end of the shot, and then press End the shot here."); else { playing = true; Tip("Track Following is on for shot " + (picked + 1) + ". This is how it looks."); } return;
             }
             if (Button(new Rect(x + 214, y, 206, 30), "Cancel, change nothing")) { Back(); return; }
             if (shot.Goal != null && Button(new Rect(x + 428, y, 200, 30), "Take it out")) { Before(); shot.Goal = null; shot.Follow = Core.Follow.Off; seeking = 0; draft = null; Changed(); Pick(picked); Tip("The camera stays at its first place now."); return; }
-            if (shot.Goal == null) Write(new Rect(x + 434, y + 6, 196, 20), mount ? "" : "You can move it first.", small, Skin.Muted);
+            if (shot.Goal == null) Write(new Rect(x + 434, y + 6, 196, 20), mount ? "" : "Any camera works here.", small, Skin.Muted);
         }
 
         /// <summary>The last picture of a film stays on the screen, with what one may want next.</summary>
@@ -480,7 +490,7 @@ namespace Debrief
         {
             if (StripHigh <= 0f) { stripping = false; return; }
             var r = new Rect(16, viewH - 16 - (Viewing ? 0f : barHigh + 8) - StripHigh, W - 32, StripHigh); Panel(r); float whole = edit.Length, at = rolling ? roll : -1f; var ev = Event.current;
-            var play = new Rect(r.x + 12, r.y + 10, 130, 36); bool runs = rolling && only < 0 && playing; if (Press(play, "", Skin.Primary)) { if (runs) playing = false; else { if (!rolling || only >= 0 || roll >= whole - 0.05f) Roll(0f); playing = true; } } Sign(new Rect(play.x + 6, play.y, 32, play.height), runs ? "pause" : "play", 18, Skin.Well); Write(new Rect(play.x + 36, play.y, 88, play.height - 1), runs ? "Stop" : "Play all", Skin.Middle, Skin.Well);
+            var play = new Rect(r.x + 12, r.y + 10, 130, 36); bool runs = rolling && only < 0 && playing; if (Press(play, "", Skin.Primary)) { if (runs) playing = false; else { if (!rolling || only >= 0 || roll >= whole - 0.05f) Roll(0f); playing = true; } } Sign(new Rect(play.x + 6, play.y, 32, play.height), runs ? "pause" : "play", 18, Skin.Primary.normal.textColor); Write(new Rect(play.x + 36, play.y, 88, play.height - 1), Loud(runs ? "Stop" : "Play all"), Skin.Plain, Skin.Primary.normal.textColor);
             Write(new Rect(r.x + 156, r.y + 17, 170, 24), (at >= 0f ? Exact(at) : "All") + " / " + Exact(whole), text, Color.white);
             float spare = 14f;
             if (Viewing)

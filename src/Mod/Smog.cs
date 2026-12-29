@@ -15,7 +15,7 @@ namespace Debrief
         private const float Close = 3200f; private const int Room = 9000;
         private readonly Billow billow = new Billow(); private readonly Smoke smoke = new Smoke(); private readonly Mesh mesh; private readonly GameObject shell; private readonly Material skin; private Texture2D paint;
         private readonly HashSet<ParticleSystemRenderer> hidden = new HashSet<ParticleSystemRenderer>(), kept = new HashSet<ParticleSystemRenderer>(); private readonly Dictionary<(int, int), float> ground = new Dictionary<(int, int), float>();
-        private ParticleSystem.Particle[] some = new ParticleSystem.Particle[1024]; private readonly List<Vector4> flames = new List<Vector4>(); private Vector3[] points = new Vector3[0]; private Color[] colors = new Color[0]; private Vector2[] places = new Vector2[0]; private int[] faces = new int[0]; private float made = float.NaN; private int rays;
+        private ParticleSystem.Particle[] some = new ParticleSystem.Particle[1024]; private readonly List<Vector4> flames = new List<Vector4>(); private Vector3[] points = new Vector3[0]; private Color[] colors = new Color[0]; private Vector2[] places = new Vector2[0]; private int[] faces = new int[0]; private float made = float.NaN; private int rays; private Vec3 facing;
         /// <summary>For the test: the most puffs in one picture, and the most that an aircraft tore up.</summary>
         public int MostPuffs, MostTorn, MostSystems; public double Took, Reading, Winding, Shading; public int Times;
 
@@ -42,31 +42,37 @@ namespace Debrief
         }
         private static bool Ribbon(ParticleSystemRenderer r, out Material band) { band = null; if (r.renderMode != ParticleSystemRenderMode.None) return false; var p = r.GetComponent<ParticleSystem>(); if (p == null) return false; var trails = p.trails; if (!trails.enabled || trails.mode != ParticleSystemTrailMode.Ribbon) return false; band = r.trailMaterial; return band != null; }
         private static bool IsFlame(ParticleSystemRenderer r) => r.sharedMaterial != null && r.sharedMaterial.name.StartsWith("fire_billowy", StringComparison.Ordinal);
+        /// <summary>Which flames are drawn anew. Those of a mushroom cloud are kilometres high, and stay.</summary>
+        private static bool IsFire(ParticleSystemRenderer r) => r.renderMode != ParticleSystemRenderMode.None && r.name != "MushroomCloud" && r.name != "stemParticles" && r.name != "BaseCloud";
+        private readonly bool smoky = Settings.RenderSmoke.Value, fiery = Settings.RenderFlames.Value; /// <summary>For the test: the most flames in one picture.</summary>
+        public int MostFlames; private int burning; private float hot = 1f;
 
         public void Show(Stir air, float t, Vector3 origin, Camera camera)
         {
-            var watch = System.Diagnostics.Stopwatch.StartNew(); smoke.Clear(); flames.Clear(); rays = 0; var eye = camera.transform.position; float lens = Mathf.Tan(camera.fieldOfView * 0.5f * Mathf.Deg2Rad) / 0.577f; var use = new List<(float Far, ParticleSystem System, ParticleSystemRenderer Picture)>(); int systems = 0;
+            var watch = System.Diagnostics.Stopwatch.StartNew(); smoke.Clear(); flames.Clear(); burning = 0; { var lamp = RenderSettings.sun; hot = Mathf.Max(0.55f, lamp != null && lamp.isActiveAndEnabled ? (lamp.color.linear * lamp.intensity).maxColorComponent : 0f); } rays = 0; var eye = camera.transform.position; float lens = Mathf.Tan(camera.fieldOfView * 0.5f * Mathf.Deg2Rad) / 0.577f; var use = new List<(float Far, ParticleSystem System, ParticleSystemRenderer Picture)>(); int systems = 0;
             foreach (var p in UnityEngine.Object.FindObjectsByType<ParticleSystem>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
             {
-                if (p.particleCount == 0) continue; var r = p.GetComponent<ParticleSystemRenderer>(); if (r == null || !r.enabled || (camera.cullingMask & 1 << r.gameObject.layer) == 0 || r.forceRenderingOff && !hidden.Contains(r)) continue; bool flame = IsFlame(r); if (!flame && !IsSmoke(r)) continue;
-                float far = Mathf.Sqrt(r.bounds.SqrDistance(eye)); if (flame) { if (far < Close) Burn(p, origin); continue; } use.Add((far * lens, p, r));
+                if (p.particleCount == 0) continue; var r = p.GetComponent<ParticleSystemRenderer>(); if (r == null || !r.enabled || (camera.cullingMask & 1 << r.gameObject.layer) == 0 || r.forceRenderingOff && !hidden.Contains(r)) continue; bool flame = IsFlame(r) && r.renderMode != ParticleSystemRenderMode.Mesh; if (!flame && !(smoky && IsSmoke(r))) continue;
+                float far = Mathf.Sqrt(r.bounds.SqrDistance(eye)); if (flame) { if (far < Close && smoky) Burn(p, origin); if (!fiery || !IsFire(r)) continue; } use.Add((far * lens * (hidden.Contains(r) ? 0.75f : 1f), p, r));
             }
             use.Sort((a, b) => a.Far.CompareTo(b.Far)); var now = new HashSet<ParticleSystemRenderer>();
             foreach (var (far, p, r) in use)
             {
                 // Far away, and behind clouds, the game's own smoke is as good. Once chosen, it stays that way as long as possible.
-                bool was = hidden.Contains(r); if (far > (was ? Close * 1.3f : kept.Contains(r) ? Close * 0.7f : Close) || smoke.Count + p.particleCount > Room) { kept.Add(r); continue; }
-                Take(p, r, t, origin); now.Add(r); kept.Remove(r); systems++;
+                bool was = hidden.Contains(r); if (far > (was ? Close : kept.Contains(r) ? Close * 0.7f : Close) || smoke.Count + p.particleCount > (was ? Room * 1.3f : Room)) { kept.Add(r); continue; }
+                if (IsFlame(r)) Light(p, r, t, origin); else Take(p, r, t, origin); now.Add(r); kept.Remove(r); systems++;
             }
             foreach (var r in hidden) if (r != null && !now.Contains(r)) r.forceRenderingOff = false; foreach (var r in now) r.forceRenderingOff = true; hidden.Clear(); hidden.UnionWith(now);
-            MostPuffs = Math.Max(MostPuffs, smoke.Count); MostSystems = Math.Max(MostSystems, systems); if (smoke.Count == 0) { if (shell.activeSelf) shell.SetActive(false); return; }
+            MostFlames = Math.Max(MostFlames, burning); MostPuffs = Math.Max(MostPuffs, smoke.Count); MostSystems = Math.Max(MostSystems, systems); if (smoke.Count == 0) { if (shell.activeSelf) shell.SetActive(false); return; }
             var sun = RenderSettings.sun; Vector3 light = sun != null ? -sun.transform.forward : Vector3.up; Color shine = sun != null && sun.isActiveAndEnabled ? sun.color.linear * sun.intensity : Color.black; var sky = new Color[6]; RenderSettings.ambientProbe.Evaluate(new[] { Vector3.right, Vector3.left, Vector3.up, Vector3.down, Vector3.forward, Vector3.back }, sky); if (sky[2].maxColorComponent <= 0.0001f) for (int i = 0; i < 6; i++) sky[i] = RenderSettings.ambientLight.linear;
             var side = (sky[0] + sky[1] + sky[4] + sky[5]) * 0.25f; var high = sky[2] * 0.6f + side * 0.4f; var low = sky[3] * 0.6f + side * 0.4f; Vec3 V(Color q) => new Vec3(q.r, q.g, q.b); var from = U.V(eye - origin);
             double before = watch.Elapsed.TotalMilliseconds; smoke.Wind(air, t); Winding += watch.Elapsed.TotalMilliseconds - before; Reading += before; MostTorn = Math.Max(MostTorn, smoke.Split); double worked = watch.Elapsed.TotalMilliseconds; smoke.Shade(U.V(light), 1f, t); Shading += watch.Elapsed.TotalMilliseconds - worked;
             if (float.IsNaN(made) || t < made || t - made > 0.028f)
             {
                 made = t; var middle = new Vec3(0, 0, 0); for (int i = 0; i < smoke.Count; i++) { ref var q = ref smoke.Of[i]; var to = q.Pos - from; float d = to.Length; if (d > 0.5f && Vector3.Dot(U.V(to), camera.transform.forward) > 0.3f * d) middle += to * (q.Alpha * q.Size * q.Size / (d * d * d)); } if (middle.Length < 1e-9f) middle = U.V(camera.transform.forward);
-                int lines = camera.targetTexture != null ? camera.targetTexture.height : camera.pixelHeight; billow.Draw(middle.Normalized, U.V(light), V(shine) * 0.42f, V(high), V(low), lines >= 1400 ? 192 : 128);
+                int lines = camera.targetTexture != null ? camera.targetTexture.height : camera.pixelHeight; 
+                // The view of the smoke turns slowly. When some of it comes into the picture or leaves it, that must not turn all the rest at once.
+                middle = middle.Normalized; float off = facing.Length < 0.5f ? 180f : Vector3.Angle(U.V(facing), U.V(middle)); facing = off < 0.01f ? facing : (facing + (middle - facing) * Mathf.Clamp(off / 25f, 0.12f, 1f)).Normalized; billow.Draw(facing, U.V(light), V(shine) * 0.42f, V(high), V(low), lines >= 1400 ? 192 : 128);
                 int w = billow.Tile * Billow.Across, h = billow.Tile * Billow.Down; if (paint == null || paint.width != w) { if (paint != null) UnityEngine.Object.Destroy(paint); paint = new Texture2D(w, h, TextureFormat.RGBAHalf, true, true) { name = "Debrief smoke", hideFlags = HideFlags.HideAndDontSave, wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear }; skin.mainTexture = paint; } paint.SetPixelData(billow.Paint, 0); paint.Apply(true, false);
             }
             float haze = !RenderSettings.fog ? 0f : RenderSettings.fogMode == FogMode.Exponential ? RenderSettings.fogDensity : RenderSettings.fogMode == FogMode.ExponentialSquared ? -RenderSettings.fogDensity : 0f; float day = Mathf.Max(0.5f, shine.maxColorComponent);
@@ -105,17 +111,37 @@ namespace Debrief
             smoke.Join(from, !ribbon);
         }
 
+        /// <summary>The flames of the game, each as a tongue of fire of our own.</summary>
+        private void Light(ParticleSystem p, ParticleSystemRenderer r, float t, Vector3 origin)
+        {
+            int n = Read(p); var (turn, scale) = Room3(p); var m = r.sharedMaterial; float own = m.HasProperty("_BaseColor") ? m.GetColor("_BaseColor").a : 1f; uint salt = (uint)p.randomSeed * 31u + 11u; bool ball = !p.main.loop;   // one blow, not a fire that goes on burning
+            for (int i = 0; i < n; i++)
+            {
+                ref var q = ref some[i]; Color c = q.GetCurrentColor(p); float size = q.GetCurrentSize(p) * scale; if (c.a < 0.004f || size < 0.02f) continue; float lives = Mathf.Max(0.05f, q.startLifetime), age = Mathf.Clamp(lives - q.remainingLifetime, 0f, lives), part = age / lives; uint seed = q.randomSeed * 2654435761u ^ salt; var at = U.V(turn.MultiplyPoint3x4(q.position) - origin); var flies = turn.MultiplyVector(q.velocity + q.animatedVelocity);
+                // Heat pulls a flame upwards. What flies fast is drawn out along its way instead.
+                var way = Vector3.up * (size * 0.35f) + Vector3.ClampMagnitude(flies * 0.10f, size * 0.9f); float flicker = 0.86f + 0.28f * Core.Grain.At(t * 5f + (seed & 255), (seed >> 8 & 255) * 0.37f, 1.3f); c = c.linear;
+                // The game paints a flame darker and darker until it is soot. Here it cools down as well.
+                float glow = hot * flicker * (0.62f + 0.38f * Mathf.Clamp01(Mathf.Max(c.r, Mathf.Max(c.g, c.b)))) * 1.9f; smoke.Add(new Puff { Pos = at, Size = size * 1.12f, Alpha = Mathf.Clamp(c.a * own * 1.15f, 0f, 0.97f), Age = part, Lives = lives, Left = t - age, Seed = seed, Fire = glow, Ball = ball, Long = U.V(way), Color = new Vec3(1f, 1f, 1f) }); burning++;
+            }
+        }
+
         private void Burn(ParticleSystem p, Vector3 origin)
         {
             int n = Read(p); var (turn, scale) = Room3(p); int skip = Mathf.Max(1, n / 12);
             for (int i = 0; i < n && flames.Count < 90; i += skip) { ref var q = ref some[i]; Color c = q.GetCurrentColor(p); if (c.a < 0.1f) continue; var at = turn.MultiplyPoint3x4(q.position) - origin; flames.Add(new Vector4(at.x, at.y, at.z, q.GetCurrentSize(p) * scale * Mathf.Sqrt(c.a) * 0.9f)); }
         }
 
-        /// <summary>How high the ground is, looked up once for every few metres.</summary>
+        /// <summary>How high the ground is, without steps from one place to the next.</summary>
         private float Ground(float x, float z, Vector3 origin)
         {
-            const float cell = 6f; var at = (Mathf.FloorToInt(x / cell), Mathf.FloorToInt(z / cell)); if (ground.TryGetValue(at, out float high)) return high; if (rays++ > 3000) return -10000f; if (ground.Count > 60000) ground.Clear();
-            high = Physics.Raycast(new Vector3((at.Item1 + 0.5f) * cell, 9000f, (at.Item2 + 0.5f) * cell) + origin, Vector3.down, out var hit, 12000f, GameBridge.GroundLayers, QueryTriggerInteraction.Ignore) ? hit.point.y - origin.y : -10000f; return ground[at] = high;
+            const float cell = 6f; x = x / cell - 0.5f; z = z / cell - 0.5f; int i = Mathf.FloorToInt(x), j = Mathf.FloorToInt(z); float u = x - i, v = z - j, a = Post(i, j, origin), b = Post(i + 1, j, origin), c = Post(i, j + 1, origin), d = Post(i + 1, j + 1, origin);
+            if (a < -9000f || b < -9000f || c < -9000f || d < -9000f) return a; return Mathf.Lerp(Mathf.Lerp(a, b, u), Mathf.Lerp(c, d, u), v);
+        }
+        /// <summary>Looked up once for every few metres.</summary>
+        private float Post(int i, int j, Vector3 origin)
+        {
+            const float cell = 6f; var at = (i, j); if (ground.TryGetValue(at, out float high)) return high; if (rays++ > 9000) return -10000f; if (ground.Count > 150000) ground.Clear();
+            high = Physics.Raycast(new Vector3((i + 0.5f) * cell, 9000f, (j + 0.5f) * cell) + origin, Vector3.down, out var hit, 12000f, GameBridge.GroundLayers, QueryTriggerInteraction.Ignore) ? hit.point.y - origin.y : -10000f; return ground[at] = high;
         }
     }
 }

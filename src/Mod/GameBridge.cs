@@ -66,7 +66,7 @@ namespace Debrief
             Need("WeaponManager", "hardpointSets", "targetList"); Need("HardpointSet", "hardpoints", "dimensions"); mountedMissile = Need("MountedMissile", "bayDoors", "doorOpenDuration", "railDelay", "railLength", "railSpeed"); Need("BayDoor", "hingeAngle", "openSpeed", "closeSpeed", "openTimer"); Need("CargoRamp", "rampState", "rampPart", "hingeAnchor", "struts", "rampLightingRenderers"); hardpoint = Need("Hardpoint", "bayDoors", "doorOpenDuration", "mount", "spawnedPrefab", "transform"); Note("Hardpoint.ShowPylon", MethodOf("Hardpoint", "ShowPylon") != null); weapon = Need("Weapon");
             mount = Need("WeaponMount", "jsonKey", "prefab", "Cargo"); encyclopedia = Need("Encyclopedia", "WeaponLookup"); assets = Need("GameAssets", "i", "tracer", "sonicBoom", "splash_large", "rotorStrike_water"); Need("WaterManager"); Note("WaterManager.GetPositionOnWater", MethodOf("WaterManager", "GetPositionOnWater") != null); Note("WaterManager.GetWaterBlocks", MethodOf("WaterManager", "GetWaterBlocks") != null); Need("RandomSound", "source", "clips", "oneShotClips");
             bullets = Need("BulletSim", "bullets", "owner"); Note("BulletSim.AddBullet", MethodOf("BulletSim", "AddBullet") != null); probes = Need("ReflectionProbeManager", "i", "UpdateReflectionProbe");
-            Need("IRFlare", "burnTime", "drag", "flareParticles", "smokeParticles", "emitFrequency", "minSpeed", "flareLight"); Note("IRFlare.LaunchFlare", MethodOf("IRFlare", "LaunchFlare") != null); Need("FlareEjector", "flarePrefab");
+            Need("MountedJATO", "fired", "burnTime", "ignitionDelay", "particleSystems", "audioSource"); Note("MountedJATO.Fire", MethodOf("MountedJATO", "Fire") != null); Need("IRFlare", "burnTime", "drag", "flareParticles", "smokeParticles", "emitFrequency", "minSpeed", "flareLight"); Note("IRFlare.LaunchFlare", MethodOf("IRFlare", "LaunchFlare") != null); Need("FlareEjector", "flarePrefab");
             pilot = Need("PilotDismounted", "animator"); Need("Parachute", "canopy", "lines", "maxRadius", "lineSlackLength", "openRate", "chuteScaleVertical", "chuteScaleHorizontal", "wrinkleStrength", "parachuteRenderer"); Need("EjectionSeat", "ejectParticles", "duration"); Need("CargoDeploymentSystem", "listParachutes", "liftingFrame", "baseFrameDimensions", "chuteDelay"); Need("Container", "parachuteSystem");
             if (vehicle != null) Note("GroundVehicle.wreckage", Member(vehicle, "wreckage") != null); if (missile != null) Note("Warhead.fizzleEffect", missile.GetNestedType("Warhead", Any)?.GetField("fizzleEffect", Any) != null);
             rewired = Type.GetType("Rewired.ReInput, Rewired_Core"); Note("Rewired.ReInput.controllers", rewired != null && Member(rewired, "controllers") != null);
@@ -1015,6 +1015,14 @@ namespace Debrief
 
         private static IEnumerable<GameObject> WeaponsIn(GameObject hanging)
         { if (weapon != null) foreach (var w in hanging.GetComponentsInChildren(weapon, true)) yield return w.gameObject; }
+
+        /// <summary>The patterns of the weapons that Arm would hang under it, in the same order.</summary>
+        public static List<GameObject> ArmsOf(GameObject model, string loadout)
+        {
+            var weapons = new List<GameObject>(); var u = unit != null ? model.GetComponent(unit) : null; if (u == null || hardpoint == null) return weapons; var wanted = new Dictionary<(int, int), string>();
+            foreach (var line in loadout.Split('\n')) { var f = line.Split('\t'); if (f.Length == 3 && int.TryParse(f[0], out int a) && int.TryParse(f[1], out int b)) wanted[(a, b)] = f[2]; }
+            var known = Read(encyclopedia, null, "WeaponLookup") as IDictionary; foreach (var (set, spot, h) in Hardpoints(u)) if (wanted.TryGetValue((set, spot), out var key) && known != null && known.Contains(key) && Read(known[key], "prefab") is GameObject prefab && prefab != null) weapons.AddRange(WeaponsIn(prefab)); return weapons;
+        }
 
         /// <summary>Hangs recorded weapons under a copy of an aircraft. Returns them in the same order as LoadoutOf.</summary>
         public static List<GameObject> Arm(GameObject model, string loadout)

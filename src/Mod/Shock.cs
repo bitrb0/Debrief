@@ -15,7 +15,7 @@ namespace Debrief
 
         private readonly float power, radius, detail, lit; private readonly Transform vapor; private readonly Renderer skin; private readonly Material vaporLook, dustLook; private readonly AnimationCurve fades; private readonly Behaviour dust; private readonly GameObject dustAt;
         private readonly Light lamp; private readonly bool parts; private readonly Vector3 at; public readonly Component CloudLight;
-        public Renderer Skin => skin;
+        private DustWall wall; public Renderer Skin => skin;
         /// <summary>When the wall of dust is all gone.</summary>
         public float Lasts => (radius - power * 0.5f) / Speed + 10f;
 
@@ -39,12 +39,18 @@ namespace Debrief
                 }
                 else { g.SetActive(false); dust = null; }
             }
-            if (GameBridge.Read(script, "waterDecal") is GameObject w && w != null && here.y < GameBridge.Water(here) + radius * 0.5f) w.SetActive(true);
+            // High up in the air the wave has nothing to pick up when it gets down.
+            if (radius > 700f && at.y + world.position.y - Mathf.Max(GameBridge.Water(here), Physics.Raycast(here + Vector3.up * 5f, Vector3.down, out var below, 9000f, GameBridge.GroundLayers, QueryTriggerInteraction.Ignore) ? below.point.y : -9999f) < radius * 0.35f) try { wall = new DustWall(world, at, power * 0.5f, radius, Speed); } catch (System.Exception e) { Plugin.Log.LogWarning("A shock wave has no dust: " + e.Message); }
+            if (GameBridge.Read(script, "waterDecal") is GameObject w && w != null && here.y < GameBridge.Water(here) + radius * 0.5f)
+            {
+                // The ring on the sea lies on the water, not at the height of the burst. In the game a script of its own lets it down there.
+                w.transform.SetPositionAndRotation(new Vector3(here.x, GameBridge.Water(here), here.z), Quaternion.Euler(0f, w.transform.eulerAngles.y, 0f)); w.SetActive(true);
+            }
         }
 
         public void Show(float t, Vector3 eye)
         {
-            float reach = power * 0.5f + Speed * Mathf.Max(0f, t), over = (radius - power * 0.5f) / Speed; bool on = t >= 0f;
+            wall?.Show(t, eye); float reach = power * 0.5f + Speed * Mathf.Max(0f, t), over = (radius - power * 0.5f) / Speed; bool on = t >= 0f;
             if (dust != null)
             {
                 float left = 1f - Mathf.Max(0f, t - over) * 0.1f; bool there = on && left > 0f; if (dustAt.activeSelf != there) dustAt.SetActive(there);
@@ -60,6 +66,6 @@ namespace Debrief
         /// <summary>The hole in the clouds, or nothing when this one makes none.</summary>
         public object Hole(float t) => parts && t >= 0f ? GameBridge.Hole(at, t, power * 0.5f, radius, (radius - power * 0.5f) / Speed, CloudLight) : null;
 
-        public void Destroy() { if (vaporLook != null) Object.Destroy(vaporLook); if (dustLook != null) Object.Destroy(dustLook); if (dustAt != null) Object.Destroy(dustAt); }
+        public void Destroy() { wall?.Destroy(); if (vaporLook != null) Object.Destroy(vaporLook); if (dustLook != null) Object.Destroy(dustLook); if (dustAt != null) Object.Destroy(dustAt); }
     }
 }

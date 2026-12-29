@@ -144,7 +144,7 @@ namespace Debrief.Core
                     {
                         var fire = new Burning { T = clock, Unit = r.ReadInt32(), Piece = r.ReadInt32(), Effect = r.ReadString(), Offset = ReadVec(r) };
                         fire.Turn = UnpackRotation(r.ReadByte(), r.ReadInt16(), r.ReadInt16(), r.ReadInt16()); fire.Place = ReadVec(r);
-                        rec.Fires.Add(fire);
+                        (Boosts.Is(fire.Effect) ? rec.Rockets : rec.Fires).Add(fire);
                         break;
                     }
                     case Op.Controls:

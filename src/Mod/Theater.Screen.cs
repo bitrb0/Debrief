@@ -83,16 +83,24 @@ namespace Debrief
         private static void Shape(Rect r, GUIStyle s) { if (Painting) s.Draw(r, false, false, false, false); }
         private static void Shape(Rect r, GUIStyle s, Color c) { if (!Painting) return; var old = GUI.color; GUI.color = Skin.True(c); s.Draw(r, false, false, false, false); GUI.color = old; }
         private static void Fill(Rect r, Color c) { if (!Painting) return; var old = GUI.color; GUI.color = Skin.True(c); GUI.DrawTexture(r, Skin.White); GUI.color = old; }
-        private static void Write(Rect r, string s, GUIStyle style, Color c) { if (!Painting) return; var old = GUI.color; GUI.color = c * old; GUI.Label(r, s, style); GUI.color = old; }
+        private static void Write(Rect r, string s, GUIStyle style, Color c) { if (!Painting) return; var old = GUI.color; if (Skin.Now.Light && Skin.Inked(style))
+            {
+                // Ink is dark there, and no color shows on it. So the letters turn white first and then get their color.
+                style.normal.textColor = Color.white; GUI.color = Skin.Readable(c) * old; GUI.Label(r, s, style); style.normal.textColor = Skin.Ink; GUI.color = old; return;
+            }
+            GUI.color = c * old; GUI.Label(r, s, style); GUI.color = old;
+        }
         private static void Sign(Rect r, string name, float size, Color c)
         {
             if (!Painting) return;
             var old = GUI.color; GUI.color = Skin.True(c); GUI.DrawTexture(new Rect(Mathf.Round(r.center.x - size / 2), Mathf.Round(r.center.y - size / 2), size, size), Skin.Sign(name)); GUI.color = old;
         }
 
+        /// <summary>Some looks have all their buttons in capitals.</summary>
+        private static string Loud(string s) => Skin.Now.Caps ? s.ToUpperInvariant() : s;
         private static bool Press(Rect r, string s, GUIStyle style)
         {
-            bool hit = GUI.Button(r, s, style);
+            bool hit = GUI.Button(r, Loud(s), style);
             // Otherwise Space would press the last clicked button again.
             if (hit) GUIUtility.keyboardControl = 0;
             return hit;
@@ -105,7 +113,7 @@ namespace Debrief
         {
             bool hit = Press(r, "", lit ? Skin.Lit : Skin.Button);
             var chip = new Rect(r.xMax - 28, r.y + (r.height - 20) / 2, 20, 20);
-            Write(new Rect(r.x + 4, r.y, r.width - 34, r.height - 1), s, Skin.Middle, lit ? Skin.Accent : Color.white);
+            Write(new Rect(r.x + 4, r.y, r.width - 34, r.height - 1), Loud(s), Skin.Middle, lit ? Skin.Lit.normal.textColor : Color.white);
             Shape(chip, Skin.Inset); Write(new Rect(chip.x, chip.y + 2, 20, 16), key, Skin.SmallMiddle, Skin.Muted);
             return hit;
         }
@@ -122,7 +130,7 @@ namespace Debrief
         private static int Fitted(Rect r, int now, params string[] names)
         {
             tabbed = false;
-            Shape(r, Skin.Inset); var wide = names.Select(n => Skin.Tab.CalcSize(new GUIContent(n)).x).ToArray(); float spare = (r.width - 6 - wide.Sum()) / names.Length, x = r.x + 3; int pick = now;
+            Shape(r, Skin.Inset); var wide = names.Select(n => Skin.Tab.CalcSize(new GUIContent(Loud(n))).x).ToArray(); float spare = (r.width - 6 - wide.Sum()) / names.Length, x = r.x + 3; int pick = now;
             for (int i = 0; i < names.Length; i++) { float w = wide[i] + spare; if (Press(new Rect(x, r.y + 3, w, r.height - 6), names[i], i == now ? Skin.TabLit : Skin.Tab)) { pick = i; tabbed = true; } x += w; }
             return pick;
         }
@@ -132,7 +140,7 @@ namespace Debrief
         private static bool Check(Rect r, string name, bool on)
         {
             bool hit = Press(r, "", Skin.Button); var box = new Rect(r.x + 9, r.y + (r.height - 16) / 2, 16, 16);
-            Shape(box, Skin.Tile, on ? Skin.Accent : Skin.Edge); if (on) Sign(box, "check", 14, Skin.Well);
+            Shape(box, Skin.Tile, on ? Skin.Accent : Skin.Edge); if (on) Sign(box, "check", 14, Skin.OnAccent);
             Write(new Rect(r.x + 34, r.y + (r.height - 22) / 2, r.width - 38, 22), name, text, on ? Color.white : Skin.Muted);
             return hit;
         }
@@ -208,7 +216,7 @@ namespace Debrief
         /// <summary>The small arrow in the corner of a panel.</summary>
         private static bool FoldButton(Rect r, BepInEx.Configuration.ConfigEntry<bool> folded)
         {
-            bool hit = Press(r, "", Skin.Tab); Sign(r, folded.Value ? "closed" : "open", 14, r.Contains(Event.current.mousePosition) ? Color.white : Skin.Muted);
+            bool hit = Press(r, "", Skin.Tab); Sign(r, folded.Value ? "closed" : "open", 14, r.Contains(Event.current.mousePosition) ? Skin.Strong : Skin.Muted);
             if (hit) folded.Value = !folded.Value;
             return hit;
         }
@@ -314,7 +322,7 @@ namespace Debrief
             Slide("Sound volume", Settings.Volume, 0f, 1f, Percent(Settings.Volume.Value)); if (Check(new Rect(x, y, 436, 32), "No sound in Tactical mode", Settings.MuteTactical.Value)) Settings.MuteTactical.Value = !Settings.MuteTactical.Value; y += 40;
             Slide("Distant haze", Settings.Haze, 0f, 1f, Settings.Haze.Value < 0.005f ? "off" : Percent(Settings.Haze.Value));
             Slide("Trail width", Settings.TrailWidth, 0.3f, 4f, Settings.TrailWidth.Value.ToString("0.0") + "x");
-            y += 4; if (Check(new Rect(x, y, 436, 32), "Clear view in Tactical (no clouds, haze or heat blur)", Settings.ClearView.Value)) Settings.ClearView.Value = !Settings.ClearView.Value;
+            y += 2; if (Check(new Rect(x, y, 436, 32), "The TV camera sometimes has to find its focus", Settings.FocusPull.Value)) Settings.FocusPull.Value = !Settings.FocusPull.Value; y += 34; if (Check(new Rect(x, y, 436, 32), "Clear view in Tactical (no clouds, haze, heat)", Settings.ClearView.Value)) Settings.ClearView.Value = !Settings.ClearView.Value;
             if (Button(new Rect(x, r.yMax - 54, 140, 34), "Reset sliders")) { Settings.ResetSliders(); Replan(); }
             Write(new Rect(x + 156, r.yMax - 54, 300, 36), "Shake, blur and far detail only work in Cinematic. More far detail costs frame rate.", Skin.WrapSmall, Skin.Muted);
 
@@ -356,6 +364,8 @@ namespace Debrief
             if (Rendering) { DrawRenderSetup(r); return; }
             int turned = Tabs(new Rect(r.x + 150, r.y + 14, 420, 38), page, "Replays  (" + files.Count + ")", "Cinematics  (" + edits.Count + ")"); if (turned != page) { page = turned; message = ""; doomed = null; doomedEdit = null; renaming = null; editRenaming = null; }
             if (SignButton(new Rect(r.xMax - 56, r.y + 18, 32, 32), "cross")) { picker = false; GameBridge.RefreshCursor(); return; }
+            if (SignButton(new Rect(r.xMax - 96, r.y + 18, 32, 32), "cog", page == 2, 20)) { page = page == 2 ? 0 : 2; message = ""; doomed = null; doomedEdit = null; renaming = null; editRenaming = null; }
+            if (page == 2) { DrawThemes(new Rect(r.x + 24, r.y + 72, r.width - 48, r.height - 96)); return; }
             string state = !GameBridge.CanRecord ? "Recording is unavailable: this game version hides something Debrief needs. See BepInEx/LogOutput.log."
                 : Recorder.Recording ? "Recording now: " + Clock(Recorder.Clock) + ", " + Recorder.UnitCount + " units" : "Not recording. It starts by itself when a mission does.";
             Fill(new Rect(r.x + 24, r.y + 96, r.width - 48, 1), Skin.Edge);
@@ -419,6 +429,32 @@ namespace Debrief
             Write(new Rect(r.x + 24, r.yMax - 66, r.width - 350, 50), message, Skin.Wrap, Skin.Amber);
             int days = Settings.KeepDays.Value; if (page == 1) return;
             if (Button(new Rect(r.xMax - 304, r.yMax - 58, 280, 34), days > 0 ? "Keep unlocked recordings: " + days + " days" : "Keep unlocked recordings: forever")) { Settings.KeepDays.Value = keepChoices[(Array.IndexOf(keepChoices, days) + 1) % keepChoices.Length]; ListFiles(); }
+        }
+
+        /// <summary>The page behind the cog: every look of the screens beside each other, each drawn as it is.</summary>
+        private void DrawThemes(Rect area)
+        {
+            Write(new Rect(area.x, area.y, 500, 28), "Look of the screens", title, Color.white); Write(new Rect(area.x, area.y + 28, area.width, 22), "Click one to use it everywhere in Debrief. The instruments in the cockpit stay as they are.", small, Skin.Muted);
+            var all = Skin.Samples; const float gap = 16f; float w = (area.width - 2 * gap) / 3f, h = 232f; int pick = -1;
+            for (int i = 0; i < all.Length; i++)
+            {
+                var at = new Rect(area.x + i % 3 * (w + gap), area.y + 62 + i / 3 * (h + gap), w, h); bool on = Settings.Theme.Value == (ThemeKind)i, over = at.Contains(Event.current.mousePosition); if (on || over) Shape(new Rect(at.x - 3, at.y - 3, at.width + 6, at.height + 6), Skin.Tile, on ? Skin.Accent : Skin.Edge); Shape(at, Skin.Tile, Skin.Card);
+                if (GUI.Button(at, "", Skin.None)) pick = i; DrawSample(new Rect(at.x + 8, at.y + 8, at.width - 16, h - 62), all[i]); Write(new Rect(at.x + 12, at.yMax - 48, w - 60, 24), Theme.Names[i], text, Color.white); Write(new Rect(at.x + 12, at.yMax - 26, w - 16, 20), all[i].Look.Does, small, Skin.Muted);
+                if (on) { var dot = new Rect(at.xMax - 34, at.yMax - 46, 22, 22); Shape(dot, Skin.Tile, Skin.Accent); Sign(dot, "check", 16, Skin.OnAccent); }
+            }
+            if (pick >= 0 && Settings.Theme.Value != (ThemeKind)pick) Settings.Theme.Value = (ThemeKind)pick;
+        }
+
+        private static void DrawSample(Rect r, Skin.Sample s)
+        {
+            if (!Painting) return; var look = s.Look; string Say(string words) => look.Caps ? words.ToUpperInvariant() : words;
+            void Words(Rect at, string words, GUIStyle style, Color c) { var was = style.normal.textColor; style.normal.textColor = c; style.Draw(at, words, false, false, false, false); style.normal.textColor = was; }
+            // A bit of sky and land, so that a see-through panel shows what it is.
+            Fill(r, new Color(0.42f, 0.58f, 0.74f)); Fill(new Rect(r.x, r.y + r.height * 0.62f, r.width, r.height * 0.38f), new Color(0.36f, 0.42f, 0.34f)); var p = new Rect(r.x + 10, r.y + 10, r.width - 20, r.height - 20); s.Panel.Draw(p, false, false, false, false); float x = p.x + 12, w = p.width - 24, y = p.y + 11;
+            Words(new Rect(x, y, w, 26), "KR-67 Ifrit", s.Title, look.Strong); y += 28; var strip = new Rect(x, y, 128, 26); s.Inset.Draw(strip, false, false, false, false); s.TabLit.Draw(new Rect(strip.x + 2, strip.y + 2, 62, 22), Say("Free"), false, false, false, false); s.Tab.Draw(new Rect(strip.x + 64, strip.y + 2, 62, 22), Say("Chase"), false, false, false, false);
+            var box = new Rect(x + 138, y - 26, w - 138, 52); Shape(box, s.Tile, look.Card); Words(new Rect(box.x + 8, box.y + 5, box.width - 10, 18), Say("Speed"), s.Small, look.Muted); Words(new Rect(box.x + 8, box.y + 20, box.width - 10, 30), "501", s.Big, look.Strong); y += 34;
+            var line = new Rect(x, y + 4, w, 6); Fill(line, look.Edge); Fill(new Rect(line.x, line.y, w * 0.42f, 6), look.ChosenEdge); s.Knob.Draw(new Rect(line.x + w * 0.42f - 7, line.y - 5, 16, 16), false, false, false, false); y += 20;
+            s.Button.Draw(new Rect(x, y, 78, 28), Say("Trails"), false, false, false, false); s.Primary.Draw(new Rect(x + 86, y, 82, 28), Say("Render"), false, false, false, false); Words(new Rect(x + 178, y + 5, w - 178, 20), "3.1 nm", s.Small, look.Amber);
         }
 
         private int page; private Vector2 filmScroll; private EditFile editRenaming;
@@ -569,14 +605,14 @@ namespace Debrief
             Step("back", -1);
             if (SignButton(At(44), "reverse", reverse)) { reverse = !reverse; playing = true; }
             var play = At(64); if (Press(play, "", Skin.Primary)) TogglePlay();
-            Sign(play, playing ? "pause" : "play", 20, Skin.Well);
+            Sign(play, playing ? "pause" : "play", 20, Skin.Primary.normal.textColor);
             Step("forward", 1);
             if (Button(At(58, 22), "+10 s")) Jump(time + 10);
             if (SignButton(At(34, 0), "minus")) speed = Mathf.Max(0, speed - 1);
             if (Press(At(56, 0), speeds[speed].ToString("0.##") + "x", speed == Normal ? Skin.Tab : Skin.Lit)) speed = Normal;   // back to normal speed
             if (SignButton(At(34, 22), "plus")) speed = Mathf.Min(speeds.Length - 1, speed + 1);
             var kill = At(110); if (Press(kill, "", Skin.Button)) NextEvent();
-            Write(new Rect(kill.x + 8, kill.y, 72, 35), "Next kill", Skin.Middle, Color.white); Sign(new Rect(kill.xMax - 30, kill.y, 24, 36), "next", 16, Skin.Ink);
+            Write(new Rect(kill.x + 8, kill.y, 72, 35), Loud("Next kill"), Skin.Middle, Color.white); Sign(new Rect(kill.xMax - 30, kill.y, 24, 36), "next", 16, Skin.Ink);
             // Right: what is shown.
             x = bar.xMax - 12 - (Film ? 60 + 90 + 76 + 12 : 60 + 104 + 72 + 90 + 76 + 24);
             if (Button(At(60), "Map", map)) map = !map;
@@ -613,7 +649,7 @@ namespace Debrief
             var r = new Rect(16, 16, 400, Mathf.Clamp(rows.Count * 30 + 108, 150, viewH - 48 - barHigh));
             if (Folded(new Rect(16, 16, 230, 44), "Units (" + rows.Count + ")", Settings.FoldUnits)) { searching = false; return; }
             Panel(r); if (!Film && FoldButton(new Rect(r.xMax - 38, r.y + 10, 30, 34), Settings.FoldUnits)) return;
-            unitFilter = Tabs(new Rect(r.x + 10, r.y + 10, r.width - (Film ? 20 : 52), 34), unitFilter, unitFilters); SearchBox(new Rect(r.x + 10, r.y + 52, r.width - 20, 32));
+            unitFilter = Fitted(new Rect(r.x + 10, r.y + 10, r.width - (Film ? 20 : 52), 34), unitFilter, unitFilters); SearchBox(new Rect(r.x + 10, r.y + 52, r.width - 20, 32));
             var area = new Rect(r.x + 10, r.y + 92, r.width - 20, r.height - 102); if (rows.Count == 0) Write(area, search != "" ? "No unit in this recording has that name." : "Nothing of this kind right now.", text, Skin.Muted); bool rolls = rows.Count * 30 > area.height + 1; float wide = area.width - (rolls ? 14 : 0);
             unitScroll = GUI.BeginScrollView(area, unitScroll, new Rect(0, 0, wide, rows.Count * 30));
             int from = Mathf.Max(0, (int)(unitScroll.y / 30)), to = Mathf.Min(rows.Count, from + (int)(area.height / 30) + 2);
@@ -629,7 +665,7 @@ namespace Debrief
                 if (shots > 0)
                 {
                     bool on = opened.Contains(k); if (Press(fold, "", on ? Skin.Lit : Skin.Button)) open = k;
-                    Sign(new Rect(fold.x + 4, fold.y, 16, 24), on ? "open" : "closed", 12, Skin.Muted); Write(new Rect(fold.x + 20, fold.y, 24, 23), shots.ToString(), Skin.Middle, Color.white);
+                    Sign(new Rect(fold.x + 4, fold.y, 16, 24), on ? "open" : "closed", 12, Skin.Muted); Write(new Rect(fold.x + 20, fold.y, 24, 23), shots.ToString(), Skin.Middle, Skin.Strong);
                 }
             }
             GUI.EndScrollView();
@@ -649,7 +685,7 @@ namespace Debrief
             at.width -= 28; var r = new Rect(at.xMax + 3, at.y + 2, 25, 24); bool on = pinned.Contains(k);
             if (k == Own) { Sign(r, "pin", 14, Skin.Accent); return; }
             if (Press(r, "", Skin.Tab)) { if (!pinned.Remove(k)) pinned.Add(k); rowsAt = lookAtRows = -1f; }
-            Sign(r, "pin", 14, on ? Skin.Amber : r.Contains(Event.current.mousePosition) ? Color.white : Skin.Muted);
+            Sign(r, "pin", 14, on ? Skin.Amber : r.Contains(Event.current.mousePosition) ? Skin.Strong : Skin.Muted);
         }
 
         /// <summary>One line of a list: the color of its side, its name, and how far away it is.</summary>
@@ -810,7 +846,6 @@ namespace Debrief
 
         private struct Name { public Vector2 At; public Track Of; public string More; public float Far, Off; public bool Strong; }
         private readonly List<Name> names = new List<Name>(); private readonly List<Rect> plates = new List<Rect>(); private readonly Dictionary<string, float> tagWide = new Dictionary<string, float>();
-        private static readonly Color Plate = new Color(0.035f, 0.05f, 0.07f, 0.84f);
 
         private float Wide(string s, GUIStyle style)
         {
@@ -836,8 +871,8 @@ namespace Debrief
                     fits = r.x >= area.x && r.xMax <= area.xMax && r.y >= area.y && r.yMax <= area.yMax; if (fits) foreach (var p in plates) if (p.Overlaps(r)) { fits = false; break; }
                 }
                 if (!fits) continue; plates.Add(new Rect(r.x - 2, r.y - 1, r.width + 4, r.height + 2)); var c = Palette.Of(n.Of.Side);
-                Shape(r, Skin.Tile, n.Strong ? new Color(0.08f, 0.2f, 0.28f, 0.95f) : Plate); Shape(new Rect(r.x + 4, r.y + 4, 3, h - 8), Skin.Track, c);
-                Write(new Rect(r.x + 12, r.y - 1, own + 6, h), name, Skin.Tag, Color.Lerp(c, Color.white, 0.72f)); if (n.More != "") Write(new Rect(r.x + 12 + own + 9f, r.y - 1, more + 6, h), n.More, Skin.TagSmall, new Color(0.74f, 0.82f, 0.88f, 1f));
+                Shape(r, Skin.Tile, n.Strong ? Skin.Now.PlateStrong : Skin.Now.Plate); Shape(new Rect(r.x + 4, r.y + 4, 3, h - 8), Skin.Track, c);
+                Write(new Rect(r.x + 12, r.y - 1, own + 6, h), name, Skin.Tag, Color.Lerp(c, Skin.Strong, 0.72f)); if (n.More != "") Write(new Rect(r.x + 12 + own + 9f, r.y - 1, more + 6, h), n.More, Skin.TagSmall, Skin.Now.PlateMore);
             }
         }
 
@@ -860,12 +895,13 @@ namespace Debrief
                 if (!u.IsFlyer && u.Kind != UnitKind.Missile && (labels < 2 || !vehicle && u.Kind != UnitKind.Ship) || !u.AliveAt(time)) continue;
                 var pos = u.At(time).Pos; var s = stage.Camera.WorldToScreenPoint(U.V(pos) + origin);
                 if (s.z < 1 || s.x < 0 || s.y < 0 || s.x > Screen.width || s.y > Screen.height) continue;
-                if (vehicle) { if (s.z < 25000f) onGround.Add(new KeyValuePair<float, (Track, Vector3)>(s.z, (u, s))); continue; }
-                if (u.Kind == UnitKind.Missile && s.z > 20000 || u == rig.Subject && s.z < 200) continue;
+                // On a map everybody counts, however high the camera is.
+                if (vehicle) { if (s.z < 25000f || Tactical) onGround.Add(new KeyValuePair<float, (Track, Vector3)>(s.z, (u, s))); continue; }
+                if (u.Kind == UnitKind.Missile && s.z > 20000 && !Tactical || u == rig.Subject && s.z < 200) continue;
                 Add(u, s);
             }
             // The closest vehicles get their names, the rest of a big convoy only a mark.
-            onGround.Sort((a, b) => a.Key.CompareTo(b.Key)); for (int i = 0; i < onGround.Count && i < 150; i++) Add(onGround[i].Value.Item1, onGround[i].Value.Item2);
+            onGround.Sort((a, b) => a.Key.CompareTo(b.Key)); for (int i = 0; i < onGround.Count && i < (Tactical ? 600 : 150); i++) Add(onGround[i].Value.Item1, onGround[i].Value.Item2);
             DrawSymbols(); Plates(new Rect(0, 0, W, viewH), 60);
         }
 

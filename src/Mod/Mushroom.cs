@@ -124,7 +124,8 @@ namespace Debrief
             }
             foreach (var r in rings)
             {
-                float reach = scale * 50f + 340f * t; bool on = reach >= Mathf.Abs(r.Height) && reach < r.Most * 1.5f; if (r.Skin.enabled != on) r.Skin.enabled = on; if (!on) continue;
+                // Flat discs of the game that hang in the air at a height of their own. From the side they look like a plate. The dust along the ground takes their place.
+                float reach = scale * 50f + 340f * t; bool on = false; if (r.Skin.enabled != on) r.Skin.enabled = on; if (!on) continue;
                 float wideness = Mathf.Sqrt(reach * reach - r.Height * r.Height); r.Skin.transform.localScale = Vector3.one * wideness;
                 r.Look.SetFloat(glow, r.Glow.Evaluate(t)); r.Look.SetColor(cloudColor, r.Shade.Evaluate((1f - reach / r.Most) * wideness / r.Most));
             }

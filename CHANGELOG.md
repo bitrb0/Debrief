@@ -6,9 +6,10 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 
 | Version | Date (US Eastern) | Recording format | Main change | Result in the game |
 | --- | --- | --- | --- | --- |
-| 0.13.2 | 29 Dec 2026 | 12 | New smoke in videos with light and shadow of its own, and wakes that wind it up into spirals | Checked in the game with automatic tests only |
-| 0.13.1 | 29 Dec 2026 | 12 | New vapor and Mach cones in videos, drawn as real volumes with their own shadows, stronger wake in smoke | Checked in the game with automatic tests only; smoke was still that of the game, with stripes across the trails, and aircraft tore it without winding it up |
-| 0.13.0 | 29 Dec 2026 | 12 | Renders cinematics to MP4 videos with effects of their own, Track Following, own views and 3D symbols in Tactical, search for units | Checked in the game with automatic tests only; vapor looked like thin glossy layers, smoke hardly moved, Chase sat inside opening parachutes |
+| 0.14.0 | 29 Dec 2026 | 12 | Six looks for the screens, rocket-assisted takeoffs, tire smoke, realistic flames, a shock wave along the ground, vapor without layers, steadier smoke | Not tested by a player yet |
+| 0.13.2 | 29 Dec 2026 | 12 | New smoke in videos with light and shadow of its own, and wakes that wind it up into spirals | Passed most of 22 checks; missile smoke sometimes came as single balls, smoke flickered and aircraft barely moved it, black trail behind ejected aircraft |
+| 0.13.1 | 29 Dec 2026 | 12 | New vapor and Mach cones in videos, drawn as real volumes with their own shadows, stronger wake in smoke | Checked in the game with automatic tests only; smoke was still that of the game, with stripes across the trails, and aircraft tore it without winding it up. Later: vapor showed its layers and came through the wing, and moved too slowly |
+| 0.13.0 | 29 Dec 2026 | 12 | Renders cinematics to MP4 videos with effects of their own, Track Following, own views and 3D symbols in Tactical, search for units | Checked in the game with automatic tests only; vapor looked like thin glossy layers, smoke hardly moved, Chase sat inside opening parachutes. Later: slow motion on hits did not start, own cameras in the editor could not be moved, the background blur missed distant aircraft, ground vehicles were missing in Top down |
 | 0.12.0 | 29 Dec 2026 | 12 | An editor that is easier to follow and harder to break, bay doors and cargo ramps, steady formations in multiplayer, steadier sound, film moves removed | Passed all 12 checks; altitude units overprinted in Nose, dropped cargo jittered and had no parachute, the crash view showed one piece of the wreck only, the CI-22's engine was quiet, the glide had few uses |
 | 0.11.0 | 28 Dec 2026 | 11 | A first editor for films of your own, custom cameras in the director, air brakes and wings that move in every picture, a TV camera that gives up on a blocked view | Mostly passed; a stray key closed the editor's film, the glide was confusing, film moves were too jerky to keep, distant explosions looked bad in Nose, sounds cut in and out, formations trembled in multiplayer, wingtip trails left the tips of swing wings, the C-75's cargo doors stood still |
 | 0.10.0 | 28 Dec 2026 | 11 | Cameras of your own that stay fixed to an aircraft, smooth large battles, smaller files, kills visible from far away, all selected targets shown, swing wings and air brakes | Mostly passed, large battles were far smoother; air brakes and wings moved in visible steps, a chase-like view although Chase was off, the TV camera stared at a hill for seconds, the T/A-30's back screen was half hidden, distant kills looked bad outside Nose, film moves still felt unpolished |
@@ -43,6 +44,27 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 **Sharing recordings:** a version opens its own recording format and all older ones, but not newer ones. Everyone watching a recording should have the version that made it, or a later one.
 
 ## Versions
+
+### 0.14.0
+Recordings keep their format. Takeoff rockets also show in old recordings, tire smoke as well.
+
+- **Added:** six looks for all screens of Debrief: Original, Glass cockpit, Broadcast, Clear glass, Briefing room and Night ops. The cog in the main menu window shows them beside each other.
+- **Added:** rocket-assisted takeoffs, with flames, smoke, light and sound.
+- **Added:** smoke from the tires at touchdown, on hard ground.
+- **Added:** realistic flames in videos, with rolling balls of fire for explosions. They replace the hot air over the ground.
+- **Added:** now and then a shot of the TV camera begins out of focus, and the operator turns the ring until it is sharp. "Camera & director" turns it off.
+- **Changed:** the shock wave of a nuclear explosion raises a wall of dust that runs along the ground, over hills and valleys. The flat white disc that floated in the air lies on the sea now, as in the game.
+- **Changed:** vapor and Mach cones of videos are worked out for every line of sight, and know where the aircraft is. They no longer look like stacked flakes, nothing shows through a wing, and they move twice as fast. The cone is streaked and lets some light through, instead of being one solid white sheet.
+- **Changed:** smoke of videos no longer flickers when puffs come and go, fast missiles leave one trail instead of single balls, and aircraft push, tear and thin it much more.
+- **Changed:** the crash view looks at the densest part of the wreckage.
+- **Changed:** Missile shot in Tactical glides to a new missile. Altitude is gone. Top down, Dogfight, Whole fight and Missile shot show ground units at any distance.
+- **Fixed:** slow motion on hits. The game calls an aircraft destroyed some seconds after the hit, and Debrief waited for that. It now works with every camera in Cinematic.
+- **Fixed:** "End the shot here" in the editor takes the view of any camera, and plays the result.
+- **Fixed:** the chase camera in the editor and in videos looks at the aircraft, not above it.
+- **Fixed:** background blur is sharp at the distance of what the camera films, also far away, and a long lens no longer smears it.
+- **Fixed:** the ramp opens before cargo leaves, so vehicles no longer pass through the closed door.
+- **Fixed:** sounds stop while the replay is paused or the timeline is dragged.
+- **Fixed:** no black trail behind an ejected aircraft in Cinematic and in videos.
 
 ### 0.13.2
 Only videos change. Recordings keep their format.

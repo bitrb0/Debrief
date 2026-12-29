@@ -55,10 +55,16 @@ namespace Debrief.Core
             {
                 float to = t + stays, last = Math.Min(k.LastSample, k.DestroyedAt);
                 while (to < last && k.At(to).Vel.Length > 40f && k.ControlsAt(to, out var c) && c.Throttle < 0.9f) to += 0.25f;
-                all.Add((t - 1.3f - opens, to));
+                all.Add((t - 2f - opens, to));
             }
             return Joined(all);
         }
+
+        /// <summary>
+        /// What the recording says about a ramp, and what the cargo says. The ramp of somebody else's aircraft, or one whose script the game had put to sleep,
+        /// is not always reported as open, and then vehicles rolled right through it.
+        /// </summary>
+        public static List<(float From, float To)> Sure(List<(float From, float To)> said, List<(float From, float To)> ramp) { var all = new List<(float, float)>(said); all.AddRange(ramp); return Joined(all); }
 
         /// <summary>What the recording itself says about one door.</summary>
         public static List<(float From, float To)> Said(Track k, int door)

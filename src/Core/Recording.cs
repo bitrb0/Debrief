@@ -372,6 +372,8 @@ namespace Debrief.Core
         /// <summary>In order of time.</summary>
         public readonly List<Tracer> Tracers = new List<Tracer>();
         public readonly List<Burning> Fires = new List<Burning>();
+        /// <summary>Rockets that push an aircraft and stay on it, each as the moment at which it was lit.</summary>
+        public readonly List<Burning> Rockets = new List<Burning>();
         /// <summary>Which version of the file it came from.</summary>
         public int Format = ReplayFile.FormatVersion;
         /// <summary>In order of time. From format 9 on every explosion of a warhead is in here, and before that none.</summary>
