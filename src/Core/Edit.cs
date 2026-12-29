@@ -32,6 +32,14 @@ namespace Debrief.Core
         public float Yaw, Pitch, Zoom = 1f;
         /// <summary>For the free and for custom cameras: where it is, and where it goes until the end, if it moves.</summary>
         public View? View, Goal;
+        /// <summary>Track Following: which unit the camera stays with on its way, and the times for which its two places were set.</summary>
+        public Follow Follow; public int Tracked = -1; public float TrackFrom, TrackTo;
+        /// <summary>Where a camera is that goes from its first place to its second one.</summary>
+        public View Seen(float film, Func<int, Track> unit)
+        {
+            var from = View ?? default; if (!(Goal is View to)) return from; float u = Length > 0f ? film / Length : 0f;
+            return Follow == Follow.Off ? Core.View.Between(from, to, u) : Following.At(from, to, Follow, unit(Tracked), TrackFrom, TrackTo, Time(film), u);
+        }
         /// <summary>The time that the camera was planned for. Trimming does not change it, so the crew on the ground stays where it was.</summary>
         public float PlanFrom, PlanTo;
         /// <summary>The name of a custom camera, only to show it.</summary>
@@ -99,7 +107,7 @@ namespace Debrief.Core
             {
                 all.Add("shot\t" + N(s.From) + "\t" + N(s.To)); all.Add("camera\t" + s.Camera + "\t" + Clean(s.Named)); all.Add("unit\t" + s.Unit + "\t" + s.Look); all.Add("speed\t" + N(s.Pace) + "\t" + N(s.PaceTo));
                 all.Add("planned\t" + N(s.PlanFrom) + "\t" + N(s.PlanTo) + "\tNone\t" + (s.Together ? 1 : 0)); all.Add("turned\t" + N(s.Yaw) + "\t" + N(s.Pitch) + "\t" + N(s.Zoom));
-                if (s.View is View v) all.Add(See("view", v)); if (s.Goal is View g) all.Add(See("goal", g));
+                if (s.View is View v) all.Add(See("view", v)); if (s.Goal is View g) { all.Add(See("goal", g)); if (s.Follow != Follow.Off) all.Add("track\t" + s.Follow + "\t" + s.Tracked + "\t" + N(s.TrackFrom) + "\t" + N(s.TrackTo)); }
             }
             return all.ToArray();
         }
@@ -114,7 +122,7 @@ namespace Debrief.Core
                 int I(int i, int other) => int.TryParse(S(i), NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : other;
                 if (e == null)
                 {
-                    if (S(0) != "debrief edit") throw new InvalidDataException("This is not a Debrief edit."); if (I(1, 0) > Format) throw new InvalidDataException("It was made with a newer version of Debrief.");
+                    if (S(0) != "debrief edit") throw new InvalidDataException("This is not a Debrief cinematic."); if (I(1, 0) > Format) throw new InvalidDataException("It was made with a newer version of Debrief.");
                     e = new Edit(); continue;
                 }
                 View See() { var q = new Quat(F(4), F(5), F(6), F(7)); return new View { At = new Vec3(F(1), F(2), F(3)), Turn = q.X * q.X + q.Y * q.Y + q.Z * q.Z + q.W * q.W < 0.5f ? Quat.Identity : q.Normalized, Lens = Math.Max(5f, Math.Min(100f, F(8, 50f))) }; }
@@ -133,6 +141,7 @@ namespace Debrief.Core
                     case "turned": if (s != null) { s.Yaw = F(1); s.Pitch = F(2); s.Zoom = Math.Max(0.02f, F(3, 1f)); } break;
                     case "view": if (s != null) s.View = See(); break;
                     case "goal": if (s != null) s.Goal = See(); break;
+                    case "track": if (s != null && Enum.TryParse(S(1), out Follow f) && Enum.IsDefined(typeof(Follow), f)) { s.Follow = f; s.Tracked = I(2, -1); s.TrackFrom = F(3, s.From); s.TrackTo = F(4, s.To); } break;
                 }
             }
             if (e == null) throw new InvalidDataException("The file is empty."); return e;

@@ -3,11 +3,11 @@
        (src/Mod/GameBridge.cs), so only Unity and BepInEx reference files are needed. Run fetch-libs.sh once first. -->
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
-    <LangVersion>latest</LangVersion>
+    <LangVersion>latest</LangVersion><AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Nullable>disable</Nullable>
     <AssemblyName>Debrief</AssemblyName>
     <RootNamespace>Debrief</RootNamespace>
-    <Version>0.12.0</Version>
+    <Version>0.13.0</Version>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <DebugType>embedded</DebugType>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>

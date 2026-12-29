@@ -41,6 +41,8 @@ namespace Debrief
             catch (Exception e) { Plugin.Log.LogWarning("Motion blur and depth of field are not available: " + (e.InnerException ?? e).Message); }
         }
 
+        // A video has its own settings: its motion blur comes from real passes, and nothing far away is simplified.
+        private static float Smear => Pulse.Rendering ? 0f : Settings.MotionBlur.Value; private static float Soft => Pulse.Rendering ? Settings.RenderFocus.Value : Settings.Focus.Value; private static float Fine => Pulse.Rendering ? 4f : Settings.Detail.Value;
         private bool broken; private Picture shown = Picture.Eye; private float strainShown;
         /// <param name="strain">How much of the sight a pilot loses under load, 0 to 1: the edges go dark first, then the colors.</param>
         /// <param name="through">The picture of an old gun camera is pale, greenish and soft. That of a seeker has no color, and a radar sees nothing of the land.</param>
@@ -54,11 +56,11 @@ namespace Debrief
         private void Apply(bool film, float distance, float lens, Picture through, float strain)
         {
             bool gun = through != Picture.Eye, movie = through == Picture.Film;
-            if (host != null) host.SetActive(gun || strain > 0f || film && (Settings.MotionBlur.Value > 0.01f || Settings.Focus.Value > 0.01f));
+            if (host != null) host.SetActive(gun || strain > 0f || film && (Smear > 0.01f || Soft > 0.01f));
             if (film)
             {
-                Override(blur, "intensity", Settings.MotionBlur.Value); Override(blur, "clamp", 0.05f); Override(blur, "quality", 2);
-                float f = Settings.Focus.Value;
+                Override(blur, "intensity", Smear); Override(blur, "clamp", 0.05f); Override(blur, "quality", 2);
+                float f = Soft;
                 Override(focus, "mode", f > 0.01f ? 2 : 0);   // 2 is the camera-like one
                 Override(focus, "focusDistance", Mathf.Max(0.5f, distance)); Override(focus, "aperture", Mathf.Lerp(16f, 1f, f)); Override(focus, "focalLength", Mathf.Clamp(12f / Mathf.Tan(lens * 0.5f * Mathf.Deg2Rad) * (1f + 4f * f), 1f, 300f));
             }
@@ -80,7 +82,7 @@ namespace Debrief
             }
             // The softness of a small video picture. The game's own drawing size has to stay as it is.
             if (gun) { Override(focus, "mode", 1); Override(focus, "gaussianStart", 0f); Override(focus, "gaussianEnd", 0.1f); Override(focus, "gaussianMaxRadius", 0.55f); if (!film) Override(blur, "intensity", 0f); }
-            float detail = film ? Mathf.Max(1f, Settings.Detail.Value) : 1f;
+            float detail = film ? Mathf.Max(1f, Fine) : 1f;
             if (detail == detailShown) return;
             detailShown = detail; QualitySettings.lodBias = lodBefore * detail;
         }

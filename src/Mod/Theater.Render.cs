@@ -1,0 +1,333 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using Debrief.Core;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace Debrief
+{
+    /// <summary>
+    /// Turns a cinematic into a video file. First it plays once at normal speed, only for its sound. Then every picture is put together from several
+    /// passes, however long that takes. Afterwards everything in the game is as it was.
+    /// </summary>
+    internal sealed partial class Theater
+    {
+        private enum Phase { Ready, Sound, Test, Pictures, Closing, Done, Failed }
+
+        /// <summary>One film being rendered.</summary>
+        private sealed class Run
+        {
+            public Phase Step; public string File = "", Trouble = "", Note = ""; public int W, H, Fps, Passes; public double Length; public long Pictures; public Shutter Shutter; public Grade Grade; public bool Sound, Glass, Fades, FromMenu;
+            public SoundTape Tape; public Microphone Ear; public AudioListener Ears; public Camera Desk; public Mp4 Mp4; public Lab Lab; public Darkroom Room; public RenderTexture Raw, Film, Small, Pane; public Camera Main, Second; public RenderTexture MainWas, SecondWas;
+            public long Picture; public int Pass, Asked, Got, Ready; public double Shown; public bool Armed, ArmedGlass, Turned; public float Began, StepBegan, FirstAt; public int Warm;
+            public int Sync, Rate; public bool Background; public readonly List<(Texture Of, float Was)> Sharp = new List<(Texture, float)>(); public readonly List<Behaviour> Quiet = new List<Behaviour>(); public readonly List<AudioSource> Bypassed = new List<AudioSource>(); public object Smooth; public float Exposure, Speed; public float LoudWas;
+        }
+        private Run run; private bool renderWaiting, renderMenu; private EditFile renderOf;
+        /// <summary>The window with the settings for a video is open.</summary>
+        private bool Rendering;
+        private string renderName = "", renderFolder = ""; private bool browsing; private Vector2 browseScroll; private string[] browseList = new string[0]; private string browseAt;
+
+        private static readonly int[] heights = { 720, 1080, 1440, 2160 }; private static readonly string[] heightNames = { "720p", "1080p", "1440p", "4K" };
+        private static readonly int[] rates = { 24, 30, 60 }; private static readonly string[] rateNames = { "24", "30", "60" };
+        private static readonly int[] passCounts = { 2, 6, 16, 32 }; private static readonly string[] qualityNames = { "Draft", "Good", "High", "Best" };
+        private static readonly string[] lookNames = { "Natural", "Cinema", "Golden", "Cold", "Noir", "Old film" };
+        private static int PassesFor(int quality, int height) => Mathf.Max(passCounts[Mathf.Clamp(quality, 0, 3)], height > Screen.height * 1.2f ? 4 : 1);
+        private static long BitsFor(int w, int h, int fps) => (long)(w * (long)h * Math.Pow(fps, 0.75) * 1.7 * 0.33);
+
+        // ---- the window with the settings ----
+
+        private void ChooseRender(EditFile f)
+        {
+            KeepEdit(true); renderOf = f; Rendering = true; browsing = false; message = ""; renderName = f != null ? f.Edit.Name : edit.Name; renderFolder = Settings.RenderFolder.Value; if (renderFolder == "") renderFolder = DefaultFolder; if (playing) playing = false;
+        }
+        private static string DefaultFolder => Path.Combine(Plugin.Folder, "Videos");
+        private Edit Reel => renderOf != null ? renderOf.Edit : edit;
+
+        /// <summary>Seconds that rendering will take, from how long a pass took the last time on this computer.</summary>
+        private static bool loaded;
+        private static double Estimate(double film, int height, int fps, int passes, bool sound)
+        {
+            double pass = Settings.RenderPass.Value > 0f ? Settings.RenderPass.Value : 0.015, picture = 0.03 * (height / 1080.0) * (height / 1080.0);
+            return Shutter.Seconds(film, fps, passes, pass + 0.004 * (height / 1080.0) * (height / 1080.0), picture) + (sound ? film : 0.0) + (loaded ? 2.0 : 11.0);
+        }
+        private static string Lasts(double s) => s < 90 ? Math.Max(5, Math.Round(s / 5.0) * 5) + " seconds" : s < 5400 ? Math.Round(s / 60.0) + " minutes" : Math.Floor(s / 3600.0) + " h " + Math.Round(s % 3600 / 60.0) + " min";
+
+        private void DrawRenderSetup(Rect r)
+        {
+            loaded = Active; var e = Reel; if (e == null) { Rendering = false; return; } if (browsing) { DrawBrowse(r); return; }
+            float x = r.x + 24, y = r.y + 18; Write(new Rect(x, y, r.width - 100, 34), "Render: " + e.Name, Skin.Big, Color.white); if (SignButton(new Rect(r.xMax - 56, r.y + 18, 32, 32), "cross")) { Rendering = false; return; }
+            y += 50; float left = x, wide = 440f, top = y; void Head(string s) { Caption(x, y, s); y += 24; }
+            void Pick(string name, BepInEx.Configuration.ConfigEntry<int> set, int[] values, string[] names) { Write(new Rect(x, y + 6, 110, 24), name, text, Color.white); int now = Array.IndexOf(values, set.Value), to = Tabs(new Rect(x + 110, y, wide - 110, 34), now, names); if (to != now && to >= 0) set.Value = values[to]; y += 40; }
+            void Slide(string name, BepInEx.Configuration.ConfigEntry<float> set, float from, bool signed = false)
+            {
+                Write(new Rect(x, y, 140, 24), name, text, Color.white); float v = Slider(new Rect(x + 140, y, wide - 200, 24), set.Value, from, 1f, (float)set.DefaultValue); if (Mathf.Abs(v - (float)set.DefaultValue) < 0.025f) v = (float)set.DefaultValue; if (Mathf.Abs(v - set.Value) > 0.002f) set.Value = v;
+                Write(new Rect(x + wide - 56, y, 56, 24), signed ? (set.Value * 100f).ToString("+0;-0;0") : (set.Value * 100f).ToString("0") + "%", right, set.Value == (float)set.DefaultValue ? Skin.Muted : Color.white); y += 30;
+            }
+            bool Tick(string name, BepInEx.Configuration.ConfigEntry<bool> set, float dx, float w = 214f) { if (Check(new Rect(x + dx, y, w, 32), name, set.Value)) set.Value = !set.Value; return set.Value; }
+
+            Head("Video"); Pick("Resolution", Settings.RenderHeight, heights, heightNames); Pick("Pictures / s", Settings.RenderFps, rates, rateNames); Pick("Quality", Settings.RenderQuality, new[] { 0, 1, 2, 3 }, qualityNames);
+            Write(new Rect(x, y - 2, wide, 20), "Higher quality means sharper edges and softer motion, and takes longer.", small, Skin.Muted); y += 26;
+            Head("Look"); int look = Settings.RenderLook.Value, want = Fitted(new Rect(x, y, wide, 34), look, lookNames); if (want != look) Settings.RenderLook.Value = want; y += 42;
+            Slide("Motion blur", Settings.RenderShutter, 0f); Slide("Background blur", Settings.RenderFocus, 0f); Slide("Glow", Settings.RenderGlow, 0f); Slide("Film grain", Settings.RenderGrain, 0f); Slide("Dark corners", Settings.RenderCorners, 0f);
+            Slide("Brightness", Settings.RenderExposure, -1f, true); Slide("Contrast", Settings.RenderContrast, -1f, true); Slide("Color", Settings.RenderColor, -1f, true); Slide("Warmth", Settings.RenderWarmth, -1f, true);
+
+            x = r.x + 24 + wide + 32; y = top; Head("Only in videos"); Tick("Realistic vapor", Settings.RenderVapor, 0); Tick("Realistic Mach cone", Settings.RenderCone, 222); y += 38; Tick("Aircraft stir smoke", Settings.RenderStir, 0); Tick("Hot air over ground", Settings.RenderHeat, 222); y += 38;
+            Tick("Sharper textures", Settings.RenderSharp, 0); Tick("Cinema bars", Settings.RenderBars, 222); y += 38; Tick("Fade in and out", Settings.RenderFades, 0); Tick("Sound", Settings.RenderSound, 222); y += 38; Tick("Instruments in Nose and Cockpit", Settings.RenderGlass, 0, 436); y += 48;
+            Head("File"); Write(new Rect(x, y + 5, 60, 24), "Name", text, Color.white); GUI.SetNextControlName("Debrief video"); renderName = GUI.TextField(new Rect(x + 66, y, wide - 66 - 44, 32), renderName, 60, Skin.Field); Write(new Rect(x + wide - 38, y + 5, 40, 24), ".mp4", text, Skin.Muted); y += 38;
+            Write(new Rect(x, y + 5, 60, 24), "Folder", text, Color.white); renderFolder = GUI.TextField(new Rect(x + 66, y, wide - 66 - 96, 32), renderFolder, 240, Skin.Field); if (Button(new Rect(x + wide - 90, y, 90, 32), "Choose")) { Browse(Directory.Exists(renderFolder) ? renderFolder : DefaultFolder); return; } y += 38;
+            if (Button(new Rect(x + 66, y, 180, 30), "My Videos folder")) renderFolder = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos); if (Button(new Rect(x + 252, y, wide - 252, 30), "Debrief folder")) renderFolder = DefaultFolder; y += 46;
+
+            int high = Settings.RenderHeight.Value, wideOut = high * 16 / 9, passes = PassesFor(Settings.RenderQuality.Value, high), fps = Settings.RenderFps.Value; double takes = Estimate(e.Length, high, fps, passes, Settings.RenderSound.Value), size = BitsFor(wideOut, high, fps) * e.Length / 8e6;
+            var box = new Rect(x, y, wide, 96); Shape(box, Skin.Tile, Skin.Card); Write(new Rect(x + 14, y + 10, wide - 20, 28), "Takes about " + Lasts(takes), title, Color.white); Write(new Rect(x + 14, y + 40, wide - 20, 20), "for " + Exact(e.Length) + " of video, " + wideOut + " x " + high + ", up to " + size.ToString("#,0") + " MB", small, Skin.Muted);
+            Write(new Rect(x + 14, y + 60, wide - 20, 34), Settings.RenderPass.Value > 0f ? "Worked out from the last video you rendered here." : "A first guess. After your first video it is much closer.", Skin.WrapSmall, Skin.Muted);
+
+            var line = new Rect(r.x + 24, r.yMax - 58, r.width - 48, 36); if (Button(new Rect(line.x, line.y, 150, 36), "Reset the look")) foreach (var s in new[] { Settings.RenderShutter, Settings.RenderFocus, Settings.RenderGlow, Settings.RenderGrain, Settings.RenderCorners, Settings.RenderExposure, Settings.RenderContrast, Settings.RenderColor, Settings.RenderWarmth }) s.Value = (float)s.DefaultValue;
+            Write(new Rect(line.x + 166, line.y + 2, 380, 36), message != "" ? message : "The game is busy until the video is done. You can stop it at any time.", Skin.WrapSmall, message != "" ? Skin.Amber : Skin.Muted);
+            if (Button(new Rect(line.xMax - 300, line.y, 110, 36), "Cancel")) { Rendering = false; message = ""; return; }
+            if (Press(new Rect(line.xMax - 182, line.y, 182, 36), "Start rendering", Skin.Primary)) StartRender();
+        }
+
+        private void Browse(string at)
+        {
+            browsing = true; browseScroll = Vector2.zero; browseAt = at;
+            try { if (at == "") browseList = DriveInfo.GetDrives().Where(d => d.IsReady && (d.DriveType == DriveType.Fixed || d.DriveType == DriveType.Removable)).Select(d => d.Name).ToArray(); else { if (!Directory.Exists(at)) Directory.CreateDirectory(at); browseList = new DirectoryInfo(at).GetDirectories().Where(d => (d.Attributes & (FileAttributes.Hidden | FileAttributes.System)) == 0).OrderBy(d => d.Name).Select(d => d.FullName).ToArray(); } message = ""; }
+            catch (Exception e) { browseList = new string[0]; message = "Cannot look into that folder: " + e.Message; }
+        }
+        private void DrawBrowse(Rect r)
+        {
+            float x = r.x + 24, y = r.y + 18, w = r.width - 48; Write(new Rect(x, y, w, 34), "Where should the video go?", Skin.Big, Color.white); y += 50;
+            if (Button(new Rect(x, y, 90, 32), "Up") && browseAt != "") { Browse(Path.GetDirectoryName(browseAt.TrimEnd('\\', '/')) ?? ""); return; } Write(new Rect(x + 104, y + 5, w - 110, 24), browseAt == "" ? "This PC" : browseAt, text, Color.white); y += 44;
+            var area = new Rect(x, y, w, r.yMax - y - 76); if (browseList.Length == 0) Write(area, "No folders in here. You can still use this one.", text, Skin.Muted); browseScroll = GUI.BeginScrollView(area, browseScroll, new Rect(0, 0, w - 20, browseList.Length * 34)); string go = null;
+            int first = Mathf.Max(0, (int)(browseScroll.y / 34)); for (int i = first; i < Mathf.Min(browseList.Length, first + (int)(area.height / 34) + 2); i++) { var row = new Rect(0, i * 34, w - 20, 30); if (Press(row, "", Skin.Button)) go = browseList[i]; Sign(new Rect(4, row.y, 26, 30), "closed", 13, accent); string name = Path.GetFileName(browseList[i].TrimEnd('\\', '/')); Write(new Rect(36, row.y + 4, w - 60, 24), name == "" ? browseList[i] : name, text, Color.white); }
+            GUI.EndScrollView(); if (go != null) { Browse(go); return; }
+            if (Button(new Rect(r.xMax - 24 - 300, r.yMax - 58, 110, 36), "Cancel")) { browsing = false; return; } if (browseAt != "" && Press(new Rect(r.xMax - 24 - 182, r.yMax - 58, 182, 36), "Use this folder", Skin.Primary)) { renderFolder = browseAt; browsing = false; }
+        }
+
+        private void StartRender()
+        {
+            string folder = renderFolder.Trim().Trim('"');
+            try { if (folder == "" || !Path.IsPathRooted(folder)) throw new Exception("that is not a full path"); Directory.CreateDirectory(folder); string probe = Path.Combine(folder, "debrief " + Guid.NewGuid().ToString("N") + ".tmp"); File.WriteAllText(probe, ""); File.Delete(probe); }
+            catch (Exception e) { message = "This folder cannot be used: " + e.Message; return; }
+            Settings.RenderFolder.Value = folder == DefaultFolder ? "" : folder; if (Reel == null || Reel.Shots.Count == 0) { message = "There are no shots to render."; return; }
+            try { var drive = new DriveInfo(Path.GetPathRoot(folder)); double need = BitsFor(Settings.RenderHeight.Value * 16 / 9, Settings.RenderHeight.Value, Settings.RenderFps.Value) * Reel.Length / 8.0; if (drive.AvailableFreeSpace < need * 1.1 + 5e7) { message = "There is not enough room on " + drive.Name + " for this video."; return; } } catch { }
+            Rendering = false; GUIUtility.keyboardControl = 0; message = "";
+            if (renderOf == null || Active && editPath == renderOf.Path) { renderMenu = false; Begin(); return; }
+            renderWaiting = true; renderMenu = !Active; var f = renderOf; PlayEdit(f); if (waiting == null) renderWaiting = false;
+        }
+
+        // ---- rendering ----
+
+        [DllImport("kernel32.dll")] private static extern uint SetThreadExecutionState(uint flags);
+        /// <summary>Windows does not go to sleep while this is on.</summary>
+        private static void KeepAwake(bool on) { try { SetThreadExecutionState(on ? 0x80000003u : 0x80000000u); } catch { } }
+
+        private void Begin()
+        {
+            if (edit == null || edit.Shots.Count == 0 || run != null) return; KeepEdit(true); int h = Settings.RenderHeight.Value, w = h * 16 / 9, fps = Settings.RenderFps.Value, passes = PassesFor(Settings.RenderQuality.Value, h);
+            string folder = Settings.RenderFolder.Value == "" ? DefaultFolder : Settings.RenderFolder.Value, name = Recorder.Safe(renderName).Trim().TrimEnd('.'); if (name == "") name = "Cinematic"; Directory.CreateDirectory(folder); string path = Path.Combine(folder, name + ".mp4"); for (int n = 2; File.Exists(path); n++) path = Path.Combine(folder, name + " " + n + ".mp4");
+            run = new Run
+            {
+                File = path, W = w, H = h, Fps = fps, Passes = passes, Length = edit.Length, Pictures = Math.Max(1, (long)Math.Round(edit.Length * fps)), Sound = Settings.RenderSound.Value && sounds != null, Glass = Settings.RenderGlass.Value, Fades = Settings.RenderFades.Value, FromMenu = renderMenu, Began = Time.realtimeSinceStartup, StepBegan = Time.realtimeSinceStartup,
+                Shutter = new Shutter { Fps = fps, Passes = passes, Open = Settings.RenderShutter.Value },
+                Grade = new Grade { Look = (FilmLook)Settings.RenderLook.Value, Exposure = Settings.RenderExposure.Value, Contrast = Settings.RenderContrast.Value, Saturation = Settings.RenderColor.Value, Warmth = Settings.RenderWarmth.Value, Glow = Settings.RenderGlow.Value, Grain = Settings.RenderGrain.Value, Corners = Settings.RenderCorners.Value, Bars = Settings.RenderBars.Value ? 2.39f : 0f },
+                Sync = QualitySettings.vSyncCount, Rate = Application.targetFrameRate, Background = Application.runInBackground
+            };
+            Application.runInBackground = true; KeepAwake(true); editing = setup = lookOpen = map = following = false; Settings.Cinematic.Value = true; seeking = 0; speed = Normal; Roll(0f); playing = false;
+            Plugin.Log.LogInfo("Rendering " + edit.Shots.Count + " shots, " + edit.Length.ToString("0.0") + " s, " + w + "x" + h + " at " + fps + ", " + passes + " passes, screen " + Screen.width + "x" + Screen.height + ", sound " + run.Sound + ".");
+        }
+
+        private void To(Phase s) { run.Step = s; run.StepBegan = Time.realtimeSinceStartup; }
+
+        /// <summary>Called at the start of every frame. Sets the second of the film that this frame shows.</summary>
+        private void Develop()
+        {
+            var j = run; QualitySettings.vSyncCount = 0; Application.targetFrameRate = -1; j.Armed = j.ArmedGlass = false; reverse = false; director = false; rolling = true; only = -1; if (edit == null) throw new Exception("the cinematic is gone");
+            if (j.Step == Phase.Pictures || j.Step == Phase.Closing) { if (j.Lab.Error != null) { End("The video could not be made: " + j.Lab.Error.Split('\n')[0], j.Lab.Error); return; } }
+            switch (j.Step)
+            {
+                case Phase.Ready:
+                    {
+                        // The places for the cameras on the ground first, because looking for them takes many frames.
+                        roll = 0f; playing = false; bool busy = false;
+                        for (; j.Ready < edit.Shots.Count; j.Ready++) { var s = edit.Shots[j.Ready]; var c = CutOf(s); if (c.Camera == CameraKind.TV && c.Subject != null && !rig.Scout(s.From, c) || c.Camera == CameraKind.Impact && !rig.Scout(StrikeOf(c.Shot))) { busy = j.Warm++ < 3000; if (busy) break; } }
+                        if (busy || Time.realtimeSinceStartup - j.StepBegan < 1f) return; if (j.Sound) { StartTape(); To(Phase.Sound); } else StartPictures(); return;
+                    }
+                case Phase.Sound:
+                    {
+                        playing = true; roll = Mathf.Min((float)j.Tape.Seconds, edit.Length); float taken = Time.realtimeSinceStartup - j.StepBegan; bool dead = taken > 4f && j.Tape.Seconds < 0.5;
+                        if (dead) { Plugin.Log.LogWarning("Nothing of the sound arrives, so the video has none."); j.Note = "It has no sound, because the game did not pass any on."; j.Sound = false; } if (!dead && j.Tape.Seconds < edit.Length + 0.2) return;
+                        Plugin.Log.LogInfo("Sound recorded: " + j.Tape.Seconds.ToString("0.0") + " s in " + taken.ToString("0.0") + " s, loudest " + j.Tape.Peak.ToString("0.00") + "."); if (!dead && j.Tape.Peak < 0.0005f) j.Note = "Its sound is silent."; StopTape(); StartPictures(); return;
+                    }
+                case Phase.Test: playing = false; roll = 0f; if (Time.realtimeSinceStartup - j.StepBegan > 5f) { Plugin.Log.LogWarning("The instruments could not be tried out, so the video has none."); j.Glass = false; j.Note = "It has no instruments, because the game did not draw them."; To(Phase.Pictures); } return;
+                case Phase.Pictures:
+                    {
+                        playing = false; double at = Math.Max(0.0, Math.Min(edit.Length, j.Shutter.At(j.Picture, j.Pass)));
+                        // When the pictures come faster than they can be put together, this frame only waits.
+                        if (j.Picture >= j.Pictures || j.Lab.Waiting > 14 || j.Asked - j.Got > 6) { Pulse.Step(0f); if (j.Picture >= j.Pictures && j.Lab.Over) { j.Mp4.Finish(); To(Phase.Closing); } return; }
+                        Pulse.Step(j.Warm == 0 ? 0f : (float)Math.Max(0.0, at - j.Shown)); j.Shown = at; roll = (float)at; j.Warm++; if (j.Warm <= 4) return; if (j.Warm == 5) j.FirstAt = Time.realtimeSinceStartup;
+                        j.Armed = true; j.ArmedGlass = j.Glass && j.Pass == 0; return;
+                    }
+                case Phase.Closing:
+                    playing = false; Pulse.Step(0f); if (!j.Mp4.Done) { if (Time.realtimeSinceStartup - j.StepBegan > 120f) End("Windows did not finish the video file.", "no answer from the encoder for two minutes"); return; }
+                    if (j.Mp4.Error != null) { End("The video could not be made: " + j.Mp4.Error.Split('\n')[0], j.Mp4.Error + "\n" + j.Mp4.Story); return; }
+                    { double took = Time.realtimeSinceStartup - j.FirstAt, each = took / Math.Max(1.0, j.Pictures * (double)j.Passes); double extra = 0.03 * (j.H / 1080.0) * (j.H / 1080.0); float fresh = Mathf.Clamp((float)(took / (j.Pictures * (double)j.Passes) - 0.004 * (j.H / 1080.0) * (j.H / 1080.0) - extra / j.Passes), 0.004f, 2f), old = Settings.RenderPass.Value;
+                    // One film is quicker than another, so the next guess leans on both.
+                    Settings.RenderPass.Value = old > 0f ? Mathf.Sqrt(fresh * old) : fresh;
+                    Plugin.Log.LogInfo("Video finished: " + j.File + ", " + j.Pictures + " pictures, " + (each * 1000.0).ToString("0.0") + " ms for each pass, " + (Time.realtimeSinceStartup - j.Began).ToString("0") + " s in all, encoder " + (j.Mp4.Hardware ? "graphics card" : "processor") + ". " + j.Mp4.Story); }
+                    if (j.Mp4.Silenced) j.Note = "It has no sound, because Windows would not take it."; End(null, null); return;
+            }
+        }
+
+        private void StartTape()
+        {
+            var j = run; j.Tape = new SoundTape(AudioSettings.outputSampleRate, edit.Length); var ears = FindObjectOfType<AudioListener>(); if (ears == null) { j.Sound = false; return; }
+            Microphone.On = true; foreach (var s in FindObjectsOfType<AudioSource>()) if (s.bypassListenerEffects) { s.bypassListenerEffects = false; j.Bypassed.Add(s); }
+            // What the game puts over its own sound was never over ours.
+            foreach (var b in ears.GetComponents<Behaviour>()) if (b.enabled && b.GetType().Name.StartsWith("Audio") && b.GetType().Name.EndsWith("Filter")) { b.enabled = false; j.Quiet.Add(b); }
+            j.LoudWas = AudioListener.volume; AudioListener.volume = 1f; 
+            // The game keeps loudspeakers on the same object as the ears. Unity then gives what is heard to one of those, so we listen with ears of our own at the same place.
+            var own = new GameObject("Debrief microphone"); own.transform.SetParent(ears.transform, false); ears.enabled = false; j.Ears = ears; own.AddComponent<AudioListener>(); j.Ear = own.AddComponent<Microphone>(); j.Ear.Tape = j.Tape;
+        }
+        private void StopTape()
+        {
+            var j = run; if (!Microphone.On) return; Microphone.On = false; playing = false; if (j.Ear != null) { j.Ear.Tape = null; var own = j.Ear.gameObject; own.GetComponent<AudioListener>().enabled = false; Destroy(own); j.Ear = null; } if (j.Ears != null) { j.Ears.enabled = true; j.Ears = null; } AudioListener.volume = j.LoudWas; foreach (var s in j.Bypassed) if (s != null) s.bypassListenerEffects = true; foreach (var b in j.Quiet) if (b != null) b.enabled = true; j.Bypassed.Clear(); j.Quiet.Clear();
+        }
+
+        private void StartPictures()
+        {
+            var j = run; playing = false; int w = Screen.width, h = Screen.height; j.Room = new Darkroom(w, h, j.W, j.H, j.Passes); j.Mp4 = new Mp4(j.File, j.W, j.H, j.Fps, BitsFor(j.W, j.H, j.Fps), j.Sound); j.Lab = new Lab(j.Room, j.Mp4, j.Grade, j.Sound ? j.Tape : null, j.Fps, j.Pictures);
+            // Exactly as large as the screen: the game's clouds break for good when they are drawn larger.
+            // The game works in the kind of numbers that its target has. With plain ones everything brighter than white is cut off before the eyes of the game get used to it, so the clouds turn gray.
+            j.Raw = new RenderTexture(w, h, 32, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear) { name = "Debrief film", hideFlags = HideFlags.HideAndDontSave }; j.Raw.Create(); j.Film = new RenderTexture(w, h, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { hideFlags = HideFlags.HideAndDontSave }; j.Film.Create(); j.Small = new RenderTexture(Mathf.Min(w, 1280), Mathf.Min(w, 1280) * h / w, 0, RenderTextureFormat.RGB111110Float) { hideFlags = HideFlags.HideAndDontSave }; j.Small.Create(); if (j.Glass) { j.Pane = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { name = "Debrief film instruments", hideFlags = HideFlags.HideAndDontSave }; j.Pane.Create(); }
+            j.Main = stage.Camera; j.MainWas = j.Main.targetTexture; j.Main.targetTexture = j.Raw; j.Second = GameBridge.CockpitCamera as Camera; if (j.Second != null) { j.SecondWas = j.Second.targetTexture; if (GameBridge.StandsAlone(j.Second)) j.Second.targetTexture = j.Raw; else j.Second = null; }
+            // The game paints buttons and texts together with the last camera that draws on the screen. While the film goes into a picture there is none, so an empty one stands in. It sees nothing and has no clouds.
+            var desk = new GameObject("Debrief desk") { hideFlags = HideFlags.HideAndDontSave }; j.Desk = desk.AddComponent<Camera>(); j.Desk.cullingMask = 0; j.Desk.clearFlags = CameraClearFlags.SolidColor; j.Desk.backgroundColor = Color.black; j.Desk.depth = 100f; j.Desk.allowHDR = false; j.Desk.allowMSAA = false; j.Desk.useOcclusionCulling = false;
+            j.Smooth = GameBridge.Smoothing(j.Main, null); if (Settings.RenderSharp.Value) Sharpen(); j.Exposure = float.NaN; j.Warm = 0; Pulse.Begin(); { float first = float.MaxValue, end = 0f; foreach (var s in edit.Shots) { first = Mathf.Min(first, s.From); end = Mathf.Max(end, s.To); } Filming.Begin(rec, puppets, first, end); } jumpedAt = Pulse.Now; settling = 3; To(j.Glass ? Phase.Test : Phase.Pictures); StartCoroutine(Snaps());
+        }
+
+        /// <summary>Lets the graphics card use finer versions of all pictures on things. On a screen they would flicker, but several passes together do not.</summary>
+        private void Sharpen()
+        {
+            var j = run; float by = -Mathf.Clamp(Mathf.Log(Mathf.Max(1f, j.H / (float)Screen.height), 2f) + 0.7f + (j.Passes >= 16 ? 0.4f : 0f), 0.5f, 2f);
+            foreach (var t in Resources.FindObjectsOfTypeAll<Texture>()) if ((t is Texture2D || t is Texture2DArray) && t.mipmapCount > 1 && t.width >= 128) try { j.Sharp.Add((t, t.mipMapBias)); t.mipMapBias += by; } catch { }
+            Plugin.Log.LogInfo("Finer textures: " + j.Sharp.Count + ", by " + by.ToString("0.0") + " steps.");
+        }
+
+        /// <summary>For every pass the camera looks a part of a pixel to the side.</summary>
+        private void Nudge()
+        {
+            var j = run; if (j == null || j.Step != Phase.Pictures || j.Main == null) return; var (x, y) = j.Room.Offset(j.Pass);
+            foreach (var c in new[] { j.Main, j.Second }) { if (c == null) continue; c.ResetProjectionMatrix(); var m = c.projectionMatrix; m.m02 += 2f * x / Screen.width; m.m12 += 2f * y / Screen.height; c.projectionMatrix = m; }
+        }
+
+        /// <summary>After everything is drawn, the picture is fetched from the graphics card.</summary>
+        private IEnumerator Snaps()
+        {
+            var j = run; var end = new WaitForEndOfFrame();
+            while (run == j && (j.Step == Phase.Pictures || j.Step == Phase.Test))
+            {
+                yield return end; if (run != j || !j.Armed || j.Step != Phase.Pictures) continue; var lab = j.Lab; long no = lab.Number(), picture = j.Picture; int pass = j.Pass; float bright = 1f; if (j.Fades) { double t = picture / (double)j.Fps, left = (j.Pictures - 1 - picture) / (double)j.Fps; bright = Mathf.SmoothStep(0f, 1f, (float)Math.Min(1.0, Math.Min(t, left) / 0.7)); }
+                Graphics.Blit(j.Raw, j.Film); if (pass == 0) Graphics.Blit(j.Raw, j.Small);
+                Fetch(j, j.Film, b => lab.Pass(no, b, picture, pass, bright)); if (++j.Pass >= j.Passes) { j.Pass = 0; j.Picture++; }
+            }
+        }
+        private void Fetch(Run j, RenderTexture from, Action<byte[]> to)
+        {
+            j.Asked++; AsyncGPUReadback.Request(from, 0, TextureFormat.RGBA32, q =>
+            {
+                j.Got++; if (run != j) return; if (q.hasError) { Plugin.Log.LogError("The graphics card did not hand over a picture."); End("The graphics card did not hand over a picture.", "readback error"); return; }
+                var data = q.GetData<byte>(); var b = j.Lab.Sheet(data.Length); data.CopyTo(b); to(b);
+            });
+        }
+
+        /// <summary>The instruments are drawn twice, on black and on white. From the difference follows how much they cover.</summary>
+        private void Glaze()
+        {
+            var j = run; if (j == null || !Painting || !j.Glass || j.Pane == null) return; var was = RenderTexture.active;
+            try
+            {
+                if (j.Step == Phase.Test && !j.Turned) { j.Turned = true; Trial(j); return; }
+                if (!j.ArmedGlass || !Settings.Hud.Value && !Lost(out _) || !InCockpit && !GunCamera && !Lost(out _)) return;
+                foreach (bool white in new[] { false, true }) { RenderTexture.active = j.Pane; GL.Clear(true, true, white ? Color.white : Color.black); DrawHud(); long no = j.Lab.Number(); var lab = j.Lab; bool w = white; RenderTexture.active = was; var copy = RenderTexture.GetTemporary(j.Pane.descriptor); Graphics.CopyTexture(j.Pane, copy); Fetch(j, copy, b => { lab.Glass(no, b, w); }); borrowed.Add((copy, Time.frameCount)); }
+            }
+            finally { RenderTexture.active = was; for (int i = borrowed.Count - 1; i >= 0; i--) if (Time.frameCount - borrowed[i].Since > 8) { RenderTexture.ReleaseTemporary(borrowed[i].Of); borrowed.RemoveAt(i); } }
+        }
+        private readonly List<(RenderTexture Of, int Since)> borrowed = new List<(RenderTexture, int)>();
+        /// <summary>Lines are drawn upside down compared with letters when the target is not the screen. Found out by trying.</summary>
+        private bool inkFlips;
+
+        /// <summary>Which way up things arrive when they are drawn into a picture and not on the screen. That differs between the graphics systems.</summary>
+        private void Trial(Run j)
+        {
+            int w = j.Pane.width, h = j.Pane.height; bool Upper(Action draw)
+            {
+                RenderTexture.active = j.Pane; GL.Clear(true, true, Color.black); draw(); RenderTexture.active = null; var q = AsyncGPUReadback.Request(j.Pane, 0, TextureFormat.RGBA32); q.WaitForCompletion(); if (q.hasError) return true; var d = q.GetData<byte>(); long low = 0, high = 0;
+                for (int y = 0; y < h; y += 8) for (int x = 0; x < w; x += 16) { int v = d[(y * w + x) * 4]; if (y < h / 2) low += v; else high += v; } Plugin.Log.LogInfo("Trial picture: first rows " + low + ", last rows " + high + "."); return high >= low;
+            }
+            // Rows go from the bottom up, so what is drawn in the upper half has to arrive in the last rows.
+            bool letters = Upper(() => { var old = GUI.color; GUI.color = Color.white; GUI.DrawTexture(new Rect(0, 0, W, viewH / 2), Skin.White); GUI.color = old; });
+            inkFlips = false; bool lines = Upper(() => { strokes.Clear(); hudScale = 1f; strokes.Add(new Stroke { A = new Vector2(0, viewH / 4), B = new Vector2(W, viewH / 4), Thick = viewH / 2, C = Color.white }); Flush(); strokes.Clear(); });
+            inkFlips = letters != lines; j.Lab.FlipOver = !letters; Plugin.Log.LogInfo("Drawn into a picture, letters are " + (letters ? "upright" : "upside down") + " and lines " + (lines ? "upright" : "upside down") + "."); To(Phase.Pictures);
+        }
+
+        /// <summary>The eyes of the game get used to light in the time of the film.</summary>
+        private void Accustom()
+        {
+            var j = run; if (j == null || j.Step != Phase.Pictures && j.Step != Phase.Test) return; if (settling > 0) { j.Exposure = float.NaN; j.Speed = 0f; return; }
+            GameBridge.FilmExposure(ref j.Exposure, ref j.Speed, Pulse.Delta);
+        }
+
+        /// <summary>Ends it, however it went, and puts the game back as it was.</summary>
+        private void End(string trouble, string details)
+        {
+            var j = run; if (j == null || j.Step == Phase.Done || j.Step == Phase.Failed) return; bool good = trouble == null; if (details != null) Plugin.Log.LogError("Rendering stopped: " + details);
+            Cleared(j, !good); j.Trouble = trouble ?? ""; j.Step = good ? Phase.Done : Phase.Failed; playing = false; if (edit != null && edit.Shots.Count > 0) Roll(0f);
+        }
+
+        private void Cleared(Run j, bool drop)
+        {
+            void Try(Action a) { try { a(); } catch (Exception e) { Plugin.Log.LogError("After rendering: " + e); } }
+            Try(StopTape); Try(() => { if (j.Desk != null) { j.Desk.enabled = false; Destroy(j.Desk.gameObject); j.Desk = null; } }); Try(() => Filming.End()); Try(() => Pulse.End()); Try(() => { if (j.Main != null) { j.Main.targetTexture = j.MainWas; j.Main.ResetProjectionMatrix(); if (j.Smooth != null) GameBridge.Smoothing(j.Main, j.Smooth); } }); Try(() => { if (j.Second != null) { j.Second.targetTexture = j.SecondWas; j.Second.ResetProjectionMatrix(); } });
+            Try(() => { foreach (var (t, was) in j.Sharp) if (t != null) t.mipMapBias = was; j.Sharp.Clear(); }); Try(() => { AsyncGPUReadback.WaitAllRequests(); }); Try(() => { j.Lab?.Stop(); if (drop) j.Mp4?.Drop(); });
+            Try(() => { foreach (var b in borrowed) RenderTexture.ReleaseTemporary(b.Of); borrowed.Clear(); foreach (var x in new[] { j.Raw, j.Film, j.Small }) if (x != null) { x.Release(); Destroy(x); } if (j.Pane != null) { j.Pane.Release(); Destroy(j.Pane); } });
+            QualitySettings.vSyncCount = j.Sync; Application.targetFrameRate = j.Rate; Application.runInBackground = j.Background; KeepAwake(false); inkFlips = false; jumpedAt = Pulse.Now; settling = 3;
+        }
+
+        private bool Busy => run != null && run.Step != Phase.Done && run.Step != Phase.Failed;
+
+        private Material projector;
+        /// <summary>Shows the film on the screen. The buttons of the game brighten every picture they draw, so this goes past them.</summary>
+        private void Preview(Texture of)
+        {
+            if (projector == null) projector = new Material(U.FlatShader) { hideFlags = HideFlags.HideAndDontSave }; projector.mainTexture = of; if (!projector.SetPass(0)) return; float w = Screen.width, h = Screen.height;
+            GL.PushMatrix(); GL.LoadPixelMatrix(0, w, h, 0); GL.Begin(GL.QUADS); GL.Color(Color.white); GL.TexCoord2(0, 1); GL.Vertex3(0, 0, 0); GL.TexCoord2(1, 1); GL.Vertex3(w, 0, 0); GL.TexCoord2(1, 0); GL.Vertex3(w, h, 0); GL.TexCoord2(0, 0); GL.Vertex3(0, h, 0); GL.End(); GL.PopMatrix();
+        }
+
+        /// <summary>How far it is, or how it ended. Covers the whole screen, because the camera does not draw there meanwhile.</summary>
+        private void DrawRun()
+        {
+            var j = run; if (Busy && j.Raw != null && (j.Step == Phase.Pictures || j.Step == Phase.Closing || j.Step == Phase.Test)) { if (Painting) Preview(j.Small); }
+            var r = Busy ? new Rect(W / 2 - 330, viewH - 150, 660, 122) : new Rect(W / 2 - 360, viewH / 2 - 90, 720, 176); Panel(r, true); float x = r.x + 20, w = r.width - 40;
+            if (!Busy)
+            {
+                bool good = j.Step == Phase.Done; Write(new Rect(x, r.y + 16, w, 28), good ? "The video is ready" : j.Trouble == "Stopped" ? "Rendering was stopped" : "The video could not be made", title, good ? Color.white : Skin.Amber);
+                Write(new Rect(x, r.y + 48, w, 54), good ? j.File + (j.Note != "" ? "\n" + j.Note : "") : j.Trouble == "Stopped" ? "There is no file. The cinematic itself is unchanged." : j.Trouble, Skin.WrapSmall, Skin.Muted); float b = x, y = r.yMax - 54;
+                if (good && Press(new Rect(b, y, 170, 36), "Show the folder", Skin.Primary)) try { Application.OpenURL("file:///" + Path.GetDirectoryName(j.File).Replace('\\', '/')); } catch { } if (good) b += 178;
+                if (good && Button(new Rect(b, y, 130, 36), "Play the video")) try { Application.OpenURL("file:///" + j.File.Replace('\\', '/')); } catch { } if (good) b += 138;
+                if (Button(new Rect(r.xMax - 20 - 170, y, 170, 36), j.FromMenu ? "Back to the menu" : "Back to the editor")) { run = null; if (j.FromMenu) { Leave(); GUIUtility.ExitGUI(); } else if (!editing) ToggleEditor(); }
+                return;
+            }
+            double part = 0, left = -1; string what = "Getting ready"; float gone = Time.realtimeSinceStartup - j.StepBegan;
+            if (j.Step == Phase.Sound) { part = j.Tape.Seconds / Math.Max(0.1, j.Length); what = "Recording the sound at normal speed, without playing it"; left = Math.Max(0, j.Length - j.Tape.Seconds) + Estimate(j.Length, j.H, j.Fps, j.Passes, false); }
+            else if (j.Step == Phase.Pictures) { double done = (j.Picture + j.Pass / (double)j.Passes) / j.Pictures; part = done; what = "Picture " + Math.Min(j.Pictures, j.Picture + 1).ToString("#,0") + " of " + j.Pictures.ToString("#,0"); left = done > 0.01 && gone > 5f ? (Time.realtimeSinceStartup - j.FirstAt) / done * (1 - done) : Estimate(j.Length, j.H, j.Fps, j.Passes, false) * (1 - done); }
+            else if (j.Step == Phase.Closing) { part = 1; what = "Writing the end of the file"; }
+            Write(new Rect(x, r.y + 14, w, 26), "Rendering " + Path.GetFileNameWithoutExtension(j.File), title, Color.white); Write(new Rect(x, r.y + 42, w - 220, 22), what, text, Skin.Muted); if (left >= 0) Write(new Rect(x + w - 260, r.y + 42, 260, 22), "about " + Lasts(left) + " left", right, Color.white);
+            var bar = new Rect(x, r.y + 74, w - 130, 8); Shape(bar, Skin.Track, Skin.Edge); if (part > 0.01) Shape(new Rect(bar.x, bar.y, bar.width * Mathf.Clamp01((float)part), bar.height), Skin.Track, accent); if (Button(new Rect(x + w - 110, r.y + 66, 110, 36), "Stop")) End("Stopped", null);
+            Write(new Rect(x, r.y + 92, w - 130, 20), "Leave the game open. You can use other programs meanwhile.", small, Skin.Muted);
+        }
+    }
+}

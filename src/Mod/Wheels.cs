@@ -65,7 +65,7 @@ namespace Debrief
         }
         public void Mute() { foreach (var s in all.Values) { s.RollTo = s.SkidTo = s.ShakeTo = 0f; Stop(s.Roll); Stop(s.Skid); Stop(s.Rattle); Stop(s.Clank); } }
         private static void Stop(AudioSource s) { if (s != null && s.isPlaying) s.Stop(); if (s != null) s.volume = 0f; }
-        private static void Fade(AudioSource s, float to, float quick) { if (s == null) return; s.volume = Mathf.MoveTowards(s.volume, to, Time.unscaledDeltaTime * quick); if (s.volume <= 0.001f && to <= 0f) { if (s.isPlaying) s.Stop(); } else if (!s.isPlaying && s.clip != null) { s.Play(); } }
+        private static void Fade(AudioSource s, float to, float quick) { if (s == null) return; s.volume = Mathf.MoveTowards(s.volume, to, Pulse.Delta * quick); if (s.volume <= 0.001f && to <= 0f) { if (s.isPlaying) s.Stop(); } else if (!s.isPlaying && s.clip != null) { s.Play(); } }
 
         private void One(Track k, bool inside, float t, float dt, bool jumped, float pace, float volume, Vector3 origin)
         {
@@ -76,7 +76,7 @@ namespace Debrief
                 s.Inside = inside; s.Roll = s.Roll ?? speaker("Wheels"); s.Skid = s.Skid ?? speaker("Tires"); s.Clank = s.Clank ?? speaker("Gear"); s.Rattle = s.Rattle ?? speaker("Rattle"); s.Rattle.clip = rattle; s.Roll.clip = s.Roll.clip ?? road; s.Skid.clip = s.Skid.clip ?? slide;
                 foreach (var a in new[] { s.Roll, s.Skid, s.Clank, s.Rattle })
                 {
-                    a.loop = a != s.Clank; a.volume = a == s.Clank ? 1f : 0f; a.spatialBlend = inside ? 0f : 1f; a.bypassListenerEffects = inside; a.minDistance = 16f; a.maxDistance = Near; a.spread = 25f; a.rolloffMode = AudioRolloffMode.Logarithmic;
+                    a.loop = a != s.Clank; a.volume = a == s.Clank ? 1f : 0f; a.spatialBlend = inside ? 0f : 1f; a.bypassListenerEffects = inside && !Microphone.On; a.minDistance = 16f; a.maxDistance = Near; a.spread = 25f; a.rolloffMode = AudioRolloffMode.Logarithmic;
                     // In there it all comes through the frame and a helmet: louder than from outside, but dull.
                     var dull = a.GetComponent<AudioLowPassFilter>(); if (dull == null && inside) dull = a.gameObject.AddComponent<AudioLowPassFilter>(); if (dull != null) { dull.enabled = inside; dull.cutoffFrequency = a == s.Rattle ? 2600f : 1300f; dull.lowpassResonanceQ = 1f; }
                     var louder = a.GetComponent<Boost>(); if (louder == null && inside) louder = a.gameObject.AddComponent<Boost>(); if (louder != null) louder.Gain = inside ? a == s.Rattle ? 1.3f : 1.7f : 1f;

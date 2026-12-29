@@ -1,0 +1,59 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace Debrief.Core
+{
+    /// <summary>
+    /// Everything that is left of an aircraft that broke up, as one picture: where its middle is, and how many metres of it a camera has to show. A piece
+    /// that is far away from all the others does not count, or the rest would only be dots.
+    /// </summary>
+    public sealed class Debris
+    {
+        private const float Step = 0.2f, Most = 210f, Least = 22f; private const int Few = 5;
+        private readonly Track track; private readonly float from; private readonly Vec3[] middle; private readonly float[] reach;
+        /// <summary>From when on there is a field, and not just an aircraft.</summary>
+        public float From => from;
+
+        /// <summary>Nothing when it did not break up, or when nobody recorded its pieces.</summary>
+        public static Debris Of(Track k)
+        {
+            if (!k.IsFlyer || float.IsNaN(k.DestroyedAt) || k.Samples.Count < 2 || k.Pieces.Count(p => p.Path.Samples.Count > 1) < Few) return null;
+            float first = k.Pieces.Where(p => p.Path.Samples.Count > 1).Select(p => p.Path.Start).OrderBy(t => t).ElementAt(Few - 1); float from = Math.Max(k.DestroyedAt - 0.5f, first); return from > k.LastSample + 20f ? null : new Debris(k, from);
+        }
+
+        private Debris(Track k, float from)
+        {
+            track = k; this.from = from; int n = (int)(Math.Max(4f, Math.Min(60f, k.Pieces.Max(p => p.Path.Samples.Count > 0 ? p.Path.LastSample : from) - from + 1f)) / Step); var raw = new Vec3[n]; var wide = new float[n]; var c = Body(from); var was = new Dictionary<Piece, Vec3>(); float full = Least;
+            for (int i = 0; i < n; i++)
+            {
+                float t = from + i * Step; var all = new List<(Vec3 At, float Weight)>(); var move = new Vec3(0, 0, 0); int moved = 0;
+                foreach (var p in k.Pieces)
+                {
+                    if (p.Path.Samples.Count < 2 || p.Path.Start > t) continue; var s = p.StateAt(t); if (s.Burst || s.Gone) { was.Remove(p); continue; } var at = p.Path.At(Math.Min(t, p.Path.LastSample)).Pos; if (!at.IsFinite) continue; all.Add((at, 1f));
+                    if (was.TryGetValue(p, out var old) && Vec3.Distance(old, c) < Most) { move += at - old; moved++; } was[p] = at;
+                }
+                // The hull counts like several pieces, because it is the largest and mostly on fire.
+                all.Add((Body(t), Math.Max(2f, all.Count * 0.3f))); if (moved > 0) c += move * (1f / moved);
+                // In the beginning it is where most of it is: around the hull, or where the pieces have already gone.
+                if (i == 0) { float Near(Vec3 at) => all.Sum(a => Vec3.Distance(a.At, at) < Most ? a.Weight : 0f); float best = Near(c) * 1.3f; foreach (var a in all.ToList()) { float n1 = Near(a.At); if (n1 > best && Vec3.Distance(a.At, c) < 500f) { best = n1; c = a.At; } } }
+                // To the middle of all that is near the middle, again and again until it stays there.
+                for (int round = 0; round < (i == 0 ? 8 : 3); round++) { var sum = new Vec3(0, 0, 0); float w = 0f; foreach (var (at, weight) in all) if (Vec3.Distance(at, c) < Most) { sum += (at - c) * weight; w += weight; } if (w <= 0f) { c = Body(t); continue; } c += sum * ((i == 0 ? 1f : 0.35f) / w); }
+                var far = all.Select(a => Vec3.Distance(a.At, c)).Where(d => d < Most).OrderBy(d => d).ToList(); full = far.Count > 0 ? far[(int)((far.Count - 1) * 0.9f)] : full; raw[i] = c; wide[i] = Math.Max(Least, full + 8f);
+            }
+            // Nobody jumps with a camera: both go softly.
+            middle = new Vec3[n]; reach = new float[n]; for (int i = 0; i < n; i++) { var sum = new Vec3(0, 0, 0); float r = 0f, w = 0f; for (int j = Math.Max(0, i - 8); j <= Math.Min(n - 1, i + 8); j++) { float g = 0.5f + 0.5f * (float)Math.Cos(Math.PI * (j - i) / 9.0); sum += raw[j] * g; r += wide[j] * g; w += g; } middle[i] = sum * (1f / w); reach[i] = r / w; }
+        }
+
+        private Vec3 Body(float t) => track.At(Math.Max(track.Start, Math.Min(track.LastSample, t))).Pos;
+        private static float Ease(float x) { x = Math.Max(0f, Math.Min(1f, x)); return x * x * (3f - 2f * x); }
+        private void Find(float t, out int i, out float u) { float at = Math.Max(0f, Math.Min(middle.Length - 1.001f, (t - from) / Step)); i = (int)at; u = at - i; }
+
+        /// <summary>How far a camera has turned from the aircraft to all of its pieces, 0 to 1.</summary>
+        public float Turned(float t) => Ease((t - from) / 1.4f);
+        /// <summary>What to look at instead of what one would look at without the pieces.</summary>
+        public Vec3 Aim(float t, Vec3 otherwise) { float turned = Turned(t); if (turned <= 0f) return otherwise; Find(t, out int i, out float u); var at = middle[i] + (middle[Math.Min(i + 1, middle.Length - 1)] - middle[i]) * u; return otherwise + (at - otherwise) * turned; }
+        /// <summary>How many metres the picture has to show from its lower to its upper edge.</summary>
+        public float Across(float t) { float turned = Turned(t); if (turned <= 0f) return 0f; Find(t, out int i, out float u); return (reach[i] + (reach[Math.Min(i + 1, reach.Length - 1)] - reach[i]) * u) * 1.75f * turned; }
+    }
+}

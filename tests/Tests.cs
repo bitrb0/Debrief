@@ -7,6 +7,97 @@ using Debrief.Core;
 static class Tests
 {
     static int failed, passed;
+    static byte Srgb(double l) => (byte)Math.Round(255 * (l <= 0.0031308 ? l * 12.92 : 1.055 * Math.Pow(l, 1 / 2.4) - 0.055));
+    /// <summary>Vapor, stirred smoke and dropped cargo.</summary>
+    static void AirIn13()
+    {
+        // A jet drawn with a known wing: does the shadow give it back?
+        const int n = 256; const float cell = 0.09f; bool In(float z, float front, float rear) => z < front && z > rear;
+        bool Above(int cx, int cz) { float x = (cx + .5f) * cell, z = (cz + .5f - n / 2) * cell; return x < .95f && In(z, 8, -8) || x < 5.1f && In(z, 1.9f - .85f * (x - 1), -4.2f + .06f * x) || x < 3f && In(z, -5.6f - .5f * x, -7.9f) || Math.Abs(x - 3.4f) < .12f && In(z, 1.6f, -3f) || Math.Abs(x - 5.15f) < .1f && In(z, 0f, -4.6f); }
+        bool Ahead(int cx, int cy) { float x = (cx + .5f) * cell, y = (cy + .5f - n / 2) * cell; return x < .95f && Math.Abs(y) < .9f || x < 5.1f && Math.Abs(y - .1f + .05f * x) < .08f || x < .1f && y > 0 && y < 3; }
+        var o = Shadow.Read(Above, Ahead, n, cell); Check(o != null, "the wings are found"); float worst = 0, high = 0; for (int i = 0; i < 24; i++) { float x = o.X[i]; if (x > 1.5f && x < 4.9f) { worst = Math.Max(worst, Math.Max(Math.Abs(o.Front[i] - (1.9f - .85f * (x - 1))), Math.Abs(o.Rear[i] - (-4.2f + .06f * x)))); high = Math.Max(high, Math.Abs(o.Y[i] - (.18f - .05f * x))); } }
+        Check(worst < .35f && high < .12f, $"with their edges ({worst:0.00} m off) and height ({high:0.00} m off)"); Check(o.X[0] > .8f && o.X[0] < 1.4f && Math.Abs(o.X[23] - 5.1f) < .25f && Math.Abs(o.Length - 16) < .3f, $"from the body to the tip ({o.X[0]:0.0} to {o.X[23]:0.0} m)");
+        Check(Shadow.Read((x, z) => x < 8 && z > 60 && z < 200, (x, y) => false, n, cell) == null, "a missile has no wings to put vapor on");
+        // When there is vapor at all.
+        Damp Air(float g, float a, float m, float h = 500) => Damp.Of(g, a, m, h); Check(Air(1, 3, .7f).Sheet == 0 && Air(1, 3, .7f).Tip == 0 && Air(1, 3, .7f).Cone < .01f, "none in level flight"); Check(Air(8, 14, .8f).Sheet > .9f && Air(8, 14, .8f).Rope > .5f && Air(8, 14, .8f).Tip > .9f, "all of it in a hard turn"); Check(Air(8, 14, .8f, 9600).Sheet == 0, "none in the dry air high up"); Check(Air(1, 1, .985f).Cone > .99f && Air(1, 1, 1.08f).Cone == 0 && Air(1, 1, .9f).Cone == 0, "the cone only at the speed of sound"); Check(Air(8, 20, .15f).Sheet == 0, "none when slow");
+        var v = new Vapor(); Func<int, float, Vec3> tip = (side, ago) => new Vec3(side * 5, 0, -240 * ago); var full = new Damp { Sheet = 1, Rope = 1, Tip = 1, Cone = 1 }; v.Make(o, full, 1234.5f, 4); v.Trail(full, 1234.5f, 4, tip); Check(v.Points.All(q => q.IsFinite) && v.Solid.All(q => q >= 0 && q <= 1) && v.Faces.Max() < v.Points.Length, "every point is a number"); float far = v.Points.Take(v.MapFrom).Max(q => q.Length); Check(far > 6 && far < 14, $"it stays at the aircraft ({far:0.0} m)");
+        var was = (Vec3[])v.Points.Clone(); var solid = (float[])v.Solid.Clone(); v.Make(o, full, 1234.5f, 4); v.Trail(full, 1234.5f, 4, tip); Check(was.Zip(v.Points, Vec3.Distance).Max() == 0, "the same moment looks the same"); v.Make(o, full, 1234.5f + 1 / 60f, 4); float moved = 0, changed = 0; for (int i = 0; i < v.MapFrom; i++) { moved = Math.Max(moved, Vec3.Distance(was[i], v.Points[i])); changed += Math.Abs(solid[i] - v.Solid[i]) / v.MapFrom; } Check(moved < .8f && changed < .05f, $"and the next picture hardly differs ({moved:0.00} m, {changed:0.000})");
+        v.Make(o, default, 5, 4); v.Trail(default, 5, 4, tip); Check(v.Solid.All(q => q == 0), "and it goes away completely");
+        // Smoke that an aircraft flies through.
+        var rec = new Recording { Duration = 60 }; var jet = new Track { Kind = UnitKind.Aircraft, Index = 0 }; for (float t = 0; t <= 60; t += .1f) jet.Samples.Add(new Sample { T = t, Pos = new Vec3(200 * (t - 30), 1000, 0), Rot = Euler(0, 90, 0) }); rec.Tracks.Add(jet); var air = new Stir(rec, 0, 60, k => 6);
+        Check(air.Moved(new Vec3(0, 1000, 2), 10, 29.9f, out _).Length == 0, "smoke stays where it is until something comes"); float D(float t) => air.Moved(new Vec3(0, 1000, 2), 10, t, out _).Length; Check(D(30.02f) < 1.2f && D(31) > 1.5f && D(36) > D(31), $"then it is carried off ({D(30.02f):0.0}, {D(31):0.0}, {D(36):0.0} m)"); var mid = air.Moved(new Vec3(0, 1000, 0), 10, 34, out float mixed); Check(mid.Y < -3 && mid.X < -3 && mixed > .8f, "down and back in the middle"); Check(air.Moved(new Vec3(0, 1000, 60), 10, 40, out _).Length == 0 && air.Moved(new Vec3(0, 1000, 2), 29.8f, 40, out _).Length == 0, "not far beside it, nor its own fresh smoke");
+        var left = air.Moved(new Vec3(0, 1000, 5), 10, 32, out _); var right = air.Moved(new Vec3(0, 1000, -5), 10, 32, out _); Check(Math.Abs(left.Y - right.Y) < .1f && Math.Abs(left.Z + right.Z) < .1f, "the same on both sides"); float jump = 0; Vec3 last = default; for (float z = -30; z <= 30; z += .1f) { var at = air.Moved(new Vec3(0, 1000, z), 10, 33, out _); if (z > -30) jump = Math.Max(jump, Vec3.Distance(at, last)); last = at; } Check(jump < 1.6f, $"and without gaps between neighbors ({jump:0.00} m)");
+        var step = new Vec3(0, 1000, 2); for (float t = 29; t < 33; t += .02f) step += air.Pushed(step, t + .02f, .02f); var once = new Vec3(0, 1000, 2) + air.Moved(new Vec3(0, 1000, 2), 10, 33, out _); Check(Vec3.Distance(step, new Vec3(0, 1000, 2)) is > 2 and < 16, $"smoke that is played on is carried about as far ({step.X:0.0} {step.Y:0.0} {step.Z:0.0}, {once.X:0.0} {once.Y:0.0} {once.Z:0.0})"); Check(air.Near(new Vec3(100, 1000, 40), 30, 31) && !air.Near(new Vec3(100, 1000, 900), 30, 31) && !air.Near(new Vec3(100, 1000, 0), 30, 10), "and only looked at when somebody was there");
+        // A crate that jitters because the network sends it in jumps.
+        var box = new Recording { Duration = 40 }; Track Make(string key, UnitKind kind, int i) { var k = new Track { Kind = kind, Index = i, ModelKey = key, Size = kind == UnitKind.Aircraft ? 30 : 6 }; box.Tracks.Add(k); return k; } var plane = Make("CargoJet1", UnitKind.Aircraft, 0); for (float t = 0; t <= 40; t += .1f) plane.Samples.Add(new Sample { T = t, Pos = new Vec3(0, 1500, 150 * t), Rot = Quat.Identity });
+        var crate = Make("Truck", UnitKind.Vehicle, 1); var dice = new Random(5); for (float t = 20; t <= 40; t += .1f) { float u = t - 20, fall = u < 1 ? 5 * u * u : 5 + 9 * (u - 1); crate.Samples.Add(new Sample { T = t, Pos = new Vec3((float)dice.NextDouble() - .5f, 1498 - fall, u < .5f ? 2982 : 2982 + 150 * (1 - (float)Math.Exp(-u)) + (float)Math.Sin(u * 9) * 6), Rot = Quat.Identity }); }
+        double Rough() { double s = 0; for (int i = 5; i < crate.Samples.Count - 1; i++) s += (crate.Samples[i - 1].Pos + crate.Samples[i + 1].Pos - crate.Samples[i].Pos * 2).Length; return s; } double before = Rough(); var all = Cargo.All(box); Check(all.Count == 1 && all[0].Carrier == plane && all[0].Airborne, "a crate that leaves an aircraft in the air is dropped cargo"); Cargo.Smooth(box); Check(Rough() < before * .5, $"it falls evenly ({before:0} before, {Rough():0} now)");
+    }
+
+    static void NewIn13()
+    {
+        // ---- sound ----
+        var tape = new SoundTape(44100, 1f); var wave = new float[44100 * 2 * 2]; for (int i = 0; i < 88200; i++) wave[2 * i] = wave[2 * i + 1] = (float)(0.5 * Math.Sin(i * 2 * Math.PI * 440 / 44100)); for (int i = 0; i < wave.Length; i += 2048) tape.Add(wave.Skip(i).Take(2048).ToArray(), 2);
+        Check(Math.Abs(tape.Seconds - 2.0) < 0.001, "the tape knows its length"); var cut = tape.Cut(24000, 9600, 48000); float bad = 0; for (int n = 0; n < 9600; n++) bad = Math.Max(bad, Math.Abs(cut[2 * n] / 32767f - (float)(0.5 * Math.Sin((24000 + n) * 2 * Math.PI * 440 / 48000)))); Check(bad < 0.003f, "sound at another rate is the same sound: " + bad);
+        Check(tape.Cut(96000 - 10, 100, 48000).Skip(60).All(s => s == 0), "after the end there is silence"); var six = new SoundTape(48000, 1f); six.Add(new float[] { 0, 0, 1, 0, 0, 0 }, 6); var mid = six.Cut(0, 1, 48000); Check(mid[0] == mid[1] && mid[0] > 5000, "the middle loudspeaker is heard on both sides");
+
+        // ---- Track Following ----
+        var jet = new Track { Kind = UnitKind.Aircraft, RemovedAt = 60 }; for (int i = 0; i <= 600; i++) { float t = i * .1f; jet.Samples.Add(new Sample { T = t, Pos = new Vec3((float)(2000 * Math.Sin(t * 0.1)), 1000 + 10 * t, (float)(2000 * Math.Cos(t * 0.1))), Rot = Quat.Identity }); }
+        Vec3 InPicture(View v, Vec3 p) => new Quat(-v.Turn.X, -v.Turn.Y, -v.Turn.Z, v.Turn.W).Rotate(p - v.At);
+        var a = new View { At = jet.At(10).Pos + new Vec3(-60, 15, -40), Lens = 50f, Turn = Quat.Identity }; a.Turn = Following.Same(a, Follow.Turn, jet, 10, 10).Turn; { var w = jet.At(10).Pos - a.At; double yaw = Math.Atan2(w.X, w.Z) + 0.15; a.Turn = new Quat(0, (float)Math.Sin(yaw / 2), 0, (float)Math.Cos(yaw / 2)); }
+        var first = InPicture(a, jet.At(10).Pos);
+        foreach (var how in new[] { Follow.Along, Follow.Turn })
+        {
+            var b = Following.Same(a, how, jet, 10, 20); bool same = true, near = true, soft = true; View was = a; for (int i = 0; i <= 200; i++) { float t = 10 + i * .05f; var v = Following.At(a, b, how, jet, 10, 20, t, i / 200f); var p = InPicture(v, jet.At(t).Pos); same &= Math.Abs(p.X / p.Z - first.X / first.Z) < 0.01 && Math.Abs(p.Y / p.Z - first.Y / first.Z) < 0.01; if (how == Follow.Along) near &= Math.Abs(p.Length - first.Length) < 1f; soft &= Vec3.Distance(v.At, was.At) < 15f && Quat.AngleDegrees(v.Turn, was.Turn) < (how == Follow.Turn ? 14f : 4f); was = v; }
+            Check(same, "the unit keeps its place in the picture, " + how); Check(near, "and its distance, " + how); Check(soft, "and nothing jumps, " + how); Check(how == Follow.Along || Vec3.Distance(b.At, a.At) < 0.01f, "turning only does not move the camera");
+            var ends = Following.At(a, b, how, jet, 10, 20, 10, 0f); Check(Vec3.Distance(ends.At, a.At) < 0.05f && Quat.AngleDegrees(ends.Turn, a.Turn) < 0.1f, "it starts where it was put, " + how);
+        }
+        var across = a; across.At = jet.At(20).Pos + new Vec3(60, 15, 40); float least = 1e9f; for (int i = 0; i <= 100; i++) least = Math.Min(least, Vec3.Distance(Following.At(a, across, Follow.Along, jet, 10, 20, 10 + i * .1f, i / 100f).At, jet.At(10 + i * .1f).Pos)); Check(least > 70f, "to the other side it goes around the aircraft: " + least);
+        var shot = new EditShot { From = 10, To = 20, PlanFrom = 10, PlanTo = 20, Camera = CameraKind.Free, View = a, Goal = across, Follow = Follow.Along, Tracked = 3, TrackFrom = 10, TrackTo = 20 }; var film = new Edit { Name = "x" }; film.Shots.Add(shot); var again = Edit.Read(film.Write()).Shots[0]; Check(again.Follow == Follow.Along && again.Tracked == 3 && again.TrackFrom == 10 && again.TrackTo == 20 && again.Goal != null, "Track Following is saved"); Check(Edit.Read(film.Write().Where(l => !l.StartsWith("track"))).Shots[0].Follow == Follow.Off, "older files sweep as before");
+        var mid1 = shot.Seen(4f, i => jet); var one = shot.Copy(); one.To = 14; one.Goal = mid1; one.TrackTo = 14; Check(Vec3.Distance(one.Seen(4f, i => jet).At, mid1.At) < 0.1f, "a split shot meets in the middle");
+
+        // ---- the views of Tactical ----
+        foreach (var gap in new[] { 50f, 900f, 40000f }) { var pts = new[] { new Vec3(-gap, 0, 0), new Vec3(gap, gap * .3f, 0) }; float far = Overview.Fit(pts, new Vec3(0, 0, 0), Quat.Identity, 45f, 16f / 9f, 0.54f, 0.56f); double x = gap / far / Math.Tan(22.5 * Math.PI / 180) / (16.0 / 9), y = gap * .3 / far / Math.Tan(22.5 * Math.PI / 180); Check(x <= 0.541 && y <= 0.561 && Math.Max(x / 0.54, y / 0.56) > 0.98, "both fit and fill the picture at " + gap); }
+
+        // ---- wreckage ----
+        var broken = new Track { Kind = UnitKind.Aircraft, DestroyedAt = 5, RemovedAt = 40 }; for (int i = 0; i <= 400; i++) { float t = i * .1f; broken.Samples.Add(new Sample { T = t, Pos = new Vec3(0, 3000 - (t > 5 ? 5 * (t - 5) * (t - 5) : 0), 200 * Math.Min(t, 8)), Rot = Quat.Identity }); }
+        var dice = new Random(4); for (int n = 0; n < 12; n++) { var way = new Vec3((float)dice.NextDouble() * 40 - 20, (float)dice.NextDouble() * 20 - 10, (float)dice.NextDouble() * 40 + 120); var piece = new Piece(); for (int i = 0; i <= 100; i++) { float t = 5 + i * .1f, d = t - 5; piece.Path.Samples.Add(new Sample { T = t, Pos = new Vec3(way.X * d, 3000 - 5 * d * d + way.Y * d, 1000 + way.Z * d), Rot = Quat.Identity }); } piece.Path.RemovedAt = 15; broken.Pieces.Add(piece); }
+        var field = broken.Debris; Check(field != null, "a broken aircraft has a field of pieces"); if (field != null) { int inside = 0, all = 0; foreach (float t in new[] { 7f, 9f, 11f }) { var aim = field.Aim(t, broken.At(t).Pos); foreach (var p in broken.Pieces) { all++; if (Vec3.Distance(p.Path.At(t).Pos, aim) < field.Across(t) * 0.62f) inside++; } } Check(inside > all * 0.85, "nearly all pieces are in the picture: " + inside + " of " + all); Check(field.Across(field.From) < 0.01f, "it opens up softly"); }
+        Check(new Track { Kind = UnitKind.Aircraft }.Debris == null, "an aircraft in one piece has none");
+
+        // ---- several angles ----
+        var weapon = new Track { Kind = UnitKind.Missile, RemovedAt = 30 }; for (int i = 0; i <= 200; i++) weapon.Samples.Add(new Sample { T = 10 + i * .1f, Pos = new Vec3(0, 1000, i * 30), Rot = Quat.Identity }); var hit = new BigEvent { Kind = Moment.Hit, T = 30, From = 27, To = 34, Subject = jet, Shot = new Shot { Weapon = weapon, Target = jet } };
+        foreach (var kind in new[] { CameraKind.Impact, CameraKind.TV, CameraKind.Chase }) { var ways = Encore.Angles(hit, kind, (k, t) => true); Check(ways.Count >= 4 && ways.Take(3).Select(c => (c.Camera, c.Subject, c.Framing.Turn)).Distinct().Count() == 3 && ways[0].Camera != kind, "three more angles that are not the first one: " + kind); }
+    }
+
+    static void DarkroomTests()
+    {
+        // A picture of plain grey comes out as the same grey, whatever the size and the number of passes.
+        foreach (var (iw, ih, w, h, n) in new[] { (320, 180, 320, 180, 1), (320, 180, 640, 360, 4), (320, 180, 640, 360, 8), (344, 144, 320, 180, 16), (320, 200, 160, 90, 2) })
+        {
+            var d = new Darkroom(iw, ih, w, h, n); var pic = new byte[iw * ih * 4]; for (int i = 0; i < pic.Length; i++) pic[i] = 120; for (int p = 0; p < n; p++) d.Add(pic, p); var o = new byte[w * h * 3 / 2]; d.Finish(o, new Grade(), 0);
+            int want = (int)Math.Round(16 + 219 * 120 / 255.0); bool ok = true; for (int i = 0; i < w * h; i++) ok &= Math.Abs(o[i] - want) <= 1; for (int i = w * h; i < o.Length; i++) ok &= Math.Abs(o[i] - 128) <= 1; Check(ok, "grey stays grey at " + w + " x " + h + " from " + n);
+            // And the next picture knows nothing of the one before.
+            Array.Clear(pic, 0, pic.Length); for (int p = 0; p < n; p++) d.Add(pic, p); d.Finish(o, new Grade(), 1); Check(o.Take(w * h).All(b => b <= 17), "black after grey is black");
+        }
+        // Lines finer than the pixels of the screen are there in a picture of twice the size, and are lost without the extra passes.
+        double Scene(double u) => ((int)Math.Floor(u * 2)) % 2 == 0 ? 0.0 : 1.0; double Contrast(int n)
+        {
+            var d = new Darkroom(320, 180, 640, 360, n); for (int p = 0; p < n; p++) { var (jx, _) = d.Offset(p); var pic = new byte[320 * 180 * 4]; for (int y = 0; y < 180; y++) for (int x = 0; x < 320; x++) { byte v = Srgb(Scene(x + 0.5 + jx + (n == 1 ? 0.25 : 0))); for (int c = 0; c < 3; c++) pic[(y * 320 + x) * 4 + c] = v; } d.Add(pic, p); }
+            var o = new byte[640 * 360 * 3 / 2]; d.Finish(o, new Grade(), 0); return Math.Abs(o[640 * 100 + 300] - o[640 * 100 + 301]);
+        }
+        Check(Contrast(16) > 90 && Contrast(4) > 150 && Contrast(1) < 5, "4K has more detail than the screen: " + Contrast(16) + " " + Contrast(4) + " " + Contrast(1));
+        { var d = new Darkroom(100, 100, 100, 100, 16); double sx = 0, sy = 0; var cells = new HashSet<int>(); for (int p = 0; p < 16; p++) { var (x, y) = d.Offset(p); sx += x; sy += y; cells.Add((int)((x + 0.5f) * 4) * 4 + (int)((y + 0.5f) * 4)); } Check(Math.Abs(sx) < 0.01 && Math.Abs(sy) < 0.01 && cells.Count == 16, "the passes cover a pixel evenly"); }
+        // Up stays up: the bottom row of the game is the last row of the film.
+        { var d = new Darkroom(64, 64, 64, 64, 1); var pic = new byte[64 * 64 * 4]; for (int x = 0; x < 64; x++) for (int c = 0; c < 4; c++) pic[x * 4 + c] = 255; d.Add(pic, 0); var o = new byte[64 * 96]; d.Finish(o, new Grade(), 0); Check(o[63 * 64 + 5] > 230 && o[5] < 20, "the picture is the right way up"); }
+        // Instruments: a half covering red on black and on white, and a line that only adds light.
+        { var black = new byte[] { Srgb(0.5), 0, 0, 0, 60, 60, 60, 0, 0, 0, 0, 0 }; var white = new byte[] { 255, Srgb(0.5), Srgb(0.5), 0, 255, 255, 255, 0, 255, 255, 255, 0 }; Check(Darkroom.Layer(black, white) && Math.Abs(black[3] - 127) <= 2 && black[7] <= 16 && black[7] > 0 && black[11] == 0, "how much instruments cover: " + black[3] + " " + black[7] + " " + black[11]); }
+        { var d = new Darkroom(64, 64, 64, 64, 1); var pic = new byte[64 * 64 * 4]; var over = new byte[64 * 64 * 4]; for (int i = 0; i < 64 * 64; i++) { pic[i * 4] = pic[i * 4 + 1] = pic[i * 4 + 2] = 200; if (i / 64 < 32) over[i * 4 + 3] = 255; } d.Add(pic, 0); var o = new byte[64 * 96]; d.Finish(o, new Grade(), 0, over); Check(o[60 * 64 + 9] < 20 && o[4 * 64 + 9] > 150, "instruments cover the picture"); }
+        { var d = new Darkroom(64, 36, 64, 36, 1); var pic = new byte[64 * 36 * 4]; for (int i = 0; i < pic.Length; i++) pic[i] = 200; d.Add(pic, 0); var o = new byte[64 * 54]; d.Finish(o, new Grade { Bars = 2.39f }, 0); Check(o[64 * 2 + 5] == 16 && o[64 * 18 + 5] > 150 && o[64 * 34 + 5] == 16, "black bars"); }
+        foreach (FilmLook l in Enum.GetValues(typeof(FilmLook))) { var d = new Darkroom(64, 36, 64, 36, 1); var pic = new byte[64 * 36 * 4]; for (int i = 0; i < pic.Length; i += 4) { pic[i] = (byte)(i / 40); pic[i + 1] = 90; pic[i + 2] = 160; } d.Add(pic, 0); var o = new byte[64 * 54]; d.Finish(o, new Grade { Look = l, Glow = 1f, Grain = 1f, Corners = 1f, Exposure = 1f, Contrast = 1f, Saturation = -1f, Warmth = 1f }, 3); Check(o.Take(64 * 36).All(b => b >= 16 && b <= 235), "look " + l + " stays in range"); }
+        var s = new Shutter { Fps = 60, Passes = 8, Open = 0.5f }; double before = -1; bool rising = true; for (int f = 0; f < 3; f++) for (int p = 0; p < 8; p++) { rising &= s.At(f, p) > before; before = s.At(f, p); } Check(rising && Math.Abs(s.At(2, 7) - s.At(2, 0) - 7 / 8.0 * 0.5 / 60) < 1e-9, "the shutter opens for half of the time");
+    }
+
     static void Check(bool ok, string what) { if (ok) passed++; else { failed++; Console.WriteLine("FAIL  " + what); } }
     static void Near(double a, double b, double tol, string what) => Check(Math.Abs(a - b) <= tol, what + $" (got {a:0.####}, wanted {b:0.####})");
 
@@ -65,7 +156,7 @@ static class Tests
     }
 
     static int Main()
-    {
+    { DarkroomTests(); NewIn13(); AirIn13();
         // Attitude signs match Tacview's (nose up +, right roll +, clockwise heading).
         Euler(20, 270, 0).ToAttitude(out var p, out var r, out var h); Near(p, 20, .01, "pitch"); Near(r, 0, .01, "roll"); Near(h, 270, .01, "heading");
         Euler(10, 45, 60).ToAttitude(out p, out r, out h); Near(p, 10, .01, "pitch 2"); Near(r, 60, .01, "roll right"); Near(h, 45, .01, "heading 2");

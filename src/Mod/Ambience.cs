@@ -69,13 +69,13 @@ namespace Debrief
         /// <param name="inside">In a cockpit, where none of this is heard.</param>
         public void Show(float t, float volume, Vector3 origin, Vector3 ear, Vector3 speed, bool inside)
         {
-            float outside = inside ? 0f : volume, dt = Mathf.Min(Time.unscaledDeltaTime, 0.1f);
+            float outside = inside ? 0f : volume, dt = Mathf.Min(Pulse.Delta, 0.1f);
             var air = GameBridge.Wind; float high = ear.y - origin.y, thin = Mathf.Exp(-Mathf.Max(0f, high) / 9000f), rush = Mathf.Clamp01((speed - air).magnitude / 340f);
             // A camera that moves is in a stream of air, as the game does it for its own outside cameras. One that stands still only hears a breeze.
             if (wind != null) { gust = Mathf.MoveTowards(gust, Mathf.Clamp01((rush - 0.03f) * 1.03f) * thin, dt * 0.8f); Set(wind, Mathf.Sqrt(gust) * outside, gust * 0.5f + 0.5f); }
             still = Mathf.MoveTowards(still, (0.6f + Mathf.Clamp(air.magnitude * 0.03f, 0f, 0.4f)) * thin * Mathf.Clamp01(1f - rush * 3f), dt * 0.3f);
             Set(calm, still * (0.6f + 0.8f * Mathf.PerlinNoise(t * 0.12f, 4.2f)) * outside, 0.95f + 0.15f * Mathf.PerlinNoise(t * 0.08f, 2.6f));
-            float real = Time.unscaledTime; if (real - lookedAt > 0.5f || (ear - origin - lastLook).sqrMagnitude > 400f && real - lookedAt > 0.1f) { lookedAt = real; lastLook = ear - origin; wished = Shore(ear - origin, origin, out wishedOpen); }
+            float real = Pulse.Now; if (real - lookedAt > 0.5f || (ear - origin - lastLook).sqrMagnitude > 400f && real - lookedAt > 0.1f) { lookedAt = real; lastLook = ear - origin; wished = Shore(ear - origin, origin, out wishedOpen); }
             lap = Mathf.MoveTowards(lap, wished, dt * 0.6f); open = Mathf.MoveTowards(open, wishedOpen, dt * 0.4f);
             if (recorded)
             {

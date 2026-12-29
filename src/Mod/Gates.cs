@@ -78,7 +78,7 @@ namespace Debrief
             if (!heard) { if (motor != null && motor.isPlaying) motor.Stop(); return; }
             if (motor == null) { motor = speaker("Hangar door"); motor.loop = true; motor.spatialBlend = 1f; motor.minDistance = 14f; motor.maxDistance = 300f; motor.rolloffMode = AudioRolloffMode.Logarithmic; motor.outputAudioMixerGroup = GameBridge.Mixer(false); }
             if (motor.clip != loud.Moves) { motor.Stop(); motor.clip = loud.Moves; }
-            motor.transform.position = loud.Spot.position; motor.volume = Mathf.MoveTowards(motor.volume, Mathf.Clamp01(Mathf.Max(0.5f, loud.Loud) * Mathf.Clamp01(swift * 1.5f)) * volume, Time.unscaledDeltaTime * 3f); motor.pitch = Mathf.Clamp(pace, 0.4f, 1.6f) * (loud.ByPace ? Mathf.Lerp(loud.Low, loud.High, Mathf.Clamp01(swift)) : 1f); if (!motor.isPlaying) motor.Play();
+            motor.transform.position = loud.Spot.position; motor.volume = Mathf.MoveTowards(motor.volume, Mathf.Clamp01(Mathf.Max(0.5f, loud.Loud) * Mathf.Clamp01(swift * 1.5f)) * volume, Pulse.Delta * 3f); motor.pitch = Mathf.Clamp(pace, 0.4f, 1.6f) * (loud.ByPace ? Mathf.Lerp(loud.Low, loud.High, Mathf.Clamp01(swift)) : 1f); if (!motor.isPlaying) motor.Play();
         }
 
         /// <summary>The hangars of the map go on belonging to the match behind the replay, so they have to look as they did.</summary>

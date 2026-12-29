@@ -6,7 +6,8 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 
 | Version | Date (US Eastern) | Recording format | Main change | Result in the game |
 | --- | --- | --- | --- | --- |
-| 0.12.0 | 29 Dec 2026 | 12 | An editor that is easier to follow and harder to break, bay doors and cargo ramps, steady formations in multiplayer, steadier sound, film moves removed | Not yet tested by a player |
+| 0.13.0 | 29 Dec 2026 | 12 | Renders cinematics to MP4 videos with effects of their own, Track Following, own views and 3D symbols in Tactical, search for units | Not yet tested by a player |
+| 0.12.0 | 29 Dec 2026 | 12 | An editor that is easier to follow and harder to break, bay doors and cargo ramps, steady formations in multiplayer, steadier sound, film moves removed | Passed all 12 checks; altitude units overprinted in Nose, dropped cargo jittered and had no parachute, the crash view showed one piece of the wreck only, the CI-22's engine was quiet, the glide had few uses |
 | 0.11.0 | 28 Dec 2026 | 11 | A first editor for films of your own, custom cameras in the director, air brakes and wings that move in every picture, a TV camera that gives up on a blocked view | Mostly passed; a stray key closed the editor's film, the glide was confusing, film moves were too jerky to keep, distant explosions looked bad in Nose, sounds cut in and out, formations trembled in multiplayer, wingtip trails left the tips of swing wings, the C-75's cargo doors stood still |
 | 0.10.0 | 28 Dec 2026 | 11 | Cameras of your own that stay fixed to an aircraft, smooth large battles, smaller files, kills visible from far away, all selected targets shown, swing wings and air brakes | Mostly passed, large battles were far smoother; air brakes and wings moved in visible steps, a chase-like view although Chase was off, the TV camera stared at a hill for seconds, the T/A-30's back screen was half hidden, distant kills looked bad outside Nose, film moves still felt unpolished |
 | 0.9.3 | 28 Dec 2026 | 10 | Cockpit voice, missiles that end where they hit, breathing in Cockpit, marked target in Nose, lasers recorded | Passed, also in a multiplayer match, except the VT-7's back seat, which still had no screen; air brakes snapped open, wings did not swing, distant kills showed almost no fire, freezes and a TV camera below the ground in a very large battle |
@@ -40,6 +41,24 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 **Sharing recordings:** a version opens its own recording format and all older ones, but not newer ones. Everyone watching a recording should have the version that made it, or a later one.
 
 ## Versions
+
+### 0.13.0
+Recordings keep their format, so nothing changes for the ones you have.
+
+- **Added:** a renderer. It turns a cinematic into an MP4 video with sound, from the editor or from the main menu. Sizes from 720p to 4K, 24, 30 or 60 pictures per second, four qualities, six looks, and sliders for motion blur, background blur, glow, grain, dark corners, brightness, contrast, color and warmth. It says how long it will take, lets you choose the folder, and can be stopped. Every picture is made from several passes, which gives real motion blur and smooth edges.
+- **Added, only in videos:** vapor that lies on the wings in torn sheets, ropes from the wing roots, thin lines behind the wing tips, and a disc-shaped cloud with a sharp rear edge near the speed of sound. They replace the game's own vapor. Smoke is blown back, pressed down and rolled up when an aircraft flies through it. Hot air over the ground can be switched on, and textures are finer.
+- **Changed:** edits are now called cinematics and have a page of their own in the Debrief menu. Old ones are moved along.
+- **Changed:** "Make the camera glide" is now "Track Following". It works from every camera and can stay with something that moves: beside it, or turning with it. The old glide from one place to another is still there for landscapes.
+- **Changed:** Tactical only has the free and the chase camera, and five views with symbols: Dogfight, Top down, Whole fight, Missile shot and Altitude. The director stays in Cinematic.
+- **Added:** aircraft within 15 nautical miles of the camera are small 3D models in Tactical when they are too far away to be seen. They show which way each one flies, and disappear up close.
+- **Added:** the director can show hits, crashes and ejections again from two to four angles in all. Off by default, under "Camera & director".
+- **Added:** a search box above the list of units.
+- **Added:** parachutes on dropped cargo, and cargo in the hold before it leaves.
+- **Fixed:** dropped cargo jumped back and forth. It now falls evenly, also in recordings that you already have.
+- **Fixed:** after a crash or a hit in the air, the camera opens up to the whole field of wreckage and follows its middle.
+- **Fixed:** slow motion on hits only worked while riding a missile. It now works for every kill that is in the picture.
+- **Fixed:** the unit beside the altitude in Nose and Cockpit was covered by the scale.
+- **Changed:** the CI-22's engine and propeller are louder.
 
 ### 0.12.0
 Recordings have a new format, so a recording made with this version needs this version or a later one.

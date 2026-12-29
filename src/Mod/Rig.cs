@@ -16,7 +16,7 @@ namespace Debrief
         private struct Surface { public Transform T, Upper, Lower; public Quaternion Rest, SplitRest; public float Pitch, Roll, Yaw, Servo, MaxSplit, YawSplit; public bool Flap, Locks; }
         private struct Burner { public Renderer Flame, Glow; public Material Metal; public float From, To, FlameBright, GlowBright, Heat; }
         private struct Smoke { public ParticleSystem System; public Transform Nozzle; public Func<Track, SmokePlan> Plan; }
-        private struct SmokePlan { public float Rate, Gap; public bool Attached, Carried, Swept, Shimmers, Hollow; public Func<float, float, Plume.Puff> Emit; }
+        private struct SmokePlan { public float Rate, Gap; public bool Attached, Carried, Swept, Shimmers, Hollow; public Filming.Veil Veil; public Func<float, float, Plume.Puff> Emit; }
         private struct Limb { public string Name; public bool Main; public Transform T; public Vector3 Pos; public Quaternion Rest; public Renderer[] Skin, Lost; public bool[] LostOn; public Piece Story; }
         private struct Glow { public Light Light; public float From, To; }
         private struct Wheel { public Transform T; public Quaternion Rest; public float Radius; }
@@ -616,7 +616,7 @@ namespace Debrief
                         if (!(o is Transform at)) continue;
                         // One effect feeds several places on the aircraft; each gets its own copy.
                         var own = copies++ == 0 ? source : UnityEngine.Object.Instantiate(source, source.transform.parent);
-                        smokes.Add(new Smoke { System = own, Nozzle = at, Plan = k => new SmokePlan { Rate = transonic ? rate * 2f : rate, Attached = local, Carried = !local, Swept = local, Hollow = transonic,
+                        smokes.Add(new Smoke { System = own, Nozzle = at, Plan = k => new SmokePlan { Rate = transonic ? rate * 2f : rate, Attached = local, Carried = !local, Swept = local, Hollow = transonic, Veil = contrail ? Filming.Veil.None : transonic ? Filming.Veil.Cone : Filming.Veil.Wing,
                             // The cone is a thin skin of small puffs. With the large ones it was a ball around the whole aircraft.
                             Emit = (t, chance) => { var puff = Plume.Puff.Of((Wet(k, t) + Wet(k, t - 0.2f) + Wet(k, t - 0.4f)) / 3f * (transonic ? solid * 1.5f : solid)); if (transonic) puff.Size = big * (0.4f + 0.12f * chance); return puff; } } });
                     }
@@ -720,18 +720,27 @@ namespace Debrief
             foreach (var (p, n, plan) in ready)
             {
                 if (plan.Rate <= 0.01f) continue;
+                if (plan.Shimmers) Shimmer = p;   // the one of a real copy, because the pattern itself goes away again
                 var reach = plan.Attached || plan.Carried ? rig.ReachOf(n, copy, track) : null;   // before the plume moves anything
-                rig.plumes.Add(new Plume(p, n, copy, air, track, plan.Rate, plan.Attached, plan.Carried, plan.Emit, plan.Swept, plan.Gap) { Shimmers = plan.Shimmers, Hollow = plan.Hollow, Reach = reach });
+                rig.plumes.Add(new Plume(p, n, copy, air, track, plan.Rate, plan.Attached, plan.Carried, plan.Emit, plan.Swept, plan.Gap) { Shimmers = plan.Shimmers, Hollow = plan.Hollow, Reach = reach, Veil = plan.Veil }); rig.HasVapor |= plan.Veil != Filming.Veil.None;
             }
             return rig;
         }
 
         /// <summary>Smoke and vapor. Called also after the unit itself is gone, because smoke hangs in the air.</summary>
-        public void Drift(float t, Vector3 origin, bool on) { foreach (var p in plumes) if (on) p.Show(t, origin); else p.Hide(); }
+        public void Drift(float t, Vector3 origin, bool on) { foreach (var p in plumes) if (on && !Filming.Hides(p.Veil)) p.Show(t, origin); else p.Hide(); }
+        /// <summary>Whether the game itself draws vapor on it. Then a video may show better vapor.</summary>
+        public bool HasVapor { get; private set; }
+        /// <summary>How far its wings are swept back, 0 to 1. Always 0 when they cannot.</summary>
+        public float SweepAt { get; private set; }
+        /// <summary>Whether this is part of something that hangs on it.</summary>
+        public bool IsStore(Renderer r) { foreach (var w in weapons) if (w != null && r.transform.IsChildOf(w.transform)) return true; return false; }
+        /// <summary>One of the game's effects of shimmering air, to make others from.</summary>
+        public static ParticleSystem Shimmer;
 
         public void Pose(Track track, float t, Vector3 origin)
         {
-            Break(t, origin); if (swings.Count > 0) Sweep(track, t); if (bays.Count > 0) OpenBays(t); foreach (var l in lasers) l.Show(track, t, origin);
+            Break(t, origin); if (swings.Count > 0) { Sweep(track, t); SweepAt = Swept(track, t); } if (bays.Count > 0) OpenBays(t); foreach (var l in lasers) l.Show(track, t, origin);
             for (int i = 0; i < weapons.Count; i++)
                 if (weapons[i] != null) { bool there = !track.IsSpent(i, t); if (weapons[i].activeSelf != there) weapons[i].SetActive(there); }
             foreach (var s in spins) s.T.localRotation = s.Rest * Quaternion.AngleAxis(Mathf.Repeat(t * s.Speed, 360f), s.Axis);

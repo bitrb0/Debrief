@@ -134,6 +134,9 @@ namespace Debrief.Core
         public readonly List<KeyValuePair<float, byte[]>> Doors = new List<KeyValuePair<float, byte[]>>();
 
         public readonly List<Piece> Pieces = new List<Piece>();
+        private Debris debris; private bool looked;
+        /// <summary>Its pieces as one picture, or nothing when it did not break up. Worked out when somebody asks for the first time.</summary>
+        public Debris Debris { get { if (!looked) { debris = Debris.Of(this); looked = true; } return debris; } }
         /// <summary>By the number of the turret. Empty for recordings from before 0.7.9.</summary>
         public readonly Dictionary<int, List<Turned>> Turrets = new Dictionary<int, List<Turned>>();
         /// <summary>In order of time. Empty for recordings from before 0.7.9.</summary>

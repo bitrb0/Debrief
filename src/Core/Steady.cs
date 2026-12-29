@@ -59,7 +59,7 @@ namespace Debrief.Core
         }
 
         private static Vec3 Across(Vec3 v, Vec3 way) => v - way * Vec3.Dot(v, way);
-        private static Vec3 Cross(Vec3 a, Vec3 b) => new Vec3(a.Y * b.Z - a.Z * b.Y, a.Z * b.X - a.X * b.Z, a.X * b.Y - a.Y * b.X);
+        private static Vec3 Cross(Vec3 a, Vec3 b) => Vec3.Cross(a, b);
         /// <summary>How far one direction has to turn around an axis to become another, -180 to 180 degrees.</summary>
         private static float Turn(Vec3 from, Vec3 to, Vec3 axis) => (float)(Math.Atan2(Vec3.Dot(Cross(from, to), axis), Vec3.Dot(from, to)) * 180 / Math.PI);
         public static Vec3 Spun(Vec3 v, Vec3 axis, float degrees) { double r = degrees * Math.PI / 180; return v * (float)Math.Cos(r) + Cross(axis, v) * (float)Math.Sin(r) + axis * (Vec3.Dot(axis, v) * (float)(1 - Math.Cos(r))); }

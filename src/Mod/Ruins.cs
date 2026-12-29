@@ -91,7 +91,7 @@ namespace Debrief
                 {
                     if (down != s.Down) { s.Down = down; Stand(s, !down); if (s.Wreck != null) s.Wreck.SetActive(down); if (!down) { foreach (var d in s.Dust) d.Hide(); foreach (var c in s.Chunks) if (c.T != null) c.T.gameObject.SetActive(false); s.Quiet = false; if (s.Sinks && s.Live != null) s.Live.transform.position = s.At + world.position; continue; } foreach (var c in s.Chunks) if (c.T != null) c.T.gameObject.SetActive(true); }
                     float age = t - s.From;
-                    if (!s.Built) { if (watch.Elapsed.TotalMilliseconds > 3.0 && age > 0.2f) continue; s.Built = true; Build(s, eye); }
+                    if (!s.Built) { if (!Pulse.Rendering && watch.Elapsed.TotalMilliseconds > 3.0 && age > 0.2f) continue; s.Built = true; Build(s, eye); }
                     if (s.Quiet && age > 60f) continue;
                     Pose(s, age, t); s.Quiet = age > 60f;
                 }

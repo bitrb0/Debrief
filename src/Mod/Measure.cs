@@ -6,7 +6,7 @@ namespace Debrief
     internal static class Measure
     {
         private static float asked = -9f; private static bool imperial = true;
-        public static bool Imperial { get { if (Mathf.Abs(Time.unscaledTime - asked) > 1f) { asked = Time.unscaledTime; imperial = GameBridge.ImperialUnits ?? true; } return imperial; } }
+        public static bool Imperial { get { if (Mathf.Abs(Pulse.Now - asked) > 1f) { asked = Pulse.Now; imperial = GameBridge.ImperialUnits ?? true; } return imperial; } }
 
         public static float Fast(float ms) => ms * (Imperial ? 1.94384f : 3.6f);
         public static string FastName => Imperial ? "KT" : "KM/H";

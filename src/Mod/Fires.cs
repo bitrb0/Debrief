@@ -35,7 +35,7 @@ namespace Debrief
         private readonly Transform world;
         private readonly Vector3 wind = GameBridge.Wind;
         private readonly System.Diagnostics.Stopwatch watch = new System.Diagnostics.Stopwatch(); private double budget; private float before = float.NaN;
-        private bool Late() => watch.Elapsed.TotalMilliseconds > budget;
+        private bool Late() => !Pulse.Rendering && watch.Elapsed.TotalMilliseconds > budget;
 
         public Fires(Recording rec, Puppets puppets, Transform world)
         {

@@ -13,7 +13,17 @@ namespace Debrief
     /// </summary>
     internal sealed partial class Theater
     {
-        private static string EditsFolder => Path.Combine(Plugin.Folder, "Edits");
+        // Until 0.12.0 they were called edits, and lay in a folder of that name.
+        private static bool foldersMoved;
+        private static string EditsFolder
+        {
+            get
+            {
+                string now = Path.Combine(Plugin.Folder, "Cinematics"), was = Path.Combine(Plugin.Folder, "Edits");
+                if (!foldersMoved) { foldersMoved = true; try { if (Directory.Exists(was)) { if (!Directory.Exists(now)) Directory.Move(was, now); else foreach (var f in Directory.GetFiles(was, "*" + Edit.Extension)) { string to = Path.Combine(now, Path.GetFileName(f)); if (!File.Exists(to)) File.Move(f, to); } } } catch (Exception e) { Plugin.Log.LogWarning("The folder with the cinematics could not be renamed: " + e.Message); } }
+                return now;
+            }
+        }
         private sealed class EditFile { public string Path; public Edit Edit; public string Trouble; public FileRow Recording; }
         private List<EditFile> edits = new List<EditFile>();
 
@@ -30,9 +40,9 @@ namespace Debrief
         private bool Held()
         {
             if (!rolling || editing && !playing) return false;
-            Tip(editing ? "The film is playing. Press Space to stop it, then choose a camera." : "An edit is playing. Press O to change it, or \"Leave the edit\" to look around by yourself."); return true;
+            Tip(editing ? "The cinematic is playing. Press Space to stop it, then choose a camera." : "A cinematic is playing. Press O to change it, or \"Leave it\" to look around by yourself."); return true;
         }
-        private void Tip(string s) { message = s; shutAt = Time.unscaledTime; mouseMovedAt = Time.unscaledTime; }
+        private void Tip(string s) { message = s; shutAt = Pulse.Now; mouseMovedAt = Pulse.Now; }
 
         /// <summary>Whoever takes a camera in hand stops the film where it is. In the editor that is the beginning of a new camera for the shot.</summary>
         private void Hands()
@@ -42,12 +52,18 @@ namespace Debrief
         }
         /// <summary>What the player flies the camera for: 1 a new camera for the shot, 2 where the camera should be at its end. 0 nothing.</summary>
         private int seeking, backOnly = -1; private float backTo;
-        private void Back() { seeking = 0; director = false; if (edit != null && edit.Shots.Count > 0) { playing = false; Roll(backTo, backOnly < edit.Shots.Count ? backOnly : -1); picked = rolled; } }
+        private void Back() { seeking = 0; draft = null; director = false; if (edit != null && edit.Shots.Count > 0) { playing = false; Roll(backTo, backOnly < edit.Shots.Count ? backOnly : -1); picked = rolled; } }
 
         private void Leaves() { if (!rolling) return; rolling = playing = false; seeking = 0; rig.ShotFrom = rig.ShotTo = float.NaN; if (rig.Kind == CameraKind.Free) rig.StartFree(); Tip("This is the whole recording again. O opens the editor."); }
 
         /// <summary>Between the two looks. Tactical has no film.</summary>
-        private void Mode(bool film) { if (Held()) return; if (!film) { if (editing) ToggleEditor(); rolling = false; seeking = 0; rig.ShotFrom = rig.ShotTo = float.NaN; } Settings.Cinematic.Value = film; }
+        private void Mode(bool film)
+        {
+            if (Held()) return; if (!film && Film) { directed = director; camera = rig.Kind; if (director) Hands(); if (!Plainly(rig.Kind)) { rig.Kind = CameraKind.Chase; rig.ResetView(); } }
+            if (film && !Film) { tactic = Tactic.None; rig.Overview = false; if (directed) director = true; else if (rig.Kind == CameraKind.Chase && !Plainly(camera) && camera != CameraKind.Mount) { rig.Kind = camera; rig.ResetView(); } directed = false; }
+            if (!film) { if (editing) ToggleEditor(); rolling = false; seeking = 0; rig.ShotFrom = rig.ShotTo = float.NaN; } Settings.Cinematic.Value = film;
+        }
+        private bool directed; private CameraKind camera = CameraKind.Chase;   // how Cinematic was left
 
         // ---- taking back ----
 
@@ -88,26 +104,26 @@ namespace Debrief
         private void Renamed(string from, string to)
         {
             if (from == to) return;
-            foreach (var (path, e) in AllEdits().ToList()) if (string.Equals(e.Recording, from, StringComparison.OrdinalIgnoreCase)) try { e.Recording = to; e.Save(path); } catch (Exception x) { Plugin.Log.LogWarning("An edit still has the old name of its recording: " + x.Message); }
+            foreach (var (path, e) in AllEdits().ToList()) if (string.Equals(e.Recording, from, StringComparison.OrdinalIgnoreCase)) try { e.Recording = to; e.Save(path); } catch (Exception x) { Plugin.Log.LogWarning("A cinematic still has the old name of its recording: " + x.Message); }
         }
 
         private void KeepEdit(bool now = false)
         {
-            if (!dirty || edit == null || !now && Time.unscaledTime - savedAt < 2f) return;
-            dirty = false; savedAt = Time.unscaledTime; if (edit.Shots.Count == 0 && !File.Exists(editPath)) return;
-            try { edit.Version = Plugin.Version; edit.Save(editPath); } catch (Exception e) { message = "Could not save the edit: " + e.Message; Plugin.Log.LogWarning(message); }
+            if (!dirty || edit == null || !now && Pulse.Now - savedAt < 2f) return;
+            dirty = false; savedAt = Pulse.Now; if (edit.Shots.Count == 0 && !File.Exists(editPath)) return;
+            try { edit.Version = Plugin.Version; edit.Save(editPath); } catch (Exception e) { message = "Could not save the cinematic: " + e.Message; Plugin.Log.LogWarning(message); }
         }
 
         private static string FreeEdit(string name)
         {
-            name = Recorder.Safe(name).Trim().TrimEnd('.').Trim(); if (name == "") name = "Edit"; string path = Path.Combine(EditsFolder, name + Edit.Extension);
+            name = Recorder.Safe(name).Trim().TrimEnd('.').Trim(); if (name == "") name = "Cinematic"; string path = Path.Combine(EditsFolder, name + Edit.Extension);
             for (int n = 2; File.Exists(path); n++) path = Path.Combine(EditsFolder, name + " " + n + Edit.Extension); return path;
         }
 
         private string recordingTitle = "";
         private void NewEdit()
         {
-            KeepEdit(true); editPath = FreeEdit("Edit of " + (rec.Mission != "" ? rec.Mission : "a battle"));
+            KeepEdit(true); editPath = FreeEdit((rec.Mission != "" ? rec.Mission : "Battle") + " cinematic");
             edit = new Edit { Name = Path.GetFileNameWithoutExtension(editPath), Recording = recordingTitle, Print = Edit.PrintOf(rec), Version = Plugin.Version }; picked = only = -1; rolling = false; dirty = false; undo.Clear(); seeking = 0;
         }
         private void OpenEdit(EditFile f) { KeepEdit(true); edit = f.Edit; editPath = f.Path; picked = edit.Shots.Count > 0 ? 0 : -1; only = -1; rolling = editNaming = editList = false; dirty = false; undo.Clear(); seeking = 0; }
@@ -124,21 +140,21 @@ namespace Debrief
         /// <summary>From the list of recordings: opens the recording and plays the film.</summary>
         private void PlayEdit(EditFile f)
         {
-            f.Recording = RecordingOf(f.Edit); if (f.Recording == null) { message = "The recording of this edit is gone: " + f.Edit.Recording; return; }
+            f.Recording = RecordingOf(f.Edit); if (f.Recording == null) { message = "The recording of this cinematic is gone: " + f.Edit.Recording; return; }
             Watch(f.Recording); waiting = loading != null || launch != null ? f : null;
         }
         private FileRow RecordingOf(Edit e) => files.FirstOrDefault(r => r.Map != null && string.Equals(r.Title, e.Recording, StringComparison.OrdinalIgnoreCase));
 
         private void StartWaiting()
         {
-            var f = waiting; waiting = null; if (f == null) return;
-            if (f.Edit.Print != Edit.PrintOf(rec)) { message = "This edit was made with another recording, so it does not play with this one."; return; }
-            OpenEdit(f); Settings.Cinematic.Value = true; Roll(0f); playing = true;
+            var f = waiting; waiting = null; if (f == null) { renderWaiting = false; return; }
+            if (f.Edit.Print != Edit.PrintOf(rec)) { message = "This cinematic was made with another recording, so it does not play with this one."; return; }
+            OpenEdit(f); Settings.Cinematic.Value = true; if (renderWaiting) { renderWaiting = false; Begin(); return; } Roll(0f); playing = true;
         }
 
         // ---- playing ----
 
-        private void Roll(float film, int shot = -1) { if (edit == null || edit.Shots.Count == 0) return; director = false; rolling = true; seeking = 0; only = shot; rolled = -1; roll = film; reverse = false; Roll(); jumpedAt = Time.unscaledTime; }
+        private void Roll(float film, int shot = -1) { if (edit == null || edit.Shots.Count == 0) return; director = false; rolling = true; seeking = 0; only = shot; rolled = -1; roll = film; reverse = false; Roll(); jumpedAt = Pulse.Now; }
         private float RollFrom => only >= 0 ? edit.Start(only) : 0f;
         private float RollTo => only >= 0 ? edit.Start(only) + edit.Shots[only].Length : edit.Length;
         private Track UnitOf(int i) => i >= 0 && i < rec.Tracks.Count ? rec.Tracks[i] : null;
@@ -159,10 +175,10 @@ namespace Debrief
             var (i, into) = edit.At(roll); if (only >= 0 && i != only) { into = roll < RollTo - 0.001f ? 0f : edit.Shots[only].Length; i = only; } var s = edit.Shots[i];
             if (i != rolled)
             {
-                rolled = i; rolledCut = CutOf(s); jumpedAt = Time.unscaledTime; rig.ShotFrom = float.NaN; if (rolledCut.Subject != null) anchor = rolledCut.Subject;
+                rolled = i; rolledCut = CutOf(s); jumpedAt = Pulse.Now; rig.ShotFrom = float.NaN; if (rolledCut.Subject != null) anchor = rolledCut.Subject;
             }
             time = Mathf.Clamp(s.Time(into), 0f, rec.Duration); Show(rolledCut); rig.View(s.Yaw, s.Pitch, s.Zoom);
-            if (!(s.View is View from)) return; var v = s.Goal is View to ? Core.View.Between(from, to, s.Length > 0f ? into / s.Length : 0f) : from;
+            if (s.View == null) return; var v = s.Seen(into, UnitOf);
             if (s.Camera == CameraKind.Free) rig.Hold(U.V(v.At), U.Q(v.Turn), v.Lens); else if (s.Camera == CameraKind.Mount) rig.Fix(U.V(v.At), U.Q(v.Turn), v.Lens);
         }
         private Cut rolledCut;
@@ -181,7 +197,7 @@ namespace Debrief
         /// <summary>Takes over the camera that is on the screen now.</summary>
         private void Take(EditShot s)
         {
-            s.Camera = rig.Kind; s.Unit = rig.Subject != null ? rec.Tracks.IndexOf(rig.Subject) : -1; s.Look = -1; s.Named = ""; s.Together = false; s.Goal = null; s.View = See(); s.PlanFrom = s.From; s.PlanTo = s.To;
+            s.Camera = rig.Kind; s.Unit = rig.Subject != null ? rec.Tracks.IndexOf(rig.Subject) : -1; s.Look = -1; s.Named = ""; s.Together = false; s.Goal = null; s.Follow = Core.Follow.Off; s.View = See(); s.PlanFrom = s.From; s.PlanTo = s.To;
             (s.Yaw, s.Pitch, s.Zoom) = rig.Viewed; if (s.Camera == CameraKind.Free || s.Camera == CameraKind.Mount) { s.Yaw = s.Pitch = 0f; s.Zoom = 1f; }
             if (s.Camera == CameraKind.Mount && mountNow != null && !director) s.Named = mountNow.Name; if (LookedAt is Track l) s.Look = rec.Tracks.IndexOf(l);
             // When a missile arrives in this moment, the picture is that of the impact camera.
@@ -201,7 +217,7 @@ namespace Debrief
             else if (director && cutNow >= 0 && cutNow < cuts.Count)
             {
                 // The whole shot of the director, exactly as it planned it.
-                var c = Swapped(cuts[cutNow]); s.From = c.Start; s.To = Mathf.Max(c.Start + 1f, c.End); Take(s); s.Camera = c.Camera; s.Unit = rec.Tracks.IndexOf(c.Subject); s.Look = c.Look != null ? rec.Tracks.IndexOf(c.Look) : -1; s.Together = c.Group != null; s.Named = c.Own != null ? c.Own.Name : "";
+                var c = again != null ? angles[round - 1] : Swapped(cuts[cutNow]); s.From = c.Start; s.To = Mathf.Max(c.Start + 1f, c.End); Take(s); s.Camera = c.Camera; s.Unit = rec.Tracks.IndexOf(c.Subject); s.Look = c.Look != null ? rec.Tracks.IndexOf(c.Look) : -1; s.Together = c.Group != null; s.Named = c.Own != null ? c.Own.Name : "";
                 if (c.Shot != null && (c.Camera == CameraKind.Impact || c.Camera == CameraKind.TV)) s.Unit = rec.Tracks.IndexOf(c.Shot.Weapon);
             }
             else Take(s);
@@ -234,15 +250,16 @@ namespace Debrief
             }
             else { Write(new Rect(x, y + 3, w - 40, 28), edit.Name, title, Color.white); if (SignButton(new Rect(x + w - 32, y, 32, 32), "cross")) { ToggleEditor(); return; } }
             y += 40; float a = x;
-            if (Button(Say(Next(ref a, 62), "Starts a new, empty edit. This one is kept."), "New")) { NewEdit(); return; }
-            if (Button(Say(Next(ref a, 70), "Shows the other edits of this recording."), "Open", editList)) { KeepEdit(true); ListEdits(); editList = !editList; editHelp = false; editScroll = 0; return; }
-            if (Button(Say(Next(ref a, 86), "Gives this edit another name."), "Rename")) { editNaming = editFocus = true; editName = edit.Name; }
-            if (Button(Say(Next(ref a, 72), "Takes back the last change. Also Ctrl+Z."), "Undo") && CanUndo) { Undo(); return; }
-            if (Button(Say(Next(ref a, 72), "How to make an edit, step by step."), "Help", editHelp)) { editHelp = !editHelp; editList = false; return; }
+            if (Button(Say(Next(ref a, 52), "Starts a new, empty cinematic. This one is kept."), "New")) { NewEdit(); return; }
+            if (Press(Say(Next(ref a, 78), "Makes a video file (MP4) out of this cinematic."), "Render", Skin.Primary)) { if (edit.Shots.Count == 0) Tip("Add a shot first."); else ChooseRender(null); return; }
+            if (Button(Say(Next(ref a, 58), "Shows the other cinematics of this recording."), "Open", editList)) { KeepEdit(true); ListEdits(); editList = !editList; editHelp = false; editScroll = 0; return; }
+            if (Button(Say(Next(ref a, 76), "Gives this cinematic another name."), "Rename")) { editNaming = editFocus = true; editName = edit.Name; }
+            if (Button(Say(Next(ref a, 58), "Takes back the last change. Also Ctrl+Z."), "Undo") && CanUndo) { Undo(); return; }
+            if (Button(Say(Next(ref a, 54), "How to make a cinematic, step by step."), "Help", editHelp)) { editHelp = !editHelp; editList = false; return; }
             y += 44; if (editHelp) { DrawSteps(x, y, w, r.yMax - y - 56f); if (Press(new Rect(x, r.yMax - 48, w, 34), "Got it", Skin.Primary)) editHelp = false; return; }
 
             float listHigh = rows * 34f; var area = new Rect(x, y, w, listHigh);
-            if (editList) { if (OpenList(area, rows)) return; y += listHigh + 8; Write(new Rect(x, y, w, 40), "Only edits of this recording are listed. The others open from the list of recordings.", Skin.WrapSmall, Skin.Muted); return; }
+            if (editList) { if (OpenList(area, rows)) return; y += listHigh + 8; Write(new Rect(x, y, w, 40), "Only cinematics of this recording are listed. The others open from the Cinematics page of the Debrief menu.", Skin.WrapSmall, Skin.Muted); return; }
             if (edit.Shots.Count == 0) { float deep = Mathf.Min(300f, r.yMax - y - 56f); DrawSteps(x, y, w, deep); y += deep + 6f; if (Press(new Rect(x, y, w, 36), "Add this moment as the first shot", Skin.Primary)) AddShot(); return; }
             if (area.Contains(ev.mousePosition) && ev.type == EventType.ScrollWheel) { editScroll += Mathf.Sign(ev.delta.y); ev.Use(); }
             editScroll = Mathf.Clamp(editScroll, 0, Mathf.Max(0, edit.Shots.Count - rows)); int first = (int)editScroll;
@@ -254,17 +271,17 @@ namespace Debrief
             }
             y += listHigh + 6; a = x;
             if (Press(Say(Next(ref a, 118, 34), rolling ? "Adds a copy of the shot you see. For a new one, press \"Find a new moment\" first." : "Adds what you see now, from this moment on."), "Add shot", Skin.Primary)) { AddShot(); return; }
-            if (Button(Say(Next(ref a, 158, 34), "Lets go of the film, so that you can move through the whole recording and choose any camera."), "Find a new moment", !rolling && seeking == 0)) { if (rolling || seeking > 0) { rolling = true; Leaves(); Tip("Move to a moment, choose a camera, then press Add shot."); } return; }
+            if (Button(Say(Next(ref a, 158, 34), "Lets go of the cinematic, so that you can move through the whole recording and choose any camera."), "Find a new moment", !rolling && seeking == 0)) { if (rolling || seeking > 0) { rolling = true; Leaves(); Tip("Move to a moment, choose a camera, then press Add shot."); } return; }
             Write(new Rect(a + 4, y + 7, x + w - a - 4, 22), edit.Shots.Count + (edit.Shots.Count == 1 ? " shot, " : " shots, ") + Exact(edit.Length), right, Skin.Muted); y += 46;
             Fill(new Rect(x, y - 6, w, 1), Skin.Edge); if (shot == null) return;
 
             Caption(x, y, "Shot " + (picked + 1)); Write(new Rect(x + 90, y - 2, w - 90, 20), "Drag the blue ends to make it longer or shorter", small, Skin.Muted); y += 22; a = x;
             if (Press(Say(Next(ref a, 58), "Plays only this shot."), "Play", Skin.Primary)) { Roll(edit.Start(picked), picked); playing = true; return; }
-            if (Button(Say(Next(ref a, 72), "Moves this shot one place forward in the film."), "Earlier") && picked > 0) { Before(); edit.Shots.RemoveAt(picked); edit.Shots.Insert(--picked, shot); Changed(); Pick(picked); return; }
-            if (Button(Say(Next(ref a, 60), "Moves this shot one place back in the film."), "Later") && picked < edit.Shots.Count - 1) { Before(); edit.Shots.RemoveAt(picked); edit.Shots.Insert(++picked, shot); Changed(); Pick(picked); return; }
+            if (Button(Say(Next(ref a, 72), "Moves this shot one place forward."), "Earlier") && picked > 0) { Before(); edit.Shots.RemoveAt(picked); edit.Shots.Insert(--picked, shot); Changed(); Pick(picked); return; }
+            if (Button(Say(Next(ref a, 60), "Moves this shot one place back."), "Later") && picked < edit.Shots.Count - 1) { Before(); edit.Shots.RemoveAt(picked); edit.Shots.Insert(++picked, shot); Changed(); Pick(picked); return; }
             if (Button(Say(Next(ref a, 58), "Puts the same shot after this one, for example to show it from another camera."), "Copy")) { Before(); edit.Shots.Insert(picked + 1, shot.Copy()); Changed(); Pick(picked + 1); return; }
             if (Button(Say(Next(ref a, 58), "Cuts this shot in two at the moment you see now."), "Split")) { Split(shot); return; }
-            if (Button(Say(Next(ref a, 66), "Takes this shot out of the film. Undo brings it back."), "Delete")) { Before(); Tip("Shot " + (picked + 1) + " is deleted. Undo brings it back."); edit.Shots.RemoveAt(picked); rolling = playing = false; rig.ShotFrom = rig.ShotTo = float.NaN; Changed(); Pick(Mathf.Min(picked, edit.Shots.Count - 1)); return; }
+            if (Button(Say(Next(ref a, 66), "Takes this shot out of the cinematic. Undo brings it back."), "Delete")) { Before(); Tip("Shot " + (picked + 1) + " is deleted. Undo brings it back."); edit.Shots.RemoveAt(picked); rolling = playing = false; rig.ShotFrom = rig.ShotTo = float.NaN; Changed(); Pick(Mathf.Min(picked, edit.Shots.Count - 1)); return; }
             y += 42;
 
             Trim(new Rect(x, y, w, 26), shot); y += 34; a = x;
@@ -273,11 +290,9 @@ namespace Debrief
             if (Button(Say(new Rect(x + w - 110, y, 110, 32), "The shot ends at the moment you see now."), "End here")) { Before(); SetEnds(shot, Mathf.Min(shot.From, time - 1f), time); Ended(false); } y += 42;
 
             Pace(x, ref y, w, "Speed at the start", shot, true); Pace(x, ref y, w, "Speed at the end", shot, false); y += 4; a = x;
-            bool moves = shot.Camera == CameraKind.Free || shot.Camera == CameraKind.Mount;
-            if (Button(Say(Next(ref a, 200), "Lets you choose or fly another camera for this shot. Nothing changes until you say so."), "Change the camera", seeking == 1)) { if (seeking > 0) Back(); else Seek(1); return; }
-            if (moves && shot.Goal != null) { if (Button(Say(Next(ref a, 206), "The camera stays where it is at the start."), "Take the glide out")) { Before(); shot.Goal = null; Changed(); } }
-            else if (Button(Say(Next(ref a, 206), moves ? "The camera glides from where it is now to a second place that you choose." : "Only a Free or a Custom camera can glide. Press \"Change the camera\" first."), "Make the camera glide", seeking == 2) && moves) { if (seeking > 0) Back(); else Seek(2); return; }
-            y += 38; Write(new Rect(x, y, w, 36), hint ?? (rolling ? "Hold the mouse over a button to read what it does. Everything is saved by itself." : seeking > 0 ? "The box at the top says what to do now." : "You are looking through the whole recording. Click a shot to go back to the film."), Skin.WrapSmall, hint != null ? Color.white : Skin.Muted);
+                        if (Button(Say(Next(ref a, 200), "Lets you choose or fly another camera for this shot. Nothing changes until you say so."), "Change the camera", seeking == 1)) { if (seeking > 0) Back(); else Seek(1); return; }
+            if (Button(Say(Next(ref a, 206), shot.Goal != null ? "On: " + TrackText(shot) + " Click to change it or to take it out." : "The camera moves with an aircraft or another unit, or sweeps from one place to another."), "Track Following" + (shot.Goal != null ? ": on" : ""), seeking == 2 || shot.Goal != null)) { if (seeking > 0) Back(); else Track(); return; }
+            y += 38; Write(new Rect(x, y, w, 36), hint ?? (rolling ? "Hold the mouse over a button to read what it does. Everything is saved by itself." : seeking > 0 ? "The box at the top says what to do now." : "You are looking through the whole recording. Click a shot to go back to the cinematic."), Skin.WrapSmall, hint != null ? Color.white : Skin.Muted);
         }
 
         private bool editHelp; private string hint;
@@ -287,7 +302,7 @@ namespace Debrief
         private static readonly string[] steps = {
             "Find a moment. Drag the long line at the bottom, or let it play.", "Choose a camera at the bottom left. With the director on, its whole shot is taken.",
             "Press \"Add shot\". It is 8 seconds long at first.", "Drag the two blue ends in this panel to make it longer or shorter.",
-            "Press \"Find a new moment\" and do the same again for the next shot.", "\"Play film\", above the long line, plays all of it. It is saved by itself, and stands in the list of recordings." };
+            "Press \"Find a new moment\" and do the same again for the next shot.", "\"Play all\", above the long line, plays all of it. \"Render\" makes a video file. It is saved by itself, on the Cinematics page of the Debrief menu." };
         private void DrawSteps(float x, float y, float w, float high)
         {
             float each = Mathf.Min(46f, high / steps.Length);
@@ -297,7 +312,7 @@ namespace Debrief
         /// <summary>Hands the camera to the player, for a shot that is on the screen.</summary>
         private void Seek(int what)
         {
-            if (picked < 0 || picked >= edit.Shots.Count) return; playing = false; float at = rolling && rolled == picked ? roll : edit.Start(picked); if (what == 2) at = edit.Start(picked) + edit.Shots[picked].Length;
+            if (picked < 0 || picked >= edit.Shots.Count) return; playing = false; float at = rolling && rolled == picked ? roll : edit.Start(picked);
             Roll(at, picked); Hands(); seeking = what; backTo = at; backOnly = picked;
         }
 
@@ -305,16 +320,81 @@ namespace Debrief
         private void DrawSeeking()
         {
             if (seeking == 0) return; if (!editing || edit == null || rolling || picked < 0 || picked >= edit.Shots.Count) { seeking = 0; return; }
-            var shot = edit.Shots[picked]; var r = new Rect(W / 2 - 330, 76f, 660, 96); if (rig.Kind == CameraKind.Free || rig.Kind == CameraKind.Mount) r.y = viewH - 16 - barHigh - 8 - StripHigh - 8 - r.height; Panel(r, true); bool ends = seeking == 2;
-            Write(new Rect(r.x + 16, r.y + 10, r.width - 32, 26), ends ? "Where should the camera be at the end of shot " + (picked + 1) + "?" : "Choosing a new camera for shot " + (picked + 1), title, Color.white);
-            Write(new Rect(r.x + 16, r.y + 36, r.width - 32, 20), ends ? "Move the camera there. It will glide from the first place to this one." : "Press one of the cameras at the bottom, or move this one. The shot keeps its length.", small, Skin.Muted);
-            if (Press(new Rect(r.x + 16, r.y + 58, 250, 30), ends ? "End the shot here" : "Use this camera", Skin.Primary))
+            var shot = edit.Shots[picked]; if (seeking == 2) { DrawTracking(shot); return; } var r = new Rect(W / 2 - 330, 76f, 660, 96); if (rig.Kind == CameraKind.Free || rig.Kind == CameraKind.Mount) r.y = viewH - 16 - barHigh - 8 - StripHigh - 8 - r.height; Panel(r, true);
+            Write(new Rect(r.x + 16, r.y + 10, r.width - 32, 26), "Choosing a new camera for shot " + (picked + 1), title, Color.white);
+            Write(new Rect(r.x + 16, r.y + 36, r.width - 32, 20), "Press one of the cameras at the bottom, or move this one. The shot keeps its length.", small, Skin.Muted);
+            if (Press(new Rect(r.x + 16, r.y + 58, 250, 30), "Use this camera", Skin.Primary))
             {
-                if (ends && rig.Kind != shot.Camera) { Tip("The end needs the same kind of camera as the start. Press " + CameraName(shot) + " at the bottom."); return; }
-                Before(); float from = shot.From, to = shot.To; if (ends) shot.Goal = See(); else Take(shot); Changed(); Keepsake(shot, from, to); Tip(ends ? "Shot " + (picked + 1) + " glides now. Press Play to see it." : "Shot " + (picked + 1) + " has a new camera."); return;
+                Before(); float from = shot.From, to = shot.To; Take(shot); Changed(); Keepsake(shot, from, to); Tip("Shot " + (picked + 1) + " has a new camera."); return;
             }
             if (Button(new Rect(r.x + 274, r.y + 58, 220, 30), "Cancel, leave it as it was")) { Back(); return; }
-            if (!ends && Button(new Rect(r.x + 502, r.y + 58, 142, 30), "Add as a new shot")) { seeking = 0; AddShot(); }
+            if (Button(new Rect(r.x + 502, r.y + 58, 142, 30), "Add as a new shot")) { seeking = 0; AddShot(); }
+        }
+
+        // ---- Track Following ----
+
+        private EditShot draft; private readonly List<int> ways = new List<int>(); private static readonly string[] trackNames = { "Fly along", "Turn with it", "Off, sweep the scene" }; private static readonly Core.Follow[] trackModes = { Core.Follow.Along, Core.Follow.Turn, Core.Follow.Off };
+        private string TrackText(EditShot s) => s.Follow == Core.Follow.Off ? "the camera moves between two places." : (s.Follow == Core.Follow.Along ? "the camera flies along with " : "the camera turns with ") + (UnitOf(s.Tracked)?.Label ?? "a unit") + ".";
+
+        /// <summary>Puts the player at the end of the shot, where the camera would be if it simply stayed with the unit.</summary>
+        private void Track()
+        {
+            if (picked < 0 || picked >= edit.Shots.Count) return; var s = edit.Shots[picked]; playing = false; Roll(edit.Start(picked), picked); draft = s.Copy();
+            if (s.Camera != CameraKind.Free && s.Camera != CameraKind.Mount)
+            {
+                // Any other camera becomes a free one, right where it is at the start of the shot.
+                rig.Place(time, GameBridge.Origin, Film); var q = rig.Rotation; draft.Camera = CameraKind.Free; draft.View = new View { At = U.V(rig.Position), Turn = new Quat(q.x, q.y, q.z, q.w), Lens = rig.Lens }; draft.Yaw = draft.Pitch = 0f; draft.Zoom = 1f; draft.Together = false; draft.Goal = null;
+            }
+            if (draft.Goal == null) { Nearby(); draft.TrackFrom = draft.From; draft.Tracked = ways.Count > 0 ? ways[0] : -1; draft.Follow = draft.Camera == CameraKind.Free && draft.Tracked >= 0 && Moves(UnitOf(draft.Tracked)) ? Core.Follow.Along : Core.Follow.Off; }
+            else Nearby();
+            seeking = 2; backOnly = picked; backTo = edit.Start(picked); AtEnd(draft.Goal != null);
+        }
+        private bool Moves(Track k) => k != null && Vec3.Distance(k.At(Mathf.Clamp(draft.From, k.Start, k.End)).Pos, k.At(Mathf.Clamp(draft.To, k.Start, k.End)).Pos) > 15f;
+
+        /// <summary>What can be seen from the first place, the unit of the shot first and then by how near it is to the middle of the picture.</summary>
+        private void Nearby()
+        {
+            ways.Clear(); if (!(draft.View is View v) || draft.Camera != CameraKind.Free) return; var back = Quaternion.Inverse(U.Q(v.Turn)); float half = Mathf.Tan(v.Lens * 0.5f * Mathf.Deg2Rad); var found = new List<(int I, float Worth)>();
+            for (int i = 0; i < rec.Tracks.Count; i++)
+            {
+                var k = rec.Tracks[i]; if (k.Kind == UnitKind.Building || k.Kind == UnitKind.Other || !k.AliveAt(draft.From)) continue; var to = back * U.V(k.At(draft.From).Pos - v.At); if (to.z < 1f) continue; float x = to.x / to.z / half / 1.78f, y = to.y / to.z / half; if (Mathf.Abs(x) > 1.05f || Mathf.Abs(y) > 1.05f) continue;
+                if (i != draft.Unit && to.z > 12000f) continue; found.Add((i, (i == draft.Unit ? -10f : 0f) + new Vector2(x, y).magnitude + Mathf.Log10(to.z) * 0.8f - (k.IsFlyer ? 0.5f : 0f)));
+            }
+            ways.AddRange(found.OrderBy(f => f.Worth).Take(12).Select(f => f.I)); if (draft.Tracked >= 0 && draft.Goal != null) { ways.Remove(draft.Tracked); ways.Insert(0, draft.Tracked); }
+        }
+
+        /// <summary>The camera at the end of the shot, in the hands of the player.</summary>
+        private void AtEnd(bool keep)
+        {
+            rolling = playing = false; rig.ShotFrom = rig.ShotTo = float.NaN; time = draft.To; jumpedAt = Pulse.Now; var v = keep ? draft.Seen(draft.Length, UnitOf) : Following.Same(draft.View ?? default, draft.Follow, UnitOf(draft.Tracked), draft.TrackFrom, draft.To);
+            if (draft.Camera == CameraKind.Mount) rig.Fix(U.V(v.At), U.Q(v.Turn), v.Lens); else { rig.Hold(U.V(v.At), U.Q(v.Turn), v.Lens); rig.StartFree(); }
+        }
+
+        private void DrawTracking(EditShot shot)
+        {
+            if (draft == null) { seeking = 0; return; } bool mount = draft.Camera == CameraKind.Mount; var r = new Rect(W / 2 - 330, 0, 660, mount ? 96f : 176f); r.y = viewH - 16 - barHigh - 8 - StripHigh - 8 - r.height; Panel(r, true); float x = r.x + 16, y = r.y + 10, w = r.width - 32;
+            Write(new Rect(x, y, w, 26), "Track Following: this is the end of shot " + (picked + 1), title, Color.white); y += 28;
+            if (!mount)
+            {
+                int now = Array.IndexOf(trackModes, draft.Follow), pick = Tabs(new Rect(x, y, w, 34), now, trackNames); y += 40;
+                if (pick != now) { if (trackModes[pick] != Core.Follow.Off && draft.Tracked < 0) Tip("There is no unit in the picture at the start of the shot."); else { draft.Follow = trackModes[pick]; draft.Goal = null; AtEnd(false); } return; }
+                if (draft.Follow != Core.Follow.Off)
+                {
+                    int at = ways.IndexOf(draft.Tracked); Write(new Rect(x, y + 6, 400, 22), "Stays with: " + (UnitOf(draft.Tracked)?.Label ?? "nothing"), text, Color.white);
+                    if (ways.Count > 1 && Button(new Rect(r.xMax - 16 - 200, y, 200, 30), "Another unit (" + (at + 1) + " of " + ways.Count + ")")) { draft.Tracked = ways[(at + 1) % ways.Count]; draft.Goal = null; AtEnd(false); return; }
+                }
+                else Write(new Rect(x, y + 6, w, 22), "For landscapes: the camera goes from its first place to the one you choose now.", small, Skin.Muted);
+                y += 36;
+            }
+            else { Write(new Rect(x, y - 2, w, 20), "Move the camera on the aircraft to where it should be at the end.", small, Skin.Muted); y += 20; }
+            if (Press(new Rect(x, y, 206, 30), "End the shot here", Skin.Primary))
+            {
+                if (rig.Kind != draft.Camera) { Tip("The end needs the same kind of camera as the start. Press " + CameraName(draft) + " at the bottom."); return; }
+                Before(); draft.Goal = See(); draft.TrackTo = draft.To; if (mount) draft.Follow = Core.Follow.Off; edit.Shots[picked] = draft; draft = null; seeking = 0; Changed(); Pick(picked); Tip("Track Following is on for shot " + (picked + 1) + ". Press Play to see it."); return;
+            }
+            if (Button(new Rect(x + 214, y, 206, 30), "Cancel, change nothing")) { Back(); return; }
+            if (shot.Goal != null && Button(new Rect(x + 428, y, 200, 30), "Take it out")) { Before(); shot.Goal = null; shot.Follow = Core.Follow.Off; seeking = 0; draft = null; Changed(); Pick(picked); Tip("The camera stays at its first place now."); return; }
+            if (shot.Goal == null) Write(new Rect(x + 434, y + 6, 196, 20), mount ? "" : "You can move it first.", small, Skin.Muted);
         }
 
         /// <summary>The last picture of a film stays on the screen, with what one may want next.</summary>
@@ -323,7 +403,7 @@ namespace Debrief
             if (!Finished) return; var r = new Rect(W / 2 - 330, viewH / 2 - 60, 660, 116); Panel(r, true);
             Write(new Rect(r.x + 16, r.y + 14, r.width - 32, 28), "The end of " + edit.Name, title, Color.white); float y = r.y + 58;
             if (Press(new Rect(r.x + 16, y, 150, 38), "Play again", Skin.Primary)) { Roll(0f); playing = true; return; }
-            if (Button(new Rect(r.x + 174, y, 150, 38), "Change the edit")) { ToggleEditor(); return; }
+            if (Button(new Rect(r.x + 174, y, 150, 38), "Change it")) { ToggleEditor(); return; }
             if (Button(new Rect(r.x + 332, y, 192, 38), "See the whole recording")) { Leaves(); return; }
             if (Button(new Rect(r.x + 532, y, 112, 38), "Exit")) { Leave(); GUIUtility.ExitGUI(); }
         }
@@ -341,7 +421,7 @@ namespace Debrief
             if (!(time > s.From + EditShot.Shortest && time < s.To - EditShot.Shortest)) { message = "Stop somewhere inside the shot first, then split it there."; return; }
             // Both halves play on just as the whole one did.
             Before(); message = ""; var second = s.Copy(); float pace = s.PaceAt(time);
-            if (s.Goal is View g && s.View is View v) { float u = 0f; for (float f = 0f; f < s.Length; f += 0.02f) if (s.Time(f) >= time) { u = f / s.Length; break; } var half = Core.View.Between(v, g, u); s.Goal = half; second.View = half; }
+            if (s.Goal != null && s.View != null) { float f = 0f; while (f < s.Length && s.Time(f) < time) f += 0.02f; var half = s.Seen(f, UnitOf); s.Goal = half; second.View = half; s.TrackTo = second.TrackFrom = time; }
             s.To = time; s.PaceTo = pace; second.From = time; second.Pace = pace; edit.Shots.Insert(picked + 1, second); Changed(); Pick(picked + 1);
         }
 
@@ -377,7 +457,7 @@ namespace Debrief
 
         private bool OpenList(Rect area, int rows)
         {
-            string mine = Edit.PrintOf(rec); var all = edits.Where(e => e.Edit != null && e.Edit.Print == mine).ToList(); if (all.Count == 0) Write(area, "No saved edits of this recording yet.", text, Skin.Muted);
+            string mine = Edit.PrintOf(rec); var all = edits.Where(e => e.Edit != null && e.Edit.Print == mine).ToList(); if (all.Count == 0) Write(area, "No saved cinematics of this recording yet.", text, Skin.Muted);
             var ev = Event.current; if (area.Contains(ev.mousePosition) && ev.type == EventType.ScrollWheel) { editScroll += Mathf.Sign(ev.delta.y); ev.Use(); } editScroll = Mathf.Clamp(editScroll, 0, Mathf.Max(0, all.Count - rows)); int first = (int)editScroll;
             for (int i = first; i < Mathf.Min(all.Count, first + rows); i++)
             {
@@ -400,14 +480,14 @@ namespace Debrief
         {
             if (StripHigh <= 0f) { stripping = false; return; }
             var r = new Rect(16, viewH - 16 - (Viewing ? 0f : barHigh + 8) - StripHigh, W - 32, StripHigh); Panel(r); float whole = edit.Length, at = rolling ? roll : -1f; var ev = Event.current;
-            var play = new Rect(r.x + 12, r.y + 10, 130, 36); bool runs = rolling && only < 0 && playing; if (Press(play, "", Skin.Primary)) { if (runs) playing = false; else { if (!rolling || only >= 0 || roll >= whole - 0.05f) Roll(0f); playing = true; } } Sign(new Rect(play.x + 6, play.y, 32, play.height), runs ? "pause" : "play", 18, Skin.Well); Write(new Rect(play.x + 36, play.y, 88, play.height - 1), runs ? "Stop" : "Play film", Skin.Middle, Skin.Well);
-            Write(new Rect(r.x + 156, r.y + 17, 170, 24), (at >= 0f ? Exact(at) : "Film") + " / " + Exact(whole), text, Color.white);
+            var play = new Rect(r.x + 12, r.y + 10, 130, 36); bool runs = rolling && only < 0 && playing; if (Press(play, "", Skin.Primary)) { if (runs) playing = false; else { if (!rolling || only >= 0 || roll >= whole - 0.05f) Roll(0f); playing = true; } } Sign(new Rect(play.x + 6, play.y, 32, play.height), runs ? "pause" : "play", 18, Skin.Well); Write(new Rect(play.x + 36, play.y, 88, play.height - 1), runs ? "Stop" : "Play all", Skin.Middle, Skin.Well);
+            Write(new Rect(r.x + 156, r.y + 17, 170, 24), (at >= 0f ? Exact(at) : "All") + " / " + Exact(whole), text, Color.white);
             float spare = 14f;
             if (Viewing)
             {
                 spare = 378f; float b = r.xMax - 366f;
                 if (KeyButton(new Rect(b, r.y + 10, 120, 36), "Change it", "O", false)) { ToggleEditor(); return; }
-                if (Button(new Rect(b + 126, r.y + 10, 142, 36), "Leave the edit")) { Leaves(); return; }
+                if (Button(new Rect(b + 126, r.y + 10, 142, 36), "Leave it")) { Leaves(); return; }
                 if (Button(new Rect(b + 274, r.y + 10, 80, 36), "Exit")) { Leave(); GUIUtility.ExitGUI(); }
             }
             var line = new Rect(r.x + 300, r.y + 9, r.width - 300 - spare, r.height - 18); Shape(line, Skin.Inset); float x = line.x + 3, wide = line.width - 6;

@@ -56,7 +56,11 @@ namespace Debrief.Core
         private Vec3 Body(float t) => Track.At(Math.Max(Track.Start, Math.Min(Track.LastSample, t))).Pos;
 
         /// <summary>What to look at: the aircraft until it hits, then the place of the crash, a little towards where the pieces fly, and in the end the wreck where it lies.</summary>
-        public Vec3 Aim(float t)
+        public Vec3 Aim(float t) { var at = Hull(t); return Track.Debris is Debris d ? at + (d.Aim(t, at) - at) * Stays(d, t) : at; }
+        private bool? apart;
+        /// <summary>When the hull comes down later and somewhere else than its pieces, the camera goes back to it in time to see that.</summary>
+        private float Stays(Debris d, float t) { if (apart == null) apart = T > d.From + 3.5f && Vec3.Distance(d.Aim(T, At), At) > 140f; return apart.Value ? 1f - Ease((t - T + 2.6f) / 1.7f) : 1f; }
+        private Vec3 Hull(float t)
         {
             var body = Body(t); float u = Ease((t - T + 0.2f) / 1.5f); if (u <= 0f) return body;
             var off = (body - At) * 0.4f; if (off.Length > 80f) off = off.Normalized * 80f;
@@ -71,7 +75,8 @@ namespace Debrief.Core
         private float Later(float t) => Ease((t - T - 1.6f) / Math.Max(2.2f, Math.Min(4f, Rests - T)));
 
         /// <summary>How many metres around it belong in the picture. It opens up shortly before the first blow, and closes in on the wreck in the end.</summary>
-        public float Room(float t)
+        public float Room(float t) => Math.Max(Alone(t), Track.Debris is Debris d ? d.Across(t) * Stays(d, t) : 0f);
+        private float Alone(float t)
         {
             float wreck = Math.Max(34f, Track.Size * 2.6f), wide = 75f + Math.Min(170f, 1.2f * Vec3.Distance(Body(Math.Max(t, T)), At)), room = (wide + (wreck - wide) * Later(t)) * Ease((t - T + 1.2f) / 2.4f);
             // From the blow to the crash the falling wreck keeps as much room as the pieces around it need.

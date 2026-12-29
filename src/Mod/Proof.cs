@@ -26,9 +26,9 @@ namespace Debrief
         /// <returns>False when there is nothing left to do.</returns>
         public bool Work(Vector3 origin)
         {
-            if (body != null) { if (--waits > 0) return true; Keep(); Clear(); next = Time.unscaledTime + 0.25f; return true; }
+            if (body != null) { if (--waits > 0) return true; Keep(); Clear(); next = Pulse.Now + 0.25f; return true; }
             if (left.Count == 0) { if (all > 0) Plugin.Log.LogInfo("Pictures of the Canopy camera: " + made + " of " + all + " aircraft."); return false; }
-            if (Time.unscaledTime < next) return true;
+            if (Pulse.Now < next) return true;
             of = left.Dequeue();
             if (!(puppets.Sample(of, side) is var (g, at, eyes))) { Plugin.Log.LogInfo("No Canopy camera for " + of + "."); return true; }
             // High above the map, where nobody sees it.

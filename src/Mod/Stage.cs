@@ -68,7 +68,7 @@ namespace Debrief
             }
             catch (System.Exception e) { Plugin.Log.LogWarning("Something of the match is still in the picture: " + e.Message); }
             // The game's screens are made see-through and not switched off: their scripts keep running and need them.
-            HideScreens(); lateScreens = Time.unscaledTime + 10f;
+            HideScreens(); lateScreens = Pulse.Now + 10f;
             if (Patches.CanHoldCamera) Patches.CameraHeld = true; else if (manager != null) manager.enabled = false;
             if (cockpit != null) cockpit.enabled = false;
             Camera.transform.SetParent(null, true);
@@ -101,7 +101,7 @@ namespace Debrief
             Time.timeScale = Flows ? 1f : 0f;
             AudioListener.pause = true;
             // A mission that has just started may still be putting up screens.
-            if (Time.unscaledTime < lateScreens && Time.unscaledTime > nextLook) { nextLook = Time.unscaledTime + 0.5f; HideScreens(); }
+            if (Pulse.Now < lateScreens && Pulse.Now > nextLook) { nextLook = Pulse.Now + 0.5f; HideScreens(); }
             foreach (var s in screens) if (s.Group != null) { s.Group.alpha = 0f; s.Group.blocksRaycasts = false; s.Group.interactable = false; }
         }
 

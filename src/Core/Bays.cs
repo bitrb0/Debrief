@@ -11,10 +11,13 @@ namespace Debrief.Core
     {
         private static readonly string[] haulers = { "CargoJet1", "QuadVTOL1", "UtilityHelo1" };
 
+        /// <summary>Whether it is a transport aircraft.</summary>
+        public static bool Hauls(Track k) => Array.Exists(haulers, h => k.ModelKey.StartsWith(h, StringComparison.Ordinal));
+
         /// <summary>The moments at which cargo left this aircraft: a vehicle or a container that appears right behind it.</summary>
         public static List<float> Drops(Recording rec, Track k)
         {
-            var all = new List<float>(); if (!Array.Exists(haulers, h => k.ModelKey.StartsWith(h, StringComparison.Ordinal))) return all;
+            var all = new List<float>(); if (!Hauls(k)) return all;
             foreach (var u in rec.Tracks)
             {
                 if (u == k || u.IsFlyer || u.Kind == UnitKind.Missile || u.ModelKey.StartsWith("Pilot", StringComparison.OrdinalIgnoreCase) || u.Samples.Count == 0) continue;

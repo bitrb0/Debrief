@@ -492,7 +492,7 @@ namespace Debrief.Core
         /// <summary>What the crew looks at after the hit: the target, and then the one that is hit next, or what flies towards it.</summary>
         private Vec3 Focus(Stand s, float t)
         {
-            var at = strikeOf(s.Shot).Middle(t); if (s.Shot.Target != null && downs.TryGetValue(s.Shot.Target, out var end)) at = at + (end.Aim(t) - at) * Ease((t - end.T + 0.2f) / 1.5f);
+            var at = strikeOf(s.Shot).Middle(t); if (s.Shot.Target != null && downs.TryGetValue(s.Shot.Target, out var end)) at = at + (end.Aim(t) - at) * Ease((t - end.T + 0.2f) / 1.5f); if (s.Shot.Target != null && t > Ends(s.Shot) && s.Shot.Target.Debris is Debris field) at = field.Aim(t, at);
             for (int i = 0; i < s.More.Count; i++)
             {
                 float u = Moved(s, i, t); if (u <= 0f) break; var m = s.More[i]; float hit = Ends(m); var there = strikeOf(m).Middle(t);
@@ -507,7 +507,7 @@ namespace Debrief.Core
         /// <summary>The aircraft itself, the middle of its formation, or the place where it came down.</summary>
         private Vec3 Own(Stand s, float t)
         {
-            var who = Home(s); if (downs.TryGetValue(who, out var end) && t > end.T - 0.2f) return end.Aim(t);
+            var who = Home(s); if (downs.TryGetValue(who, out var end) && t > end.T - 0.2f) return end.Aim(t); if (who.Debris is Debris field && t > field.From) return field.Aim(t, Up(who, t));
             return s.Group != null && s.Group.Lead == who && !(t >= who.DestroyedAt) ? Middle(s.Group, t) + new Vec3(0, 1.5f, 0) : Up(who, t);
         }
 
@@ -533,7 +533,7 @@ namespace Debrief.Core
             var who = Home(s); float own = Math.Max(5f, Math.Min(who.Size, 150f)) * (who.IsFlyer ? 2f : 2.6f);
             // The picture is nearly twice as wide as it is high, and a formation is mostly wide.
             if (s.Group != null && s.Group.Lead == who) own = Math.Max(own, s.Group.Room(t, out _) * 1.25f + who.Size * 0.3f);
-            if (downs.TryGetValue(who, out var down)) own = Math.Max(own, down.Room(t));
+            if (downs.TryGetValue(who, out var down)) own = Math.Max(own, down.Room(t)); else if (who.Debris is Debris field) own = Math.Max(own, field.Across(t));
             float swung = Swung(s, t); if (swung <= 0f || t >= s.Back) return own;
             float it = Math.Max(16f, s.Shot.Weapon.Size * 5f), end = Ends(s.Shot);
             if (s.Hit)
@@ -542,7 +542,7 @@ namespace Debrief.Core
                 // earlier and goes further, to show where all of this is.
                 var strike = strikeOf(s.Shot); float big = strike.Room, off = Vec3.Distance(s.Spot(t), strike.Middle(end)), context = Ease((off - 500f) / 2000f);
                 for (int i = 0; i < s.More.Count; i++) big = Lerp(big, Math.Max(big, strikeOf(s.More[i]).Room), Moved(s, i, t));
-                big *= 0.85f + 0.75f * context; if (s.Shot.Target != null && downs.TryGetValue(s.Shot.Target, out var falls)) big = Math.Max(big, falls.Room(t));
+                big *= 0.85f + 0.75f * context; if (s.Shot.Target != null && downs.TryGetValue(s.Shot.Target, out var falls)) big = Math.Max(big, falls.Room(t)); else if (s.Shot.Target?.Debris is Debris field && t > end) big = Math.Max(big, field.Across(t));
                 it = (float)Math.Exp(Lerp((float)Math.Log(it), (float)Math.Log(Math.Max(it, big)), Math.Max(Waits(s, t), Ease((t - end + 3.4f + context) / (2.6f + 0.4f * context))))) * (1f + 0.5f * Ease((t - end) / 5f));
             }
             return Lerp(own, it, swung);

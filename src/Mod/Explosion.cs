@@ -94,6 +94,7 @@ namespace Debrief
             bool again = shown < 0 || step < 0 || step > 1f;
             // Also when nothing moves: the game may have moved its whole world since, and the smoke has to be told.
             foreach (var p in systems) p.Simulate(again ? age : step, true, again, again && age > 0.05f && age < 3f);
+            if (!again && Filming.Stirs != null) Filming.Stirred(systems, step);
             shown = age;
             if (cloud != null)
             {
@@ -114,7 +115,7 @@ namespace Debrief
         {
             if (cooked != Time.frameCount) { cooked = Time.frameCount; used = 0; }
             // One that is almost up to date goes on in any case, because that takes next to nothing and it would stop moving otherwise.
-            double may = Shared - used; if (may < 0.5) { if (age - kitchen.Ready > 1f || kitchen.Ready > age + 0.3f) return; may = 0.5; }
+            double may = Pulse.Rendering ? 1e6 : Shared - used; if (may < 0.5) { if (age - kitchen.Ready > 1f || kitchen.Ready > age + 0.3f) return; may = 0.5; }
             var watch = System.Diagnostics.Stopwatch.StartNew(); kitchen.Work(age + 2f, may); used += watch.Elapsed.TotalMilliseconds;
         }
 

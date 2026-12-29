@@ -147,7 +147,7 @@ namespace Debrief
                 off = 0f; if (mask.isPlaying) { var was = mask; mask = rest; rest = was; mask.Stop(); mask.volume = 0f; }
                 playing = now; mask.clip = clip; mask.time = Mathf.Clamp(into, 0f, clip.length - 0.02f); mask.Play(); ease = into < 0.1f ? 1f : 0f;
             }
-            ease = Mathf.MoveTowards(ease, 1f, Time.unscaledDeltaTime * 15f);
+            ease = Mathf.MoveTowards(ease, 1f, Pulse.Delta * 15f);
             mask.pitch = Breath.Tempo(pace, off); mask.volume = Mathf.Clamp01(p.Force * volume) * ease * Mathf.Clamp01((p.Length - into) / 0.07f + 0.01f);
         }
         /// <summary>Whatever is no longer the breath of this moment goes away within a tenth of a second instead of at once, which would click.</summary>
@@ -155,15 +155,15 @@ namespace Debrief
         {
             if (mask == null) return;
             Out(rest); if (playing < 0) Out(mask);
-            void Out(AudioSource s) { if (!s.isPlaying) return; s.volume = Mathf.MoveTowards(s.volume, 0f, Time.unscaledDeltaTime * 12f); if (s.volume <= 0f) s.Stop(); }
+            void Out(AudioSource s) { if (!s.isPlaying) return; s.volume = Mathf.MoveTowards(s.volume, 0f, Pulse.Delta * 12f); if (s.volume <= 0f) s.Stop(); }
         }
         private static void Bed(AudioSource s, float volume)
         {
-            s.volume = Mathf.MoveTowards(s.volume, volume, Time.unscaledDeltaTime * (volume <= 0f ? 10f : 3f));
+            s.volume = Mathf.MoveTowards(s.volume, volume, Pulse.Delta * (volume <= 0f ? 10f : 3f));
             if (volume <= 0f) { if (s.isPlaying && s.volume <= 0f) s.Stop(); } else if (!s.isPlaying) s.Play();
         }
         /// <summary>The microphone sits in the mask, so what muffles the engines must not muffle this.</summary>
-        private AudioSource Channel(string name, float gain) { var s = Speaker(name); s.priority = 0; s.spatialBlend = 0f; s.bypassListenerEffects = true; s.outputAudioMixerGroup = GameBridge.MixerNamed("InterfaceMixer") ?? mixer; s.gameObject.AddComponent<Boost>().Gain = gain; return s; }
+        private AudioSource Channel(string name, float gain) { var s = Speaker(name); s.priority = 0; s.spatialBlend = 0f; s.bypassListenerEffects = !Microphone.On; s.outputAudioMixerGroup = GameBridge.MixerNamed("InterfaceMixer") ?? mixer; s.gameObject.AddComponent<Boost>().Gain = gain; return s; }
         private static AudioClip Recorded(string name)
         {
             using (var file = typeof(Sounds).Assembly.GetManifestResourceStream("Sound." + name + ".wav")) { var sound = WaveFile.Load(file, out int rate); var c = AudioClip.Create("Debrief " + name, sound.Length, 1, rate, false); c.SetData(sound, 0); return c; }
@@ -190,8 +190,8 @@ namespace Debrief
             bool quiet = volume < 0.01f || pace <= 0f || pace > 4.1f, jumped = !(dt >= 0f && dt < 0.5f);
             Vector3 earSpeed = dt > 1e-4f && !jumped ? (ear - origin - lastEar) / dt : Vector3.zero; lastEar = ear - origin;
             // A cut to another camera is no movement either, and nobody hears the boom of something they were not watching.
-            if (earSpeed.magnitude > 3000f) { cutAt = Time.unscaledTime; earSpeed = Vector3.zero; outrun.Clear(); }
-            if (jumped) { heard.Clear(); outrun.Clear(); cutAt = Time.unscaledTime; }
+            if (earSpeed.magnitude > 3000f) { cutAt = Pulse.Now; earSpeed = Vector3.zero; outrun.Clear(); }
+            if (jumped) { heard.Clear(); outrun.Clear(); cutAt = Pulse.Now; }
             foreach (var v in voices) v.Used = false;
             if (!quiet)
             {
@@ -217,7 +217,7 @@ namespace Debrief
             {
                 if (v.Used || v.Track == null) continue;
                 // Cut off in the middle of a wave, a sound clicks. A twentieth of a second is enough to prevent that.
-                if (!quiet && v.Out.isPlaying && v.Out.volume > 0.01f) { v.Out.volume = Mathf.MoveTowards(v.Out.volume, 0f, Time.unscaledDeltaTime * 20f); if (v.Out.volume > 0.01f) continue; }
+                if (!quiet && v.Out.isPlaying && v.Out.volume > 0.01f) { v.Out.volume = Mathf.MoveTowards(v.Out.volume, 0f, Pulse.Delta * 20f); if (v.Out.volume > 0.01f) continue; }
                 v.Out.Stop(); v.Track = null; v.Loop = null;
             }
             Cost.Was("quiet"); Breathe(pilot, shown != null ? U.V(shown.At(t).Vel).magnitude : 0f, t, !quiet, pace, volume, seat != null);
@@ -242,9 +242,9 @@ namespace Debrief
             for (int side = 0; side < 2; side++) { AudioListener.GetOutputData(heardNow, side); foreach (float x in heardNow) peak = Mathf.Max(peak, Mathf.Abs(x)); }
             // The guard behind it fits in single bangs. Only what is far too much for a longer time is turned down here as well.
             loudest = Mathf.Max(loudest, peak);
-            if (guard != null && guard.Loudest > 0.001f) { gain = Mathf.MoveTowards(gain, guard.Lately() > 3f ? 0.6f : 1f, Time.unscaledDeltaTime * 0.8f); return; }
+            if (guard != null && guard.Loudest > 0.001f) { gain = Mathf.MoveTowards(gain, guard.Lately() > 3f ? 0.6f : 1f, Pulse.Delta * 0.8f); return; }
             // The game may pass its sound by the guard. Then only the measured result counts, and what comes close to the edge is turned down a little.
-            if (peak > 0.97f) gain = Mathf.Max(0.7f, gain - Time.unscaledDeltaTime * 1.5f); else gain = Mathf.MoveTowards(gain, 1f, Time.unscaledDeltaTime * (peak < 0.85f ? 0.25f : 0f));
+            if (peak > 0.97f) gain = Mathf.Max(0.7f, gain - Pulse.Delta * 1.5f); else gain = Mathf.MoveTowards(gain, 1f, Pulse.Delta * (peak < 0.85f ? 0.25f : 0f));
         }
 
         // ---- a camera without a signal ----
@@ -260,7 +260,7 @@ namespace Debrief
             foreach (var s in shots) if (s.isPlaying) s.Stop();
             if (thunder != null && thunder.isPlaying) thunder.Stop();
             range.Clear(); outrun.Clear(); around?.Show(last, 0f, Vector3.zero, Vector3.zero, Vector3.zero, true);
-            if (hiss == null) { hissing = Made("static", Noise.Static(Rate, 7f, 21)); hiss = Speaker("Static"); hiss.clip = hissing; hiss.loop = true; hiss.spatialBlend = 0f; hiss.bypassListenerEffects = true; hiss.outputAudioMixerGroup = mixer; }
+            if (hiss == null) { hissing = Made("static", Noise.Static(Rate, 7f, 21)); hiss = Speaker("Static"); hiss.clip = hissing; hiss.loop = true; hiss.spatialBlend = 0f; hiss.bypassListenerEffects = !Microphone.On; hiss.outputAudioMixerGroup = mixer; }
             // Loud at the moment itself, as the picture is, and then at a level one can stand.
             hiss.volume = pace == 0f || muted ? 0f : Settings.Volume.Value * Mathf.Lerp(0.6f, 0.22f, Mathf.Clamp01(dead / 0.7f));
             if (hiss.volume > 0.001f) { if (!hiss.isPlaying) hiss.Play(); } else if (hiss.isPlaying) hiss.Stop();
@@ -300,8 +300,8 @@ namespace Debrief
             bool rides = (earSpeed - velocity).magnitude < velocity.magnitude * 0.45f; if (rides) cone = Mathf.Max(cone, 84f);
             if (mach > 1f && (at - ear).magnitude > k.Size * 0.6f) silent = Vector3.Angle(at - ear, velocity) > cone + (was ? -2f : 2f);
             outrun[k] = silent;
-            if (silent || !was || jumped || mach <= 1f || boom == null || Time.unscaledTime - cutAt < 0.25f || boomed.TryGetValue(k, out float last) && Time.unscaledTime - last < 3f) return silent;
-            boomed[k] = Time.unscaledTime;
+            if (silent || !was || jumped || mach <= 1f || boom == null || Pulse.Now - cutAt < 0.25f || boomed.TryGetValue(k, out float last) && Pulse.Now - last < 3f) return silent;
+            boomed[k] = Pulse.Now;
             if (thunder == null) { thunder = Speaker("Sonic boom"); thunder.outputAudioMixerGroup = GameBridge.Mixer(true); thunder.spatialBlend = 1f; thunder.minDistance = 1000f; thunder.maxDistance = 5000f; thunder.spread = 20f; }
             thunder.transform.position = at + Vector3.Project(at - ear, -velocity); thunder.pitch = Mathf.Clamp(pace, 0.4f, 1.5f);
             thunder.PlayOneShot(boom, volume);
@@ -316,7 +316,7 @@ namespace Debrief
             if (Mathf.Abs(closing) > 1200f) closing = 0f;
             var p = k.At(t); Vector3 at = U.V(p.Pos) + origin;
             // Measured from one picture to the next it trembles, and so would the pitch of every engine.
-            if (nearing.TryGetValue(k, out float had) && !jumped && Mathf.Abs(closing - had) < 150f) closing = Mathf.Lerp(had, closing, 1f - Mathf.Exp(-Time.unscaledDeltaTime * 9f)); nearing[k] = closing;
+            if (nearing.TryGetValue(k, out float had) && !jumped && Mathf.Abs(closing - had) < 150f) closing = Mathf.Lerp(had, closing, 1f - Mathf.Exp(-Pulse.Delta * 9f)); nearing[k] = closing;
             // The game gives only aircraft a sonic boom. With one for every missile too, a battle sounds like nothing else.
             if (k.IsFlyer && Outruns(k, at, U.V(p.Vel), p.Pos.Y, pace, volume, ear, earSpeed, jumped)) return;
             float tempo = Mathf.Clamp(pace, 0.25f, 2f);
@@ -357,7 +357,7 @@ namespace Debrief
                 v.Out.transform.position = w.At;
                 loud = Mathf.Clamp01(loud * volume * gain);
                 // Sudden steps in loudness click.
-                v.Out.volume = l.Shots != null || l.Once && v.Fresh ? loud : Mathf.MoveTowards(v.Out.volume, loud, Time.unscaledDeltaTime * (v.Fresh || jumped || Mathf.Abs(loud - v.Out.volume) > 0.5f ? 20f : 6f));
+                v.Out.volume = l.Shots != null || l.Once && v.Fresh ? loud : Mathf.MoveTowards(v.Out.volume, loud, Pulse.Delta * (v.Fresh || jumped || Mathf.Abs(loud - v.Out.volume) > 0.5f ? 20f : 6f));
                 float since = v.Fresh || jumped || then - v.Heard > 0.5f || then < v.Heard ? then - dt : v.Heard; v.Heard = then;
                 // Unity's own Doppler needs moving time, which stands still here.
                 float shift = Mathf.Clamp(Speed / Mathf.Max(60f, Speed - w.Closing * (l.Doppler != null ? Mathf.Clamp01(l.Doppler(w.Here)) : 1f)), 0.5f, 2f) * w.Tempo;
@@ -492,7 +492,7 @@ namespace Debrief
             if (s == null && shots.Count < Bangs) { shots.Add(s = Speaker("Bang")); s.gameObject.AddComponent<AudioLowPassFilter>(); s.gameObject.AddComponent<Boost>(); }
             if (s == null) s = shots[nextShot++ % shots.Count];
             // Air takes the high tones out of a far bang.
-            s.GetComponent<AudioLowPassFilter>().cutoffFrequency = Mathf.Clamp(22000f / Mathf.Max(after, 0.01f), 1600f, 22000f); s.bypassListenerEffects = true; s.GetComponent<Boost>().Gain = boost;
+            s.GetComponent<AudioLowPassFilter>().cutoffFrequency = Mathf.Clamp(22000f / Mathf.Max(after, 0.01f), 1600f, 22000f); s.bypassListenerEffects = !Microphone.On; s.GetComponent<Boost>().Gain = boost;
             Copy(like, s, false); if (boost > 1f && like != close && like != far) s.minDistance *= 2.5f; s.transform.position = at; s.clip = clip;
             s.volume = Mathf.Clamp01(loud * volume * Mathf.Max(gain, 0.8f)); s.pitch = Mathf.Clamp((pitch + Mathf.Repeat(when * 7.31f, 0.3f) - 0.15f) * Mathf.Clamp(pace, 0.4f, 1.5f), 0.1f, 3f); s.Play(); if (late > 0.15f) s.time = Mathf.Min(late, clip.length * 0.9f);
         }
@@ -557,14 +557,16 @@ namespace Debrief
                 foreach (var e in GameBridge.Find(model, type))
                 {
                     float low = V(e, "turbineAudioBasePitch"), wide = V(e, "turbineAudioPitchRange"), loud = V(e, "turbineAudioVolume");
-                    (float, float) Whine(Track k, float t, float much)
+                    (float, float) Whine(Track k, float t, float share)
                     {
                         float rpm = 0.35f + 0.65f * Power(k, t);
-                        return t >= k.DestroyedAt ? (0f, 1f) : (Mathf.Max(0.12f, (1f - Mathf.Pow(1f - rpm, 4f) - rpm * 0.95f) * 2.05f) * loud * much, low + (rpm - 0.3f) / 0.7f * wide);
+                        return t >= k.DestroyedAt ? (0f, 1f) : (Mathf.Max(0.12f, (1f - Mathf.Pow(1f - rpm, 4f) - rpm * 0.95f) * 2.05f) * loud * share, low + (rpm - 0.3f) / 0.7f * wide);
                     }
                     Add(list, GameBridge.Speaker(e, "turbineSpoolAudio"), GameBridge.Clip(e, place + "SpoolSound"), (k, t, ear) => Whine(k, t, 1f));
                     if (!seated) Add(list, GameBridge.Speaker(e, "turbineIntakeAudio"), null, (k, t, ear) => Whine(k, t, 1f - ear.Behind));
                 }
+            // The game makes a propeller louder with the angle of its blades, which is not in a recording. Without that the CI-22 was too quiet, so it gets it here, and carries a little further.
+            bool screw = GameBridge.Find(model, "ConstantSpeedProp").Any(); float much = screw ? seated ? 1.5f : 2.2f : 1f, carries = screw && !seated ? 1.6f : 1f;
             foreach (var a in GameBridge.Find(model, "Aircraft")) Air(a, list, seated);
             bool torn = false; float Mild(Ear ear) => 0.6f;
             foreach (var n in GameBridge.Find(model, "JetNozzle"))
@@ -584,7 +586,7 @@ namespace Debrief
             foreach (var e in GameBridge.Find(model, "TurbineEngine"))
             {
                 float loud = V(e, "volume");
-                Add(list, e.GetComponent<AudioSource>(), null, (k, t, ear) => (t >= k.DestroyedAt ? 0f : (0.25f + 0.75f * Power(k, t)) * loud, 1f));
+                Add(list, e.GetComponent<AudioSource>(), null, (k, t, ear) => (t >= k.DestroyedAt ? 0f : (0.25f + 0.75f * Power(k, t)) * loud, 1f), null, carries, much);
             }
             foreach (var e in GameBridge.Find(model, "DuctedFan"))
             {
@@ -599,7 +601,7 @@ namespace Debrief
             foreach (var e in GameBridge.Find(model, "ConstantSpeedProp"))
             {
                 float loud = V(e, "volumeBase") + V(e, "rpmModifyVolume"), pitch = V(e, "pitchBase") + V(e, "rpmModifyPitch");
-                Add(list, GameBridge.Speaker(e, "propAudio"), GameBridge.Clip(e, place + "Sound"), (k, t, ear) => (t >= k.DestroyedAt ? 0f : loud, pitch));
+                Add(list, GameBridge.Speaker(e, "propAudio"), GameBridge.Clip(e, place + "Sound"), (k, t, ear) => (t >= k.DestroyedAt ? 0f : loud * (0.7f + 0.3f * Power(k, t)), pitch), null, carries, much);
             }
             foreach (var e in GameBridge.Find(model, "RotorShaft"))
             {

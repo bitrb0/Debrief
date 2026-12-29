@@ -36,18 +36,26 @@ namespace Debrief
 
         public void Destroy()
         {
-            pilots?.Destroy();
+            pilots?.Destroy(); freight?.Destroy();
             if (root != null) Object.Destroy(root);
             if (air != null) Object.Destroy(air.gameObject);
             if (shelf != null) Object.Destroy(shelf);
         }
 
+        private Freight freight; public Freight Freight => freight;
+        /// <summary>What stands for a unit on the screen, if it has been made.</summary>
+        public GameObject BodyOf(Track k) => made.TryGetValue(k, out var g) ? g : null;
+        /// <summary>One more copy of a unit, to put into something else.</summary>
+        public GameObject Double(Track k, Transform into) { var t = Build(k); if (t == null) return null; var g = Object.Instantiate(t, into); g.name = "Cargo " + k.Label; foreach (var c in g.GetComponentsInChildren<Collider>(true)) Object.Destroy(c); return g; }
         private Pilots pilots; private readonly Dictionary<Track, GameObject> hulks = new Dictionary<Track, GameObject>();
+        public bool IsPilot(Track k) => pilots != null ? pilots.Has(k) : k.Kind == UnitKind.Other && Models.TryGetValue(k.ModelKey, out var m) && GameBridge.IsPilot(m);
         /// <summary>Gets the pilots ready who leave their aircraft in this recording.</summary>
         public void Prepare(Recording rec)
         {
             try { pilots = new Pilots(rec, this); if (pilots.Count > 0) Plugin.Log.LogInfo("Pilots outside their aircraft: " + pilots.Count + "."); }
             catch (System.Exception e) { pilots = null; Plugin.Log.LogWarning("Pilots show without parachutes: " + e); }
+            try { freight = new Freight(rec, this); if (freight.Count > 0) Plugin.Log.LogInfo("Cargo that leaves transport aircraft: " + freight.Count + ", by parachute " + freight.Airborne + "."); }
+            catch (System.Exception e) { freight = null; Plugin.Log.LogWarning("Holds stay empty: " + e); }
         }
 
         /// <summary>The burnt-out hulk of a vehicle. False when the game has none for it.</summary>
@@ -132,7 +140,7 @@ namespace Debrief
                 if (!made.TryGetValue(track, out var g))
                 {
                     // Build at most a few milliseconds' worth per frame, so a big battle does not freeze on opening.
-                    if (!visible || Time.realtimeSinceStartup - started > 0.006f) continue;
+                    if (!visible || !Pulse.Rendering && Time.realtimeSinceStartup - started > 0.006f) continue;
                     made[track] = g = Make(track);
                 }
                 if (g == null) continue;
@@ -149,6 +157,7 @@ namespace Debrief
                 if (rig != null && (far < 1.6e7f || (track.Index + frame) % 8 == 0 || track.Pieces.Count > 0)) rig.Pose(track, t, origin);
             }
             if (pilots != null) try { pilots.Show(t, origin, eye); } catch (System.Exception e) { pilots.Destroy(); pilots = null; Plugin.Log.LogWarning("Pilots are off for this replay: " + e); }
+            if (freight != null) try { freight.Show(t, origin, eye); } catch (System.Exception e) { freight.Destroy(); freight = null; Plugin.Log.LogWarning("Cargo in holds and parachutes are off for this replay: " + e); }
         }
 
         private List<Track> awaited; private float nextMade; private readonly HashSet<string> keys = new HashSet<string>();
@@ -162,16 +171,16 @@ namespace Debrief
                 awaited = new List<Track>(); var order = new List<Track>(rec.Tracks); order.Sort((a, b) => a.Start.CompareTo(b.Start));
                 foreach (var k in order) if (k.Samples.Count > 0 && k.Kind != UnitKind.Building && !(pilots != null && pilots.Has(k)) && keys.Add(KeyOf(k))) awaited.Add(k);
             }
-            if (busy && Time.unscaledTime < nextMade) return false;
+            if (busy && Pulse.Now < nextMade) return false;
             for (int i = 0; i < awaited.Count; i++)
             {
                 var k = awaited[i]; if (templates.ContainsKey(KeyOf(k))) { awaited.RemoveAt(i--); continue; }
                 if (busy && k.Start > t + 30f) break;
                 if (busy && k.End < t) continue;
-                awaited.RemoveAt(i); Build(k); nextMade = Time.unscaledTime + 0.4f; return true;
+                awaited.RemoveAt(i); Build(k); nextMade = Pulse.Now + 0.4f; return true;
             }
             foreach (var k in rec.Tracks)
-                if (k.Start > t && k.Start < t + 6f && k.Samples.Count > 0 && k.Kind != UnitKind.Building && !made.ContainsKey(k) && !(pilots != null && pilots.Has(k))) { var g = made[k] = Make(k); if (g != null) g.SetActive(false); nextMade = Time.unscaledTime + 0.05f; return true; }
+                if (k.Start > t && k.Start < t + 6f && k.Samples.Count > 0 && k.Kind != UnitKind.Building && !made.ContainsKey(k) && !(pilots != null && pilots.Has(k))) { var g = made[k] = Make(k); if (g != null) g.SetActive(false); nextMade = Pulse.Now + 0.05f; return true; }
             return false;
         }
 

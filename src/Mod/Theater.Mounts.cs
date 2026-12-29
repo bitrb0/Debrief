@@ -15,7 +15,7 @@ namespace Debrief
         private const float Reachable = 400f;
         private List<Mount> OwnCameras { get { if (mounts == null) try { mounts = Mounts.Load(MountsFile); } catch (Exception e) { mounts = new List<Mount>(); Plugin.Log.LogWarning("The saved cameras could not be read: " + e.Message); } return mounts; } }
         /// <summary>Whether a name is being typed, so that its letters do not steer anything.</summary>
-        private bool Typing => mountNew || mountNaming != null || editNaming;
+        private bool Typing => mountNew || mountNaming != null || editNaming || searching && Pulse.Now - searchSeen < 0.5f || Rendering;
 
         private void StoreMounts()
         {
@@ -64,7 +64,7 @@ namespace Debrief
             if (mountsShut || director || rolling || setup || lookOpen || map || rig.Strike != null || !on && rig.Kind != CameraKind.Free) { if (typing) EndNaming(false); return; }
             var all = OwnCameras; int rowsShown = Mathf.Min(all.Count, 7); float wide = 420f, high = 12f + (on ? 120f : 84f) + (all.Count > 0 ? 26f + rowsShown * 36f + 38f : 0f);
             var r = new Rect(Film && !following ? W / 2 - wide / 2 : 432f, 76f, wide, high); Panel(r); float x = r.x + 12, y = r.y + 10, w = wide - 24; var ev = Event.current;
-            if (SignButton(new Rect(r.xMax - 36, r.y + 8, 28, 28), "cross", false, 13)) { EndNaming(false); mountDoomed = null; mountsShut = true; message = "Press " + (on ? "Custom" : "Free") + " again to bring the camera panel back."; shutAt = Time.unscaledTime; return; }
+            if (SignButton(new Rect(r.xMax - 36, r.y + 8, 28, 28), "cross", false, 13)) { EndNaming(false); mountDoomed = null; mountsShut = true; message = "Press " + (on ? "Custom" : "Free") + " again to bring the camera panel back."; shutAt = Pulse.Now; return; }
             if (typing && ev.type == EventType.KeyDown && (ev.keyCode == KeyCode.Return || ev.keyCode == KeyCode.KeypadEnter)) { ev.Use(); EndNaming(true); return; }
             if (typing && ev.type == EventType.KeyDown && ev.keyCode == KeyCode.Escape) { ev.Use(); EndNaming(false); return; }
             void Field(Rect at) { GUI.SetNextControlName("Debrief camera"); mountName = GUI.TextField(at, mountName, 40, Skin.Field); if (mountFocus) { GUI.FocusControl("Debrief camera"); if (ev.type == EventType.Repaint) mountFocus = false; } }

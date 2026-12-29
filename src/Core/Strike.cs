@@ -94,7 +94,7 @@ namespace Debrief.Core
             var at = Middle(t);
             // The cloud climbs, and the picture climbs with it.
             if (nuclear) { at.Y += room * (0.06f + 0.16f * Opened(t)); if (t >= Impact) return at; }
-            if (t >= Impact) return at;
+            if (t >= Impact) return Field is Debris d ? d.Aim(t, at) : at;
             var off = Shot.Weapon.At(t).Pos - at; float most = room * 0.22f;
             return at + off * (most / (off.Length + 250f));
         }
@@ -111,7 +111,9 @@ namespace Debrief.Core
             return Middle(Impact) + v * 0.2f + side.Normalized * far;
         }
         /// <summary>How many metres of what happens the picture shows.</summary>
-        public float Across(float t) => room * (0.9f + 0.9f * Opened(t));
+        public float Across(float t) => Math.Max(room * (0.9f + 0.9f * Opened(t)), t >= Impact && Field is Debris d ? d.Across(t) : 0f);
+        /// <summary>What is left of the target, when this is what broke it up.</summary>
+        private Debris Field => still || Shot.Target.DestroyedAt < Impact - 1f || !(Shot.Target.DestroyedAt < Impact + 7f) ? null : Shot.Target.Debris;
 
         /// <summary>The place for a nuclear explosion: with the wind in the back or from the side, and nothing between the camera and the foot of the cloud.</summary>
         private void Overlook(Vec3 wind, Func<Vec3, Vec3, bool> free)

@@ -86,7 +86,7 @@ namespace Debrief
         {
             if (ink == null) ink = new Material(U.FlatShader) { hideFlags = HideFlags.HideAndDontSave };
             if (!ink.SetPass(0)) return;
-            GL.PushMatrix(); GL.LoadPixelMatrix(0, Screen.width, Screen.height, 0); GL.Begin(GL.QUADS);
+            GL.PushMatrix(); if (inkFlips) GL.LoadPixelMatrix(0, Screen.width, 0, Screen.height); else GL.LoadPixelMatrix(0, Screen.width, Screen.height, 0); GL.Begin(GL.QUADS);
             float s = Screen.width / W;
             // A dark edge first, so that the lines can be read in front of a bright sky.
             for (int pass = 0; pass < 2; pass++)
@@ -189,7 +189,7 @@ namespace Debrief
             // All of it on the glass, clear of the instrument panel and the frame of the canopy.
             float x0 = middle.x - 185 * glass, x1 = middle.x + 185 * glass, y0 = middle.y - 10 * glass;
             Tape(x0, y0, 70 * glass, Knots(speed), 10, Knots(speed).ToString("0"), -1, 1, 0); Say(x0 - 84, y0 - 27, Measure.FastName, 0, 0.8f);
-            float high = Shown(p.Pos.Y), step = Measure.Imperial ? 100 : 20; Tape(x1, y0, 70 * glass, high, step, high.ToString("#,0"), 1, 1, 0); Say(x1 + 20, y0 - 27, Measure.HighName, 0, 0.8f);
+            float high = Shown(p.Pos.Y), step = Measure.Imperial ? 100 : 20; Tape(x1, y0, 70 * glass, high, step, high.ToString("#,0"), 1, 1, 0); Say(x1 + 92, y0, Measure.HighName, 0, 0.8f);
             Compass(middle.x, middle.y - 175 * glass, 130 * glass, heading);
             var into = Quaternion.Inverse(rot) * U.V(p.Vel); float angle = speed > 15f ? Mathf.Atan2(-into.y, into.z) * Mathf.Rad2Deg : 0f;
             const float row = 19f; float y1 = y0 + 88 * glass; Say(x0 - 84, y1, "M  " + Mach2(p)); Say(x0 - 84, y1 + row, "G  " + load.ToString("0.0")); Say(x0 - 84, y1 + row * 2, "\u03b1  " + angle.ToString("0.0"));
@@ -216,7 +216,7 @@ namespace Debrief
             // The panels of Tactical would cover the numbers on both sides, so there they stand closer together.
             float apart = panels && !Film ? 345f : 430f, x0 = W / 2 - apart, x1 = W / 2 + apart, y = viewH / 2 - 20, high = Shown(p.Pos.Y);
             Tape(x0, y, 180, Knots(speed), 10, Knots(speed).ToString("0"), -1, 1, 0); Say(x0 - 20 - 92, y - 28, Measure.FastName);
-            Tape(x1, y, 180, high, Measure.Imperial ? 100 : 20, high.ToString("#,0"), 1, 1, 0); Say(x1 + 20, y - 28, Tall.Trim());
+            Tape(x1, y, 180, high, Measure.Imperial ? 100 : 20, high.ToString("#,0"), 1, 1, 0); Say(x1 + 122, y, Tall.Trim());
             Say(x0 - 46, y - 214, load.ToString("0.0") + " G"); Say(x0 - 46, y + 214, "MACH " + Mach2(p)); Say(x0 - 46, y + 240, "MAX " + mostG.ToString("0.0") + " G"); Say(x0 - 46, y + 266, k.GearDown(time, out _) ? "LG" : "NAV");
             Say(x1 - 34, y + 222, "AGL"); Box(new Rect(x1 + 12, y + 206, 126, 32)); Say(x1 + 130, y + 222, Shown(up).ToString("#,0") + Tall, 2);
             var foe = analysis.TargetOf(rec, k, time); int line = 0; void Down(string s) => Say(x1 - 34, y + 262 + 26 * line++, s);

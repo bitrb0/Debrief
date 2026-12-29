@@ -11,6 +11,7 @@ namespace Debrief.Core
         public static Vec3 operator -(Vec3 a, Vec3 b) => new Vec3(a.X - b.X, a.Y - b.Y, a.Z - b.Z);
         public static Vec3 operator *(Vec3 a, float k) => new Vec3(a.X * k, a.Y * k, a.Z * k);
         public static float Dot(Vec3 a, Vec3 b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z;
+        public static Vec3 Cross(Vec3 a, Vec3 b) => new Vec3(a.Y * b.Z - a.Z * b.Y, a.Z * b.X - a.X * b.Z, a.X * b.Y - a.Y * b.X);
         public float Length => (float)Math.Sqrt(X * X + Y * Y + Z * Z);
         public Vec3 Normalized { get { float l = Length; return l < 1e-6f ? new Vec3(0, 0, 0) : this * (1f / l); } }
         public static float Distance(Vec3 a, Vec3 b) => (a - b).Length;

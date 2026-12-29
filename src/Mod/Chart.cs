@@ -57,7 +57,7 @@ namespace Debrief
             if (synced != origin) { synced = origin; Physics.SyncTransforms(); }
             foreach (var key in wanted)
             {
-                if (!squares.TryGetValue(key, out var q)) { MakeRoom(); squares[key] = q = new Square { Ground = new float[Relief.Side(Cells) * Relief.Side(Cells)], Used = Time.unscaledTime }; }
+                if (!squares.TryGetValue(key, out var q)) { MakeRoom(); squares[key] = q = new Square { Ground = new float[Relief.Side(Cells) * Relief.Side(Cells)], Used = Pulse.Now }; }
                 if (q.Ground == null) continue;
                 float size = whole / (1 << key.Level), cell = size / Cells, west = key.X * size - whole / 2, south = key.Y * size - whole / 2; int side = Relief.Side(Cells);
                 while (q.Done < q.Ground.Length)
@@ -120,7 +120,7 @@ namespace Debrief
             for (int up = 0; up <= level; up++)
             {
                 if (!squares.TryGetValue((level - up, x >> up, y >> up), out var q)) continue;
-                q.Used = Time.unscaledTime;
+                q.Used = Pulse.Now;
                 if (q.Picture == null) continue;
                 // Edges on whole pixels, the same for both neighbours, so that no gap shows.
                 float Snap(float v) => Mathf.Round(v * dense) / dense;

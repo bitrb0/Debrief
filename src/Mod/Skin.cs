@@ -133,6 +133,12 @@ namespace Debrief
             Add("open", Stroke(P(0.22f, 0.36f), P(0.52f, 0.66f), 0.11f), Stroke(P(0.48f, 0.66f), P(0.78f, 0.36f), 0.11f));
             Add("cross", Stroke(P(0.24f, 0.24f), P(0.76f, 0.76f), 0.11f), Stroke(P(0.76f, 0.24f), P(0.24f, 0.76f), 0.11f));
             Add("pin", Box(0.28f, 0.1f, 0.72f, 0.22f), Box(0.37f, 0.22f, 0.63f, 0.5f), new[] { P(0.37f, 0.42f), P(0.63f, 0.42f), P(0.8f, 0.6f), P(0.2f, 0.6f) }, Box(0.46f, 0.6f, 0.54f, 0.92f));
+            // The views of Tactical.
+            Vector2[] Dart(float x, float y, float way, float s) { var c = P(x, y); Vector2 T(float a, float b) { float q = way * Mathf.Deg2Rad; return c + new Vector2(a * Mathf.Cos(q) - b * Mathf.Sin(q), a * Mathf.Sin(q) + b * Mathf.Cos(q)) * s; } return new[] { T(1f, 0f), T(-0.8f, 0.75f), T(-0.8f, -0.75f) }; }
+            Vector2[] Ring(float x, float y, float r) { var all = new Vector2[14]; for (int i = 0; i < 14; i++) all[i] = P(x + Mathf.Cos(i * 0.4488f) * r, y + Mathf.Sin(i * 0.4488f) * r); return all; }
+            Add("duel", Dart(0.24f, 0.32f, 35f, 0.2f), Dart(0.76f, 0.68f, 215f, 0.2f), Ring(0.5f, 0.5f, 0.055f)); Add("above", Stroke(P(0.1f, 0.12f), P(0.34f, 0.12f), 0.07f), Stroke(P(0.12f, 0.1f), P(0.12f, 0.34f), 0.07f), Stroke(P(0.66f, 0.12f), P(0.9f, 0.12f), 0.07f), Stroke(P(0.88f, 0.1f), P(0.88f, 0.34f), 0.07f), Stroke(P(0.1f, 0.88f), P(0.34f, 0.88f), 0.07f), Stroke(P(0.12f, 0.66f), P(0.12f, 0.9f), 0.07f), Stroke(P(0.66f, 0.88f), P(0.9f, 0.88f), 0.07f), Stroke(P(0.88f, 0.66f), P(0.88f, 0.9f), 0.07f), Dart(0.5f, 0.52f, -90f, 0.24f));
+            Add("group", Dart(0.5f, 0.24f, -90f, 0.17f), Dart(0.22f, 0.5f, -90f, 0.17f), Dart(0.78f, 0.5f, -90f, 0.17f), Dart(0.5f, 0.76f, -90f, 0.17f)); Add("shot", Stroke(P(0.08f, 0.8f), P(0.5f, 0.5f), 0.07f), Dart(0.54f, 0.47f, -36f, 0.16f), new[] { P(0.82f, 0.1f), P(0.94f, 0.24f), P(0.82f, 0.38f), P(0.7f, 0.24f) });
+            Add("side", Stroke(P(0.08f, 0.88f), P(0.92f, 0.88f), 0.07f), Stroke(P(0.28f, 0.34f), P(0.28f, 0.8f), 0.05f), Stroke(P(0.72f, 0.62f), P(0.72f, 0.8f), 0.05f), Dart(0.3f, 0.24f, 0f, 0.18f), Dart(0.72f, 0.54f, 180f, 0.18f));
             Add("diamond", new[] { P(0.5f, 0.06f), P(0.94f, 0.5f), P(0.5f, 0.94f), P(0.06f, 0.5f) });
         }
 

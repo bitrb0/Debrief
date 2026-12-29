@@ -12,7 +12,7 @@ namespace Debrief
         private Mirror mirror; private string noMirror; private float hudMost; private Track hudMostOf; private float hudMostAt, levelNow;
 
         /// <summary>Whether the game's own head-up display is on the screen now, so that the drawn one is not needed.</summary>
-        private bool Mirrored => mirror != null && mirror.HasHud && mirror.Belongs(rig.Subject);
+        private bool Mirrored => !Pulse.Rendering && mirror != null && mirror.HasHud && mirror.Belongs(rig.Subject);
 
         /// <summary>Puts up the instruments of the followed aircraft before anyone sits down in it.</summary>
         /// <returns>Whether there was anything to do.</returns>

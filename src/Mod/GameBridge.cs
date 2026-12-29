@@ -46,7 +46,7 @@ namespace Debrief
             part = Need("UnitPart", "damageMaterial", "hitPoints", "parentUnit", "disintegrateObjects", "disintegrationEffects");
             foreach (var n in new[] { "InvokeDamage", "Break", "UnitPart_OnParentDetach", "SpawnFragments" }) Note("UnitPart." + n, MethodOf("UnitPart", n) != null);
             fire = Need("DamageParticles", "systemBehaviours", "fireLight", "fireLifetime", "orientUpward", "stopWhenParentCulled", "Awake"); if (level != null) Note("LevelInfo.windVelocity", Member(level, "windVelocity") != null); mapSettings = Need("MapSettings", "MapImage", "MapSize", "RoadNetwork"); Need("RoadNetworkSO", "RoadNetwork"); Need("RoadNetwork", "roads"); Need("Road", "points"); Need("PhysicsLayers", "StaticsMask"); if (level != null) Note("LevelInfo.LoadedMapSettings", Member(level, "LoadedMapSettings") != null);
-            if (definition != null) foreach (var n in new[] { "mapIcon", "mapOrient", "mapIconSize", "width" }) Note("UnitDefinition." + n, Member(definition, n) != null);
+            if (definition != null) foreach (var n in new[] { "mapIcon", "mapOrient", "mapIconSize", "width", "height", "spawnOffset" }) Note("UnitDefinition." + n, Member(definition, n) != null);
             sound = Need("SoundManager", "i", "EffectsMixer", "HeavyEffectsMixer"); Need("ExplosionAudio", "explosionSounds"); Need("AudioMixerVolume"); Note("AudioMixerVolume.SetEffectsAudioFilterStrength", MethodOf("AudioMixerVolume", "SetEffectsAudioFilterStrength") != null);
             Need("Turbojet", "turbineSpoolAudio", "turbineIntakeAudio", "exteriorSpoolSound", "turbineAudioBasePitch", "turbineAudioPitchRange", "turbineAudioVolume"); Need("Turbofan", "turbineSpoolAudio", "turbineIntakeAudio", "exteriorSpoolSound", "turbineAudioBasePitch", "turbineAudioPitchRange", "turbineAudioVolume");
             Need("DuctedFan", "fanSource", "exteriorSound", "unthrottledVolume", "throttledVolume", "pitch"); Need("Gun", "fireSounds", "fireStart", "fireSustained", "fireEnd", "volume", "pitch", "pitchVariation", "fireRate");
@@ -63,11 +63,11 @@ namespace Debrief
             Need("VaporEmitter", "particles", "alphaThresholdVelocity", "localSpace", "transonic", "contrail", "emitFrequency", "emitTransforms");
             if (missile != null) foreach (var n in new[] { "motors", "foldingFins", "warhead", "flightSound", "basePitch", "pitchRange", "maxPitchSpeed" }) Note("Missile." + n, Member(missile, n) != null);
             Need("ControlInputs", "pitch", "roll", "yaw", "throttle", "brake", "customAxis1");
-            Need("WeaponManager", "hardpointSets", "targetList"); Need("HardpointSet", "hardpoints"); mountedMissile = Need("MountedMissile", "bayDoors", "doorOpenDuration", "railDelay", "railLength", "railSpeed"); Need("BayDoor", "hingeAngle", "openSpeed", "closeSpeed", "openTimer"); Need("CargoRamp", "rampState", "rampPart", "hingeAnchor", "struts", "rampLightingRenderers"); hardpoint = Need("Hardpoint", "bayDoors", "doorOpenDuration", "mount", "spawnedPrefab", "transform"); Note("Hardpoint.ShowPylon", MethodOf("Hardpoint", "ShowPylon") != null); weapon = Need("Weapon");
+            Need("WeaponManager", "hardpointSets", "targetList"); Need("HardpointSet", "hardpoints", "dimensions"); mountedMissile = Need("MountedMissile", "bayDoors", "doorOpenDuration", "railDelay", "railLength", "railSpeed"); Need("BayDoor", "hingeAngle", "openSpeed", "closeSpeed", "openTimer"); Need("CargoRamp", "rampState", "rampPart", "hingeAnchor", "struts", "rampLightingRenderers"); hardpoint = Need("Hardpoint", "bayDoors", "doorOpenDuration", "mount", "spawnedPrefab", "transform"); Note("Hardpoint.ShowPylon", MethodOf("Hardpoint", "ShowPylon") != null); weapon = Need("Weapon");
             mount = Need("WeaponMount", "jsonKey", "prefab", "Cargo"); encyclopedia = Need("Encyclopedia", "WeaponLookup"); assets = Need("GameAssets", "i", "tracer", "sonicBoom", "splash_large", "rotorStrike_water"); Need("WaterManager"); Note("WaterManager.GetPositionOnWater", MethodOf("WaterManager", "GetPositionOnWater") != null); Note("WaterManager.GetWaterBlocks", MethodOf("WaterManager", "GetWaterBlocks") != null); Need("RandomSound", "source", "clips", "oneShotClips");
             bullets = Need("BulletSim", "bullets", "owner"); Note("BulletSim.AddBullet", MethodOf("BulletSim", "AddBullet") != null); probes = Need("ReflectionProbeManager", "i", "UpdateReflectionProbe");
             Need("IRFlare", "burnTime", "drag", "flareParticles", "smokeParticles", "emitFrequency", "minSpeed", "flareLight"); Note("IRFlare.LaunchFlare", MethodOf("IRFlare", "LaunchFlare") != null); Need("FlareEjector", "flarePrefab");
-            pilot = Need("PilotDismounted", "animator"); Need("Parachute", "canopy", "lines", "maxRadius", "lineSlackLength", "openRate", "chuteScaleVertical", "chuteScaleHorizontal", "wrinkleStrength", "parachuteRenderer"); Need("EjectionSeat", "ejectParticles", "duration");
+            pilot = Need("PilotDismounted", "animator"); Need("Parachute", "canopy", "lines", "maxRadius", "lineSlackLength", "openRate", "chuteScaleVertical", "chuteScaleHorizontal", "wrinkleStrength", "parachuteRenderer"); Need("EjectionSeat", "ejectParticles", "duration"); Need("CargoDeploymentSystem", "listParachutes", "liftingFrame", "baseFrameDimensions", "chuteDelay"); Need("Container", "parachuteSystem");
             if (vehicle != null) Note("GroundVehicle.wreckage", Member(vehicle, "wreckage") != null); if (missile != null) Note("Warhead.fizzleEffect", missile.GetNestedType("Warhead", Any)?.GetField("fizzleEffect", Any) != null);
             rewired = Type.GetType("Rewired.ReInput, Rewired_Core"); Note("Rewired.ReInput.controllers", rewired != null && Member(rewired, "controllers") != null);
             if (unit != null) foreach (var n in new[] { "disabled", "unitName", "definition", "persistentID", "NetworkHQ" }) Note("Unit." + n, Member(unit, n) != null);
@@ -77,7 +77,7 @@ namespace Debrief
             Need("Turbojet", "vectoringTransforms", "thrustVectoring", "thrustVectoringGain", "thrustVectoringMaxAirspeed"); Need("Turbofan", "vectoringTransforms", "thrustVectoring", "thrustVectoringGain", "thrustVectoringMaxAirspeed");
             Need("SwivelDuctSystem", "bearings", "movingPanels", "thrustDoors", "swivelSpeed", "thrustDoorSpeed"); Need("DuctedThrustSystem", "swivelTransforms", "swivelLimit", "minSpeedForForward", "intakeDoors", "intakeDoorSpeedThreshold");
             // Suspension, engines of vehicles and ships, and the sounds in the pilot's seat (0.7.8).
-            Need("LandingGear", "bumpStop", "castPoint", "suspensionTravel", "joints"); Need("GroundVehicle", "engineIdleSound", "engineDriveSound", "engineMinPitch", "engineMaxPitch", "enginePitchMult", "topSpeedOnroad");
+            Need("LandingGear", "bumpStop", "castPoint", "suspensionTravel", "joints"); Need("GroundVehicle", "parachuteSystem", "engineIdleSound", "engineDriveSound", "engineMinPitch", "engineMaxPitch", "enginePitchMult", "topSpeedOnroad");
             Need("ShipPropulsion", "engineSound", "thrustSound"); Need("Ship", "waterSounds", "hullSounds"); Need("Aircraft", "scrapeSound", "turbineAirInteriorSound"); Need("CameraStateManager", "windNoiseExternal");
             Need("Turbojet", "interiorSpoolSound"); Need("Turbofan", "interiorSpoolSound"); foreach (var n in new[] { "DuctedFan", "PropFan", "RotorShaft", "ConstantSpeedProp" }) Need(n, "interiorSound");
             Need("LandingGear", "wheels", "wheelRadius", "steering", "steeringLock", "steeringSpeed"); Need("GroundVehicle", "wheels", "wheelRadius"); Need("Cockpit", "joysticks", "throttles"); Need("Pilot", "skinnedMeshRenderer");
@@ -988,6 +988,20 @@ namespace Debrief
                 if (w != null && w.GetComponent(mountedMissile) is Component m && m != null) foreach (var d in List(m, "bayDoors")) if (d is Behaviour door && door != null) yield return (door, Value(m, "doorOpenDuration"), w.transform);
         }
         public static Component UnitOf(GameObject model) => unit != null ? model.GetComponent(unit) : null;
+
+        /// <summary>Width, height and length of a type of unit.</summary>
+        public static Vector3? MeasuresOf(GameObject model) { var u = model != null ? UnitOf(model) : null; var d = u != null ? DefinitionOf(u) : null; return d == null ? (Vector3?)null : new Vector3(Value(d, "width"), Value(d, "height"), Value(d, "length")); }
+        /// <summary>How high the middle of a unit is above what it stands on.</summary>
+        public static float LiftOf(GameObject model) { var u = model != null ? UnitOf(model) : null; var d = u != null ? DefinitionOf(u) : null; return d == null ? 0f : Vector(d, "spawnOffset").y; }
+        /// <summary>The frame and the parachutes with which the game drops a vehicle or a container.</summary>
+        public static GameObject AirdropOf(GameObject model) { foreach (var n in new[] { "GroundVehicle", "Container" }) foreach (var c in Find(model, n)) if (Read(c, "parachuteSystem") is GameObject g && g != null) return g; return null; }
+        /// <summary>The middle of the floor of the cargo hold, as the aircraft sees it.</summary>
+        public static Vector3? HoldOf(GameObject model)
+        {
+            var u = UnitOf(model); if (u == null) return null; float best = 1f; Vector3? found = null;
+            foreach (var set in List(Read(u, "weaponManager"), "hardpointSets")) { var room = Vector(set, "dimensions"); if (room.x * room.y * room.z <= best) continue; foreach (var h in List(set, "hardpoints")) if (Place(h, "transform") is Transform t) { best = room.x * room.y * room.z; found = model.transform.InverseTransformPoint(t.position); break; } }
+            return found;
+        }
 
         /// <summary>How long it takes from the trigger until a weapon has left its rail.</summary>
         public static float LeadOf(GameObject weapon)

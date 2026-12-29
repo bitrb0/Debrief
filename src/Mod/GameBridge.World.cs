@@ -41,6 +41,21 @@ namespace Debrief
             Set(now, "value", f); Write(exposure, null, "adjustmentSpeed", 0f);
         }
 
+        /// <summary>What the game does to its exposure in every frame, but in the time of a film. The game measures with a clock that knows nothing of it.</summary>
+        public static void FilmExposure(ref float now, ref float speed, float passed)
+        {
+            var value = Read(Read(exposure, null, "colorAdjustments"), "postExposure"); if (value == null || !(Read(exposure, null, "targetExposure") is float aim)) return; if (float.IsNaN(now)) now = aim;
+            if (passed > 0f) now = Mathf.SmoothDamp(now, aim, ref speed, aim < now ? 0.5f : 4f, 10f, passed); Set(value, "value", now); Write(exposure, null, "adjustmentSpeed", 0f);
+        }
+
+        /// <summary>How the edges of a camera's picture are smoothed: returns the present way, and sets another one, or none.</summary>
+        public static object Smoothing(Camera camera, object to)
+        {
+            var data = camera.GetComponent("UniversalAdditionalCameraData"); var p = data?.GetType().GetProperty("antialiasing"); if (p == null) return null; var was = p.GetValue(data, null); p.SetValue(data, to ?? Enum.ToObject(p.PropertyType, 0), null); return was;
+        }
+        /// <summary>Whether a camera draws by itself, and not as a layer of another one.</summary>
+        public static bool StandsAlone(Camera camera) { var data = camera.GetComponent("UniversalAdditionalCameraData"); var p = data?.GetType().GetProperty("renderType"); return p == null || Convert.ToInt32(p.GetValue(data, null)) == 0; }
+
         // ---- what the match behind the replay has left lying around ----
 
         /// <summary>Everything that explosions of the match have put into the world and that is still there: clouds, rings, scorch marks and rubble.</summary>

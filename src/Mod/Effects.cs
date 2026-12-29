@@ -210,7 +210,7 @@ namespace Debrief
         }
 
         private readonly System.Diagnostics.Stopwatch watch = new System.Diagnostics.Stopwatch();
-        private bool Busy => watch.Elapsed.TotalMilliseconds > 4;
+        private bool Busy => !Pulse.Rendering && watch.Elapsed.TotalMilliseconds > 4;
 
         /// <summary>Shows the game's own explosion. False when there is none for this one, or it is over.</summary>
         private bool Real(Blast b, float t, Vector3 eye)

@@ -72,6 +72,7 @@ namespace Debrief
                     else if (key == "nuclear") nuclear = yes;
                     else if (key == "sound") sound = yes;
                     else if (key == "minutes") minutes = Mathf.Clamp(float.Parse(value, CultureInfo.InvariantCulture), 1f, 60f);
+                    else if (ReadFilm(key, value)) { }
                     else if (key == "ride")
                     {
                         // recording ; from ; to ; camera or Director ; cinematic or tactical ; name ; part of the unit's name (optional). Played at 1x, every frame is measured.
@@ -103,8 +104,9 @@ namespace Debrief
             private void Update()
             {
                 if (over) return;
-                Application.runInBackground = true; if (!sound) AudioListener.volume = 0f;
+                Application.runInBackground = true; if (!sound && !Rendering) AudioListener.volume = 0f;
                 if (Time.realtimeSinceStartup - began < 5f && stack.Count == 0) return;
+                if (!stopping && Time.frameCount % 60 == 0 && File.Exists(Path.Combine(Path.GetDirectoryName(folder.TrimEnd('\\', '/')), "stop.txt"))) { Say("STOPPED by a file during: " + step); stopping = true; jobs.Clear(); stack.Clear(); stack.Push(Tidy()); }
                 if (!stopping && Input.anyKeyDown) { Say("STOPPED by a key or mouse button during: " + step); quit = false; stopping = true; jobs.Clear(); stack.Clear(); stack.Push(Tidy()); }
                 if (!stopping && Time.realtimeSinceStartup - began > minutes * 60f) { Check(false, "The test ends in time", "it took more than " + minutes + " minutes, during: " + step); stopping = true; jobs.Clear(); stack.Clear(); stack.Push(Tidy()); }
                 // Even the tidying may hang.
@@ -203,7 +205,7 @@ namespace Debrief
 
             private static bool Real(Vector3 v) => !float.IsNaN(v.x + v.y + v.z) && !float.IsInfinity(v.x + v.y + v.z);
             private void Pause() { t.playing = t.reverse = false; t.speed = Normal; }
-            private void Reset() { Pause(); t.perch = null; t.director = t.map = t.setup = t.lookOpen = t.following = false; t.looking = 0; t.chosen = null; t.panels = true; Settings.RideMissiles.Value = Settings.FollowTarget.Value = false; }
+            private void Reset() { Pause(); t.perch = null; if (t.tactic != Tactic.None) t.UseTactic(t.tactic); t.director = t.map = t.setup = t.lookOpen = t.following = false; t.looking = 0; t.chosen = null; t.panels = true; Settings.RideMissiles.Value = Settings.FollowTarget.Value = false; }
 
             // ---- the jobs ----
 
@@ -214,10 +216,10 @@ namespace Debrief
                 yield return Wait(8f); Check(true, "The main menu appears", Time.realtimeSinceStartup.ToString("0") + " s after the start");
                 Say("Screen " + Screen.width + " x " + Screen.height + ", " + (Application.isFocused ? "in front" : "in the background, where the game runs slower, so frame times say little") + ".");
                 Errors("while starting"); yield return Picture("Main menu");
-                t.picker = true; t.message = ""; t.ListFiles(); yield return Wait(1f); yield return Picture("Recordings list"); t.picker = false;
+                t.picker = true; t.message = ""; t.ListFiles(); yield return Wait(1f); yield return Picture("Recordings list"); t.page = 1; yield return Wait(0.5f); yield return Picture("Cinematics list"); t.page = 0; t.picker = false; Check(!Directory.Exists(Path.Combine(replays, "Edits")) || Directory.GetFiles(Path.Combine(replays, "Edits"), "*.edit").Length == 0, "Old edits are now cinematics", t.edits.Count + ": " + string.Join(", ", t.edits.Select(e => (e.Edit != null ? e.Edit.Name : e.Path + " cannot be read"))));
                 Check(t.files.Count > 0, "The list shows recordings", t.files.Count.ToString()); Check(t.files.All(f => f.Map != null), "Every recording can be read", string.Join(", ", t.files.Where(f => f.Map == null).Select(f => f.Title)));
                 var rows = new List<FileRow>();
-                foreach (var w in wanted.Concat(looks.Select(l => l.Recording)).Concat(rides.Select(r => r.Of.Recording)))
+                foreach (var w in wanted.Concat(looks.Select(l => l.Recording)).Concat(rides.Select(r => r.Of.Recording)).Concat(FilmRecordings))
                 {
                     var row = t.files.FirstOrDefault(f => f.Map != null && f.Title.IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0);
                     if (row == null) Check(false, "There is a recording called " + w); else if (!rows.Any(r => r.Path == row.Path)) rows.Add(row);
@@ -251,10 +253,11 @@ namespace Debrief
                 foreach (var l in looks.Where(l => row.Title.IndexOf(l.Recording, StringComparison.OrdinalIgnoreCase) >= 0)) yield return LookAt(l);
                 if (nuclear) { nuclear = false; yield return Nuclear(row); yield break; }
                 foreach (var r in rides.Where(r => row.Title.IndexOf(r.Of.Recording, StringComparison.OrdinalIgnoreCase) >= 0)) yield return RideAlong(r);
+                yield return Films(row);
                 if (!full || wanted.Count > 0 && !wanted.Any(w => row.Title.IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0)) yield break;
                 Reset(); var k = t.rig.Subject; if (k == null) { Check(false, "There is something to follow"); yield break; }
                 float at = Flying(k); Note("following " + k.TypeLabel + " at " + at.ToString("0.0") + " s");
-                foreach (bool film in new[] { true, false }) foreach (var kind in kinds) yield return Angle(k, at, kind, film);
+                foreach (bool film in new[] { true, false }) foreach (var kind in kinds) if (film || kind == CameraKind.Chase || kind == CameraKind.Free) yield return Angle(k, at, kind, film);
                 yield return Controls(k, at); yield return Screens(k, at); yield return Directing(k);
             }
 
@@ -342,7 +345,7 @@ namespace Debrief
             private IEnumerator RideAlong(Ride r)
             {
                 var l = r.Of; step = "Ride: " + l.Name; Say("  -- " + step); Reset(); Settings.Cinematic.Value = l.Film; t.Jump(l.At); yield return null;
-                Track Whom() => t.rec.Tracks.Where(x => x.ExistsAt(l.At + 1f)).OrderByDescending(x => x.IsFlyer).ThenByDescending(x => x.Player != "").FirstOrDefault(x => (x.TypeLabel + " " + x.Name + " " + x.Player).IndexOf(l.Unit, StringComparison.OrdinalIgnoreCase) >= 0);
+                Track Whom() => Find(l.Unit, l.At + 1f);
                 var k = l.Unit == "" ? t.rig.Subject : Whom(); if (l.Unit != "") Check(k != null, "There is a " + l.Unit); if (k == null) yield break;
                 t.Follow(k); if (l.Director) t.director = true; else t.Use(l.Camera); t.Jump(l.At); t.mouseMovedAt = -99f; yield return Wait(3f);
                 var took = new List<float>(); int under = 0, bad = 0; float wing = 0f, brake = 0f, wingMost = 0f, brakeMost = 0f, wingStep = 0f, brakeStep = 0f, deep = 0f; bool first = true, taken = false; float half = (l.At + r.To) / 2f, end = Time.realtimeSinceStartup + (r.To - l.At) * 3f + 20f; t.playing = true;
@@ -368,7 +371,7 @@ namespace Debrief
             private IEnumerator LookAt(Look l)
             {
                 step = "Look: " + l.Name; Say("  -- " + step); Reset(); Settings.Cinematic.Value = l.Film; t.Jump(l.At);
-                var k = l.Unit == "" ? null : t.rec.Tracks.Where(x => x.ExistsAt(l.At)).OrderByDescending(x => x.IsFlyer).FirstOrDefault(x => (x.TypeLabel + " " + x.Name + " " + x.Player).IndexOf(l.Unit, StringComparison.OrdinalIgnoreCase) >= 0);
+                var k = Find(l.Unit, l.At);
                 if (l.Unit != "") Check(k != null, "There is a " + l.Unit); if (k != null) t.Follow(k);
                 if (l.Director) t.director = true; else t.Use(l.Camera);
                 t.perch = l.Seat;

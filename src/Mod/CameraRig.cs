@@ -82,8 +82,11 @@ namespace Debrief
 
         /// <summary>True for cameras that get closer when zooming. The others stay where they are and only narrow the view.</summary>
         private bool Moves => strike == null && (Kind == CameraKind.Chase || Kind == CameraKind.Wing || Kind == CameraKind.Front);
+        /// <summary>A view of Tactical that looks at a whole situation. It is far more often zoomed out.</summary>
+        public bool Overview;
+        public void Set(Vector3 at, Quaternion turn, float lens) { Position = at; Rotation = turn; Lens = lens; }
         public float Closest => Moves ? 0.04f : 0.1f;
-        public float Widest => Moves ? 100f : 1.8f;
+        public float Widest => Moves ? 100f : Overview ? 6f : 1.8f;
         /// <summary>1 is the normal view, less is closer.</summary>
         public float Zoom
         {
@@ -137,8 +140,8 @@ namespace Debrief
                 yaw = Mathf.DeltaAngle(0f, yaw + dx); pitch = Mathf.Clamp(pitch - dy, -80f, 80f);
                 if (wheel != 0f) Zoom *= Mathf.Pow(0.85f, wheel);
                 // After a look around by hand, the camera turns back to what it should keep in sight.
-                if (looking) letGo = Time.unscaledTime;
-                else if (Look != null && Kind == CameraKind.Chase && Time.unscaledTime - letGo > 1.2f) { float ease = Mathf.Exp(-3.5f * dt); yaw *= ease; pitch *= ease; }
+                if (looking) letGo = Pulse.Now;
+                else if (Look != null && Kind == CameraKind.Chase && Pulse.Now - letGo > 1.2f) { float ease = Mathf.Exp(-3.5f * dt); yaw *= ease; pitch *= ease; }
                 return;
             }
             freeYaw += dx; freePitch = Mathf.Clamp(freePitch - dy, -89f, 89f);
@@ -201,7 +204,7 @@ namespace Debrief
         /// </summary>
         private void Dodge(float t, Vector3 middle, Vector3 origin)
         {
-            float real = Time.unscaledTime, passed = Mathf.Clamp(real - dodgeDrawnAt, 0f, 0.1f); Vector3 offset = Position - middle, lift = middle - U.V(Subject.At(t).Pos);
+            float real = Pulse.Now, passed = Mathf.Clamp(real - dodgeDrawnAt, 0f, 0.1f); Vector3 offset = Position - middle, lift = middle - U.V(Subject.At(t).Pos);
             bool fresh = dodgeOf != Subject || dodgeKind != Kind || real - dodgeDrawnAt > 0.25f || !dodgeShot.Equals(ShotFrom);
             dodgeOf = Subject; dodgeKind = Kind; dodgeShot = ShotFrom; dodgeDrawnAt = real;
             float last = Mathf.Max(Subject.Start, Mathf.Min(Subject.LastSample, Subject.End)); var rot = U.Q(Subject.At(t).Rot);
@@ -422,7 +425,7 @@ namespace Debrief
                         view = Quaternion.LookRotation(Vector3.RotateTowards(own, there, Mathf.Min(Lens, 90f) * 0.36f * Mathf.Deg2Rad, 0f));
                     }
                     // Something new to look at: swing over to it, do not jump.
-                    float real = Time.unscaledTime; var seen = looks ? Look : null;
+                    float real = Pulse.Now; var seen = looks ? Look : null;
                     if (lookedFrom != Subject || real - drawnAt > 0.25f) turnedAt = -99f;
                     else if (seen != lookedAt) { armWas = armNow; viewWas = viewNow; turnedAt = real; }
                     lookedAt = seen; lookedFrom = Subject; drawnAt = real;
@@ -495,7 +498,7 @@ namespace Debrief
                 case CameraKind.Wing:
                 {
                     zoom = Arm(zoom, 0.45f);
-                    var seen = Look != null && Look != Subject && Look.ExistsAt(t) ? Look : null; float real = Time.unscaledTime;
+                    var seen = Look != null && Look != Subject && Look.ExistsAt(t) ? Look : null; float real = Pulse.Now;
                     // It keeps to one wing: a new shot or another aircraft may start on the other one, nothing else.
                     bool fresh = wingOf != Subject || real - wingDrawnAt > 0.25f || !wingShot.Equals(ShotFrom); float passed = Mathf.Clamp(real - wingDrawnAt, 0f, 0.1f);
                     if (fresh) wingSide = seen != null && Beside(seen, t) > 0f ? -1f : 1f;
@@ -570,6 +573,7 @@ namespace Debrief
                 // A wreck that falls needs room as well: pieces and fire are all around it.
                 if (Subject.IsFlyer && t > Subject.DestroyedAt) size *= 1f + 0.8f * Mathf.SmoothStep(0f, 1f, (t - Subject.DestroyedAt - 0.5f) / 3f);
                 if (Downs != null && Downs.TryGetValue(Subject, out var end) && t > (float.IsNaN(end.Blow) ? end.T : end.Blow) - 1.2f) { size = Mathf.Max(size, end.Room(t) * 0.5f); return U.V(end.Aim(t)); }
+                if (Subject.Debris is Debris field && t > field.From) { size = Mathf.Max(size, field.Across(t) * 0.5f); return U.V(field.Aim(t, U.V(at))); }
                 if (t > Subject.DestroyedAt) return at;
             }
             if (Group == null || Group.Lead != Subject || Look != null && Kind == CameraKind.Chase) return at;

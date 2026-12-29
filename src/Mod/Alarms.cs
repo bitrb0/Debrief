@@ -32,7 +32,7 @@ namespace Debrief
         public Alarms(Recording rec, Puppets puppets, Func<string, AudioSource> speaker, Func<string, AudioClip> clip)
         {
             this.rec = rec; this.puppets = puppets; this.clip = clip; this.speaker = speaker;
-            AudioSource Own(string name, string group) { var s = speaker(name); s.priority = 0; s.spatialBlend = 0f; s.bypassListenerEffects = true; s.outputAudioMixerGroup = GameBridge.MixerNamed(group); Taped(s); return s; }
+            AudioSource Own(string name, string group) { var s = speaker(name); s.priority = 0; s.spatialBlend = 0f; s.bypassListenerEffects = !Microphone.On; s.outputAudioMixerGroup = GameBridge.MixerNamed(group); Taped(s); return s; }
             beeps = Own("Radar warning", "RadarWarningMixer"); voice = Own("Warning voice", "InterfaceMixer"); calls = Own("Missile alert", "MissileAlertMixer");
             int found = 0; foreach (var n in names.Values) if (clip(n.Alarm) != null) found++; bool pings = clip("radarblip2") != null && clip("radarblip_detected") != null;
             Plugin.Log.LogInfo("Warnings in the Nose and Cockpit cameras: radar " + (pings ? "yes" : "MISSING") + ", missile alarms " + found + " of " + names.Count + ", voice " + (clip("terrain") != null ? "yes" : "MISSING") + ".");
@@ -60,7 +60,7 @@ namespace Debrief
         {
             var x = TalkOf(k); if (x.When == null) return; if (!x.Told) Tell(k, x); AudioClip Of(string key) => x.Sounds.TryGetValue(key, out var c) ? c : null;
             bool stalls = x.When.Sounds(t) && Of("horn") != null;
-            if (stalls && horn == null) { horn = Taped(speaker("Stall horn")); horn.priority = 0; horn.spatialBlend = 0f; horn.loop = true; horn.bypassListenerEffects = true; horn.outputAudioMixerGroup = voice.outputAudioMixerGroup; }
+            if (stalls && horn == null) { horn = Taped(speaker("Stall horn")); horn.priority = 0; horn.spatialBlend = 0f; horn.loop = true; horn.bypassListenerEffects = !Microphone.On; horn.outputAudioMixerGroup = voice.outputAudioMixerGroup; }
             if (stalls) { if (horn.clip != Of("horn")) horn.clip = Of("horn"); horn.volume = 0.5f * volume; horn.pitch = tempo; if (!horn.isPlaying) horn.Play(); } else if (horn != null && horn.isPlaying) horn.Stop();
             if (jumped || dt <= 0f) { if (jumped) { waiting.Clear(); lowered = -99f; } return; }
             foreach (var c in x.When.Between(t - dt, t))
@@ -139,7 +139,7 @@ namespace Debrief
                 }
                 loops.TryGetValue(n.Key, out var loop);
                 if (!on) { if (loop != null && loop.isPlaying) loop.Stop(); continue; }
-                if (loop == null) { if (!(clip(n.Value.Alarm) is AudioClip sound)) continue; loops[n.Key] = loop = Taped(speaker("Alarm " + n.Key)); loop.priority = 0; loop.spatialBlend = 0f; loop.loop = true; loop.clip = sound; loop.bypassListenerEffects = true; loop.outputAudioMixerGroup = calls.outputAudioMixerGroup; }
+                if (loop == null) { if (!(clip(n.Value.Alarm) is AudioClip sound)) continue; loops[n.Key] = loop = Taped(speaker("Alarm " + n.Key)); loop.priority = 0; loop.spatialBlend = 0f; loop.loop = true; loop.clip = sound; loop.bypassListenerEffects = !Microphone.On; loop.outputAudioMixerGroup = calls.outputAudioMixerGroup; }
                 loop.volume = 0.8f * volume; loop.pitch = tempo; if (!loop.isPlaying) { loop.time = 0f; loop.Play(); }
             }
             Speak(k, t, dt, jumped, volume, tempo, over);
@@ -147,11 +147,11 @@ namespace Debrief
             foreach (var p in w.Between(t - dt, t))
             {
                 // Two in the same moment are one sound, and a hill in between keeps the aircraft hidden.
-                if (Time.unscaledTime - told < 0.07f || Hidden(p.From, k, t, origin)) continue;
-                told = Time.unscaledTime; string name = p.Tone == Warnings.Tone.New ? "radarblip2" : p.Tone == Warnings.Tone.Aimed ? "radarblip_targeted" : p.Tone == Warnings.Tone.Seen ? "radarblip_detected" : "radarblip_undectected";
+                if (Pulse.Now - told < 0.07f || Hidden(p.From, k, t, origin)) continue;
+                told = Pulse.Now; string name = p.Tone == Warnings.Tone.New ? "radarblip2" : p.Tone == Warnings.Tone.Aimed ? "radarblip_targeted" : p.Tone == Warnings.Tone.Seen ? "radarblip_detected" : "radarblip_undectected";
                 if (clip(name) is AudioClip blip) { beeps.pitch = tempo; beeps.PlayOneShot(blip, volume); }
             }
-            if (Terrain && urgent > 2f && (Time.unscaledTime - spoken > 15f) && clip("terrain") is AudioClip words) { spoken = Time.unscaledTime; waiting.Enqueue(words); }
+            if (Terrain && urgent > 2f && (Pulse.Now - spoken > 15f) && clip("terrain") is AudioClip words) { spoken = Pulse.Now; waiting.Enqueue(words); }
         }
 
         private static bool Hidden(Track from, Track to, float t, Vector3 origin) =>
