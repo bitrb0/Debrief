@@ -78,15 +78,17 @@ namespace Debrief.Core
         public float Sheet, Rope, Tip, Cone;
         /// <summary>0 for a slow wing, 1 for one that has a shock standing on it.</summary>
         public float Swift;
+        /// <summary>How hard the wings pull beyond what keeps the aircraft up. Below 0 when it is pushed down.</summary>
+        public float Lift;
 
         /// <param name="load">In g.</param> <param name="angle">Degrees between the nose and the way it flies.</param> <param name="mach">1 is the speed of sound.</param> <param name="height">Metres above the sea.</param>
         public static Damp Of(float load, float angle, float mach, float height)
         {
             // Air is damp near the ground and dry high up.
-            float damp = 1f - Rise(3500f, 9500f, height); load = Math.Abs(load); angle = Math.Abs(angle); float fast = Rise(0.3f, 0.62f, mach), near = 1f - Math.Min(1f, Math.Abs(mach - 0.985f) / 0.055f);
+            float damp = 1f - Rise(3500f, 9500f, height), pull = Math.Max(-1f, Math.Min(1f, (load - 1f) / 4f)); load = Math.Abs(load); angle = Math.Abs(angle); float fast = Rise(0.3f, 0.62f, mach), near = 1f - Math.Min(1f, Math.Abs(mach - 0.985f) / 0.055f);
             // Close to the speed of sound a gentle turn is already enough.
             float early = 1.6f * Rise(0.8f, 0.95f, mach) * (1f - Rise(1.02f, 1.12f, mach));
-            return new Damp { Sheet = damp * fast * Rise(4.2f - early, 8.2f - early, load), Rope = damp * Rise(0.22f, 0.4f, mach) * Math.Max(Rise(9f, 20f, angle) * Rise(2f, 4f, load), 0.8f * Rise(5.5f, 8.5f, load)), Tip = damp * fast * Rise(2.8f, 5.5f, load), Swift = Rise(0.74f, 0.92f, mach), Cone = (1f - Rise(2200f, 6500f, height)) * near * near * (3f - 2f * near) };
+            return new Damp { Sheet = damp * fast * Rise(4.2f - early, 8.2f - early, load), Rope = damp * Rise(0.22f, 0.4f, mach) * Math.Max(Rise(9f, 20f, angle) * Rise(2f, 4f, load), 0.8f * Rise(5.5f, 8.5f, load)), Tip = damp * fast * Rise(2.8f, 5.5f, load), Swift = Rise(0.74f, 0.92f, mach), Lift = pull, Cone = (1f - Rise(2200f, 6500f, height)) * near * near * (3f - 2f * near) };
         }
         public static float Rise(float a, float b, float x) { x = Math.Max(0f, Math.Min(1f, (x - a) / (b - a))); return x * x * (3f - 2f * x); }
     }

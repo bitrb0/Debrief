@@ -6,7 +6,8 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 
 | Version | Date (US Eastern) | Recording format | Main change | Result in the game |
 | --- | --- | --- | --- | --- |
-| 0.14.0 | 29 Dec 2026 | 12 | Six looks for the screens, rocket-assisted takeoffs, tire smoke, realistic flames, a shock wave along the ground, vapor without layers, steadier smoke | Not tested by a player yet |
+| 0.14.1 | 29 Dec 2026 | 12 | New Mach cones in videos: smooth clouds that belong to the air, flicker and break up | Not tested by a player yet |
+| 0.14.0 | 29 Dec 2026 | 12 | Six looks for the screens, rocket-assisted takeoffs, tire smoke, realistic flames, a shock wave along the ground, vapor without layers, steadier smoke | The Mach cone looked like straws and rolled with the aircraft; the rest is tested together with 0.14.1 |
 | 0.13.2 | 29 Dec 2026 | 12 | New smoke in videos with light and shadow of its own, and wakes that wind it up into spirals | Passed most of 22 checks; missile smoke sometimes came as single balls, smoke flickered and aircraft barely moved it, black trail behind ejected aircraft |
 | 0.13.1 | 29 Dec 2026 | 12 | New vapor and Mach cones in videos, drawn as real volumes with their own shadows, stronger wake in smoke | Checked in the game with automatic tests only; smoke was still that of the game, with stripes across the trails, and aircraft tore it without winding it up. Later: vapor showed its layers and came through the wing, and moved too slowly |
 | 0.13.0 | 29 Dec 2026 | 12 | Renders cinematics to MP4 videos with effects of their own, Track Following, own views and 3D symbols in Tactical, search for units | Checked in the game with automatic tests only; vapor looked like thin glossy layers, smoke hardly moved, Chase sat inside opening parachutes. Later: slow motion on hits did not start, own cameras in the editor could not be moved, the background blur missed distant aircraft, ground vehicles were missing in Top down |
@@ -44,6 +45,18 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 **Sharing recordings:** a version opens its own recording format and all older ones, but not newer ones. Everyone watching a recording should have the version that made it, or a later one.
 
 ## Versions
+
+### 0.14.1
+Only the Mach cones of videos change. Recordings keep their format.
+
+- **Changed:** the Mach cone is a smooth cloud now, after Navy photos and footage of a fast F-22 pass. The streaks that looked like straws are gone.
+- **Changed:** the cone belongs to the air. Its shape and patches follow the flight path and the world, so it stays put when the aircraft rolls. Only a gentle lean towards the lifting side of the wing goes along, as in reality.
+- **Added:** damp and dry air. Patches of hundreds of metres make a cone come and go, layers a few metres high can leave it only above or only below the aircraft, and small lumps fray it. Everywhere the same rule decides: there is mist where the air gets colder than its dampness allows.
+- **Added:** hard turns and quick rolls stir up the air, which tears the cone. The shock that ends it trembles a little.
+- **Fixed:** an aircraft with its afterburner on was measured together with the flame. On the FS-12 that made the cone over 40% too large and put its small rear cloud behind the aircraft.
+- **Removed:** the small cloud over the cockpit near the speed of sound.
+- **Fixed:** a thin dark line around aircraft that roll in front of their own vapor.
+- The same moment always looks the same, also after rewinding and when a video is made again.
 
 ### 0.14.0
 Recordings keep their format. Takeoff rockets also show in old recordings, tire smoke as well.

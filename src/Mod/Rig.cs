@@ -758,6 +758,8 @@ namespace Debrief
         /// <summary>How far its wings are swept back, 0 to 1. Always 0 when they cannot.</summary>
         public float SweepAt { get; private set; }
         /// <summary>Whether this is part of something that hangs on it.</summary>
+        /// <summary>The flame and the glow of an afterburner are not part of the shape of an aircraft.</summary>
+        public bool IsFlame(Renderer r) { foreach (var b in burners) if (r == b.Flame || r == b.Glow) return true; return false; }
         public bool IsStore(Renderer r) { foreach (var w in weapons) if (w != null && r.transform.IsChildOf(w.transform)) return true; return false; }
         /// <summary>One of the game's effects of shimmering air, to make others from.</summary>
         public static ParticleSystem Shimmer;

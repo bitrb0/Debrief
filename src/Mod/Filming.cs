@@ -116,10 +116,13 @@ namespace Debrief
             var sum = new Damp(); const int n = 5; for (int i = 0; i < n; i++)
             {
                 float then = Mathf.Max(k.Start, t - 0.035f * i); var p = k.At(then); float fast = p.Vel.Length; if (fast < 20f) continue; var into = Quaternion.Inverse(U.Q(p.Rot)) * U.V(p.Vel); float angle = Mathf.Atan2(-into.y, into.z) * Mathf.Rad2Deg; if (Mathf.Abs(angle) > 90f) continue;
-                var d = Damp.Of(k.LoadFactor(then), angle, fast / Mathf.Max(290f, 340f - p.Pos.Y * 0.004f), p.Pos.Y); sum.Sheet += d.Sheet / n; sum.Rope += d.Rope / n; sum.Tip += d.Tip / n; sum.Cone += d.Cone / n; sum.Swift += d.Swift / n;
+                var d = Damp.Of(k.LoadFactor(then), angle, fast / Mathf.Max(290f, 340f - p.Pos.Y * 0.004f), p.Pos.Y); sum.Sheet += d.Sheet / n; sum.Rope += d.Rope / n; sum.Tip += d.Tip / n; sum.Cone += d.Cone / n; sum.Swift += d.Swift / n; sum.Lift += d.Lift / n;
             }
             if (!Settings.RenderVapor.Value) sum.Sheet = sum.Rope = sum.Tip = 0f; if (!Settings.RenderCone.Value) sum.Cone = 0f; return sum;
         }
+
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Track, Course> courses = new System.Runtime.CompilerServices.ConditionalWeakTable<Track, Course>();
+        private static Course CourseOf(Track k) => courses.GetValue(k, x => new Course(x));
 
         /// <summary>All of the aircraft that can hide something.</summary>
         private static List<Renderer> Solids(Cloud c, GameObject body)
@@ -139,7 +142,7 @@ namespace Debrief
             var eye = camera.transform.position - origin;
             var back = Quaternion.Inverse(turn); var from = back * (eye - at); if (float.IsNaN(c.Made) || t < c.Made || t - c.Made > 0.012f || c.Turned(from))
             {
-                c.Made = t; c.Mist.Make(o, d, t, k.Index); c.Seen = false;
+                c.Made = t; c.Mist.Make(o, d, t, k.Index, CourseOf(k).At(t)); c.Seen = false;
                 if (c.Mist.Any)
                 {
                     var side = (sky[0] + sky[1] + sky[4] + sky[5]) * 0.25f; var high = sky[2] * 0.6f + side * 0.4f; var low = sky[3] * 0.6f + side * 0.4f; Vec3 V(Color q) => new Vec3(q.r, q.g, q.b); float room = Mathf.Max(o.Length, 2f * o.X[o.X.Length - 1]);
@@ -185,7 +188,7 @@ namespace Debrief
         private static Outline Look(GameObject body, Rig rig)
         {
             const int n = 256; var parts = new List<Renderer>(); float far = 1f; var t = body.transform; var home = Matrix4x4.TRS(t.position, t.rotation, Vector3.one).inverse;
-            foreach (var r in body.GetComponentsInChildren<Renderer>(false)) { if (!(r is MeshRenderer || r is SkinnedMeshRenderer) || !r.enabled || rig.IsStore(r)) continue; var b = r.bounds; if (b.extents.magnitude > 60f) continue; var m = home.MultiplyPoint3x4(b.center); parts.Add(r); far = Mathf.Max(far, Mathf.Max(Mathf.Abs(m.x), Mathf.Max(Mathf.Abs(m.y), Mathf.Abs(m.z))) + b.extents.magnitude * 0.6f); }
+            foreach (var r in body.GetComponentsInChildren<Renderer>(false)) { if (!(r is MeshRenderer || r is SkinnedMeshRenderer) || !r.enabled || rig.IsStore(r) || rig.IsFlame(r)) continue; var made = r.sharedMaterial; if (made != null && made.renderQueue > 2900 && home.MultiplyPoint3x4(r.bounds.center).z < 0f) continue; var b = r.bounds; if (b.extents.magnitude > 60f) continue; var m = home.MultiplyPoint3x4(b.center); parts.Add(r); far = Mathf.Max(far, Mathf.Max(Mathf.Abs(m.x), Mathf.Max(Mathf.Abs(m.y), Mathf.Abs(m.z))) + b.extents.magnitude * 0.6f); }
             why = parts.Count + " parts"; if (parts.Count == 0) return null; far = Mathf.Min(far, 45f) * 1.08f; float cell = 2f * far / n;
             var above = Shadow(n, far, parts, home, new Vector4(1, 0, 0, 0), new Vector4(0, 0, 1, 0), new Vector4(0, 1, 0, -100f)); var ahead = Shadow(n, far, parts, home, new Vector4(1, 0, 0, 0), new Vector4(0, 1, 0, 0), new Vector4(0, 0, 1, -100f)); if (above == null || ahead == null) return null;
             return Core.Shadow.Read((x, z) => above[z * n + n / 2 + x] || above[z * n + n / 2 - 1 - x], (x, y) => ahead[y * n + n / 2 + x] || ahead[y * n + n / 2 - 1 - x], n, cell);

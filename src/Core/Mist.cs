@@ -34,7 +34,8 @@ namespace Debrief.Core
         private const int Wide = 112, Deep = 176, Along = 128, Lx = 44, Ly = 22, Lz = 44;
         private readonly float[] strong = new float[2 * Wide * Deep], grain = new float[2 * Wide * Deep], tall = new float[Wide], floor = new float[Wide], shade = new float[Lx * Ly * Lz], above = new float[Lx * Ly * Lz];
         private readonly float[] rx = new float[2 * Along], ry = new float[2 * Along], rr = new float[2 * Along], rs = new float[2 * Along], rc = new float[2 * Along], rn = new float[2 * Along], rb = new float[2 * Along];
-        private float x1, za, zb, sheet, ropeFrom, ropeFar, rope, cone, size, thick, rear, egg, puff, puffAt, puffHigh, puffSize, tail, tailAt, tailSize, t, own;
+        private float x1, za, zb, sheet, ropeFrom, ropeFar, rope, cone, size, thick, rear, egg, tail, tailAt, tailSize, t, own;
+        private Slipstream air; private float wet, layerWay, lumpWay, wispWay, shake, tear, lift, most, cold;
         private float bx, by0, by1, bz0, bz1;
         /// <summary>The noise has to be there before several threads ask for it at once, or they may wait for each other forever.</summary>
         public Mist() { Grain.At(0f, 0f, 0f); }
@@ -47,19 +48,21 @@ namespace Debrief.Core
         public const float Pace = 2f;
         private static float Rise(float a, float b, float x) { x = (x - a) / (b - a); return x <= 0f ? 0f : x >= 1f ? 1f : x * x * (3f - 2f * x); }
 
+        /// <summary>Works out where the droplets are at one moment, in calm and level flight.</summary>
+        public void Make(Outline o, Damp d, float time, int seed) => Make(o, d, time, seed, Slipstream.Level(time));
         /// <summary>Works out where the droplets are at one moment.</summary>
-        public void Make(Outline o, Damp d, float time, int seed)
+        public void Make(Outline o, Damp d, float time, int seed, Slipstream stream)
         {
-            t = time * Pace % 4096f; own = (seed * 7.31f) % 61f; sheet = d.Sheet < 0.01f ? 0f : d.Sheet; rope = d.Rope < 0.01f ? 0f : d.Rope; cone = d.Cone < 0.01f ? 0f : d.Cone * (1f - 0.35f * d.Sheet); Any = sheet > 0f || rope > 0f || cone > 0f; if (!Any) return;
+            air = stream; t = time * Pace % 4096f; own = (seed * 7.31f) % 61f; sheet = d.Sheet < 0.01f ? 0f : d.Sheet; rope = d.Rope < 0.01f ? 0f : d.Rope; cone = d.Cone < 0.01f ? 0f : d.Cone * (1f - 0.35f * d.Sheet); Any = sheet > 0f || rope > 0f || cone > 0f; if (!Any) return;
             int last = o.X.Length - 1; x1 = o.X[last] + 0.5f; za = float.MinValue; zb = float.MaxValue; float y0 = 0f, y1 = 0f, root = o.Front[0] - o.Rear[0]; for (int i = 0; i <= last; i++) { za = Math.Max(za, o.Front[i]); zb = Math.Min(zb, o.Rear[i]); y0 = Math.Min(y0, o.Y[i]); y1 = Math.Max(y1, o.Y[i]); }
             za += 0.1f; zb -= 0.35f * Math.Min(root, 6f); if (sheet > 0f) Parallel.For(0, 2, s => Sheets(o, d, s));
             bx = 0.5f; by0 = y0 - 0.2f; by1 = y1 + 0.5f; bz0 = 0f; bz1 = 0f; if (sheet > 0f) { bx = x1; by1 = y1 + 0.42f * Math.Min(root, 6f) + 0.3f; bz0 = zb; bz1 = za; }
             if (rope > 0f) { Ropes(o); bx = Math.Max(bx, o.X[0] + 2.6f); by1 = Math.Max(by1, y1 + 3f); by0 = Math.Min(by0, y0 - 0.6f); bz0 = Math.Min(bz0, ropeFrom - ropeFar); bz1 = Math.Max(bz1, ropeFrom + 0.2f); }
             if (cone > 0f)
             {
-                // Photographs show everything between a thin disc with a pointed rim and a thick white egg. It depends on how damp the air is.
-                egg = (seed * 0.6180340f + 0.35f) % 1f; size = o.Length * (0.25f + 0.25f * cone) * (1f - 0.12f * egg); thick = size * (0.52f + 0.40f * egg); rear = o.At(0.2f).Rear - 0.02f * o.Length; puff = 0.5f * cone * Rise(0.35f, 0.9f, cone); puffAt = o.Nose - 0.36f * o.Length; puffHigh = 0.015f * o.Length; puffSize = 0.105f * o.Length; tail = cone * 0.6f * Rise(0.5f, 1f, cone); tailAt = o.Tail + 0.015f * o.Length; tailSize = 0.19f * o.Length;
-                bx = Math.Max(bx, size * 1.1f); by0 = Math.Min(by0, -size * 1.1f); by1 = Math.Max(by1, size * 1.1f); bz0 = Math.Min(bz0, Math.Min(rear, tailAt) - 0.3f); bz1 = Math.Max(bz1, Math.Max(rear + 1.1f * thick, puffAt + 1.8f * puffSize));
+                Weather(); size = o.Length * (0.31f + 0.14f * cone); thick = size * (0.62f + 0.34f * egg); rear = o.At(0.2f).Rear - 0.02f * o.Length + shake * 0.012f * o.Length; lift = 0.34f * d.Lift; cold = (float)Math.Pow(cone, 0.62f);
+                tail = Rise(0.45f, 1f, cone) * Rise(-0.05f, 0.18f, wet); tailAt = o.Tail + 0.015f * o.Length; tailSize = 0.19f * o.Length;
+                float lean = (float)Math.Sqrt(Math.Max(0f, 1f - air.Ahead.Z * air.Ahead.Z)) * size, wide = size + 0.6f * lean; bx = Math.Max(bx, wide); by0 = Math.Min(by0, -wide); by1 = Math.Max(by1, wide); bz0 = Math.Min(bz0, Math.Min(rear, tailAt) - 0.3f - lean); bz1 = Math.Max(bz1, rear + 1.1f * thick + lean);
             }
         }
 
@@ -131,25 +134,41 @@ namespace Debrief.Core
             }
             if (cone > 0f)
             {
-                sum += (0.20f + 0.72f * egg) * cone * Disc(x, y, z, rear, size, thick, 0f, fine); if (puff > 0f && z > puffAt - 0.2f && z < bz1) sum += 1.5f * puff * Disc(x, y - puffHigh, z, puffAt, puffSize, puffSize * 1.7f, 1f, fine); if (tail > 0f && z < tailAt + tailSize) sum += 0.8f * tail * Disc(x, y, z, tailAt, tailSize, tailSize * 0.6f, 0f, fine);
+                sum += Cloud(x, y, z - rear, size, thick, cold, 0.50f, fine); if (tail > 0f && z < tailAt + tailSize) sum += Cloud(x, y, z - tailAt, tailSize, tailSize * 0.8f, 0.8f, 0.75f * tail, fine);
             }
             return sum;
         }
 
-        /// <summary>Air that turns to mist along slanted lines in front, and is cut off by a shock that stands almost upright.</summary>
-        private float Disc(float x, float y, float z, float back, float wide, float deep, float upper, bool fine)
+        /// <summary>
+        /// What the air is like where the aircraft is now. Air is damp in patches of every size: patches of hundreds of metres make a cone come and go, layers a few
+        /// metres high leave it only above or only below the aircraft, and small lumps tear it.
+        /// </summary>
+        private void Weather()
         {
-            float a = z - back; if (a < -0.12f * wide || a > deep) return 0f; float r = (float)Math.Sqrt(x * x + y * y); if (r > wide * 1.1f) return 0f; float cx = r > 0.01f ? x / r : 1f, cy = r > 0.01f ? y / r : 0f;
-            float lobe = Grain.At(cx * 0.8f + own, cy * 0.8f, t * 0.9f), reach = wide * (0.97f + 0.07f * (lobe - 0.5f) + (fine ? 0.05f * (Grain.At(cx * 3f, cy * 3f + own, t * 2.2f) - 0.5f) : 0f)), v = r / reach; if (v >= 1f) return 0f;
-            a -= (0.012f + 0.16f * egg * v) * wide * v * v + (fine ? 0.02f * wide * (Grain.At(x * 0.45f, y * 0.45f + own, t * 1.6f) - 0.5f) : 0f); if (a <= 0f) return 0f;
-            float front = deep * (float)Math.Pow(1f - v, 1.28f - 0.62f * egg) + 0.008f * wide, w = a / front; if (w >= 1f) return 0f;
-            // Droplets grow on the way back, so the front is thin and the back is full.
-            float solid = Rise(0f, 0.017f * wide, a) * Rise(0f, 0.55f, 1f - w) * Rise(0f, 0.05f + 0.13f * egg, 1f - v) * (0.72f + 0.28f * (1f - w)) * (1f + 1.6f * (1f - egg) * v * v * v) * (0.80f + 0.40f * lobe); if (fine)
-            {
-                // The damp in the air is uneven, and what is damp rushes through in streaks. So the cone is never one even white sheet.
-                float broad = Grain.At(cx * 2.4f + own, cy * 2.4f, a * 0.35f + t * 1.6f), streak = Grain.At(cx * 7f, cy * 7f + own, a * 0.22f + r * 0.10f + t * 3.4f), thread = Grain.At(cx * 17f + own, cy * 17f, a * 0.4f + t * 6f), much = Math.Max(0f, 0.95f * broad + 0.62f * streak + 0.28f * thread - 0.42f); solid *= 0.10f + 2.0f * much * much;
-            }
-            return upper > 0f ? solid * Rise(-0.35f, 0.55f, cy) : solid;
+            // The noise repeats after 16 lumps. Cutting whole rounds off keeps the numbers small and exact.
+            float Lap(double lumps) => (float)(lumps - Math.Floor(lumps / 16.0) * 16.0); double w = air.Way;
+            float slow = Grain.At(Lap(w / 540.0), own, 1.3f) - 0.5f, middle = Grain.At(Lap(w / 190.0), own, 6.1f) - 0.5f, quick = Grain.At(Lap(w / 45.0), own, 11.7f) - 0.5f;
+            wet = 0.62f * slow + 0.46f * middle + 0.16f * quick; if (wet > 0f) wet *= 0.5f; layerWay = Lap(w / 300.0); lumpWay = Lap(w * 0.13 / 4.2); wispWay = Lap(w * 0.13 / 1.5);
+            // The damper the air, the fuller the cloud. The shock behind it never stands quite still.
+            egg = Rise(-0.10f, 0.22f, wet); shake = 2f * (Grain.At(Lap(w / 60.0), own, 3.9f) - 0.5f); tear = 0.75f + 0.95f * air.Rough; most = 0.525f + 0.17f * tear;
+        }
+
+        /// <summary>
+        /// The cloud in front of one shock. Air that gets faster around the aircraft gets colder, most of all right before the shock and close to the aircraft.
+        /// There is mist wherever that is enough for how damp the air is there, and more of it the more it is enough. The shock behind it ends it.
+        /// </summary>
+        /// <param name="z">Metres in front of the shock.</param> <param name="cold">How strong the cooling is, 0 to 1.</param> <param name="much">Light lost on one metre where the mist is thickest.</param>
+        private float Cloud(float x, float y, float z, float wide, float deep, float cold, float much, bool fine)
+        {
+            float a = x * air.Ahead.X + y * air.Ahead.Y + z * air.Ahead.Z; if (a < -0.16f * wide || a > deep * 1.1f) return 0f; float r = (float)Math.Sqrt(Math.Max(0f, x * x + y * y + z * z - a * a)), v = r / wide; if (v >= 1f) return 0f;
+            float bowl = (0.14f * egg * v - 0.035f) * wide * v * v; if (a - bowl < -0.04f * wide) return 0f;
+            // The suction of a lifting wing is above it, so in a hard turn the cloud is fuller there.
+            float power = cold * (float)Math.Pow(1f - v, 1.05f - 0.42f * egg) + lift * y / wide * (1f - v) - 0.88f * Math.Max(0f, a - bowl) / deep + wet - 0.18f; if (power + most <= 0f) return 0f;
+            float p = x * air.Side.X + y * air.Side.Y + z * air.Side.Z, q = x * air.Over.X + y * air.Over.Y + z * air.Over.Z, high = x * air.Up.X + y * air.Up.Y + z * air.Up.Z;
+            power += 1.05f * (Grain.At(p / 17f + own, high / 9f + air.Height % 880f / 55f, layerWay) - 0.5f); float lump = Grain.At(p / 4.2f + own, q / 4.2f, lumpWay + a / 4.2f) - 0.5f; power += 0.24f * tear * lump; if (fine) power += 0.10f * tear * (Grain.At(p / 1.5f, q / 1.5f + own, wispWay + a / 1.5f) - 0.5f); if (power <= 0f) return 0f;
+            float edge = Rise(0f, (0.030f + 0.03f * v) * wide, a - bowl + 0.035f * wide * tear * lump); if (edge <= 0f) return 0f;
+            // Few droplets at first, then more and more, and in the end all the water there is.
+            float solid = much * edge * Rise(0f, 0.30f, 1f - v) * power * power / (power * power + 0.11f) * (0.25f + 0.75f * Math.Min(1f, power * 1.8f)); return solid;
         }
 
         /// <summary>How much mist lies between every place and the sun, and between it and the sky.</summary>
@@ -196,13 +215,18 @@ namespace Debrief.Core
         /// <param name="paint">Four 16 bit numbers for every point: red, green, blue, and how solid.</param>
         public void March(Vec3 eye, Vec3 right, Vec3 over, Vec3 ahead, Window w, Glow g, int tile, float[] solid, ushort[] paint)
         {
-            int all = tile * tile, row = tile * 2; const float None = 1e8f; if (split == null || split.Length != all) { split = new float[all]; both = new bool[all]; } bool known = solid != null && solid.Length == all; const int Rim = 2;
-            // Right beside the aircraft the mist is parted where it is on the aircraft itself, so that its outline has no bright or dark seam.
+            int all = tile * tile, row = tile * 2; const float None = 1e8f, huge = 1e9f; if (split == null || split.Length != all) { split = new float[all]; both = new bool[all]; nearby = new float[all]; free = new bool[all]; } bool known = solid != null && solid.Length == all; const int Rim = 6;
+            // Right beside the aircraft the mist is parted where it is on the aircraft itself, so that its outline has no bright or dark seam. The rim is wide enough
+            // for an aircraft that rolls a little further before the mist is painted again. First along the rows, then along the columns.
+            if (known) Parallel.For(0, tile, y =>
+            {
+                for (int x = 0; x < tile; x++) { float d = huge; bool open = false; for (int i = Math.Max(0, x - Rim), end = Math.Min(tile - 1, x + Rim); i <= end; i++) { float q = solid[y * tile + i]; if (q >= None) open = true; else if (q < d) d = q; } nearby[y * tile + x] = d; free[y * tile + x] = open; }
+            });
             Parallel.For(0, tile, y =>
             {
                 for (int x = 0; x < tile; x++)
                 {
-                    int n = y * tile + x; float d = known ? solid[n] : None; bool edge = d >= None; if (known) for (int j = -Rim; j <= Rim; j++) { int v = y + j; if (v < 0 || v >= tile) continue; for (int i = -Rim; i <= Rim; i++) { int u = x + i; if (u < 0 || u >= tile) continue; float q = solid[v * tile + u]; if (q >= None) edge = true; else if (solid[n] >= None && q < d) d = q; } }
+                    int n = y * tile + x; if (!known) { split[n] = None; both[n] = true; continue; } float d = solid[n]; bool sky = d >= None, edge = sky; for (int v = Math.Max(0, y - Rim), end = Math.Min(tile - 1, y + Rim); v <= end; v++) { int m = v * tile + x; if (free[m]) edge = true; if (sky && nearby[m] < d) d = nearby[m]; }
                     split[n] = d; both[n] = edge;
                 }
             });
@@ -241,7 +265,7 @@ namespace Debrief.Core
                 }
             });
         }
-        private float[] split; private bool[] both;
+        private float[] split, nearby; private bool[] both, free;
         private static void Clip(float at, float way, float low, float high, ref float a, ref float b)
         {
             if (Math.Abs(way) < 1e-7f) { if (at < low || at > high) b = -1f; return; } float p = (low - at) / way, q = (high - at) / way; if (p > q) { float o = p; p = q; q = o; } if (p > a) a = p; if (q < b) b = q;
