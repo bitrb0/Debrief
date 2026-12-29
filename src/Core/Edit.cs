@@ -25,7 +25,7 @@ namespace Debrief.Core
     {
         /// <summary>The piece of the recording, in its own seconds.</summary>
         public float From, To;
-        public CameraKind Camera; public int Unit = -1, Look = -1; public Move Move; public bool Together;
+        public CameraKind Camera; public int Unit = -1, Look = -1; public bool Together;
         /// <summary>How fast it plays at its beginning and at its end. 1 is as fast as it was.</summary>
         public float Pace = 1f, PaceTo = 1f;
         /// <summary>For cameras that follow: how the player had turned them and zoomed.</summary>
@@ -98,7 +98,7 @@ namespace Debrief.Core
             foreach (var s in Shots)
             {
                 all.Add("shot\t" + N(s.From) + "\t" + N(s.To)); all.Add("camera\t" + s.Camera + "\t" + Clean(s.Named)); all.Add("unit\t" + s.Unit + "\t" + s.Look); all.Add("speed\t" + N(s.Pace) + "\t" + N(s.PaceTo));
-                all.Add("planned\t" + N(s.PlanFrom) + "\t" + N(s.PlanTo) + "\t" + s.Move + "\t" + (s.Together ? 1 : 0)); all.Add("turned\t" + N(s.Yaw) + "\t" + N(s.Pitch) + "\t" + N(s.Zoom));
+                all.Add("planned\t" + N(s.PlanFrom) + "\t" + N(s.PlanTo) + "\tNone\t" + (s.Together ? 1 : 0)); all.Add("turned\t" + N(s.Yaw) + "\t" + N(s.Pitch) + "\t" + N(s.Zoom));
                 if (s.View is View v) all.Add(See("view", v)); if (s.Goal is View g) all.Add(See("goal", g));
             }
             return all.ToArray();
@@ -126,10 +126,10 @@ namespace Debrief.Core
                     case "recording": e.Recording = S(1); break;
                     case "print": e.Print = S(1); break;
                     case "shot": s = new EditShot { From = Math.Max(0f, F(1)) }; s.To = Math.Max(s.From + EditShot.Shortest, F(2)); s.PlanFrom = s.From; s.PlanTo = s.To; e.Shots.Add(s); break;
-                    case "camera": if (s != null) { if (Enum.TryParse(S(1), out CameraKind k) && Enum.IsDefined(typeof(CameraKind), k)) s.Camera = k; s.Named = S(2); } break;
+                    case "camera": if (s != null) { if (Enum.TryParse(S(1), out CameraKind k) && Enum.IsDefined(typeof(CameraKind), k)) s.Camera = k == CameraKind.Movie ? CameraKind.TV : k; s.Named = S(2); } break;
                     case "unit": if (s != null) { s.Unit = I(1, -1); s.Look = I(2, -1); } break;
                     case "speed": if (s != null) { s.Pace = Pace(1); s.PaceTo = Pace(2); } break;
-                    case "planned": if (s != null) { s.PlanFrom = F(1, s.From); s.PlanTo = Math.Max(s.PlanFrom + EditShot.Shortest, F(2, s.To)); if (Enum.TryParse(S(3), out Move m) && Enum.IsDefined(typeof(Move), m)) s.Move = m; s.Together = S(4) == "1"; } break;
+                    case "planned": if (s != null) { s.PlanFrom = F(1, s.From); s.PlanTo = Math.Max(s.PlanFrom + EditShot.Shortest, F(2, s.To)); s.Together = S(4) == "1"; } break;
                     case "turned": if (s != null) { s.Yaw = F(1); s.Pitch = F(2); s.Zoom = Math.Max(0.02f, F(3, 1f)); } break;
                     case "view": if (s != null) s.View = See(); break;
                     case "goal": if (s != null) s.Goal = See(); break;

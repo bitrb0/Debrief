@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.IO;
 using Debrief.Core;
@@ -9,7 +10,7 @@ namespace Debrief
     /// <summary>Watches the match and writes down where everything is. It only reads from the game, so it works as host or client.</summary>
     internal sealed class Recorder : MonoBehaviour
     {
-        private sealed class Seen { public Component Unit; public int Track; public UnitKind Kind; public bool Fast, Flies, Down, PutAway; public float Shaken = -99f; public uint Id; public Component[] Turrets, Lasers = new Component[0]; public bool[] Lit; public string Side, Player, Loadout = ""; public readonly List<GameObject> Weapons = new List<GameObject>(); }
+        private sealed class Seen { public Component Unit; public int Track; public UnitKind Kind; public bool Fast, Flies, Down, PutAway; public float Shaken = -99f; public uint Id; public Component[] Turrets, Lasers = new Component[0]; public bool[] Lit; public string Side, Player, Loadout = ""; public readonly List<GameObject> Weapons = new List<GameObject>(); public Behaviour[] Doors = new Behaviour[0]; }
 
         private readonly Dictionary<int, Seen> units = new Dictionary<int, Seen>();
         private readonly Dictionary<uint, int> trackById = new Dictionary<uint, int>();
@@ -186,6 +187,12 @@ namespace Debrief
                     if (c != null) writer.SetControls(s.Track, GameBridge.Value(c, "pitch"), GameBridge.Value(c, "roll"), GameBridge.Value(c, "yaw"), GameBridge.Value(c, "throttle"), GameBridge.Value(c, "brake"), GameBridge.Value(c, "customAxis1"));
                     if (slow) { Weapons(u, s); var (weapon, rounds, fuel, flares) = GameBridge.StatusOf(u); writer.SetStatus(s.Track, weapon, rounds, fuel, flares); writer.SetAim(s.Track, TrackOf(GameBridge.AimOf(u))); picks.Clear(); foreach (uint id in GameBridge.AimsOf(u)) { int who = TrackOf(id); if (who >= 0 && picks.Count < 60) picks.Add(who); } writer.SetPicks(s.Track, picks); }
                 }
+                if (s.Doors.Length > 0)
+                {
+                    var bits = new byte[(s.Doors.Length + 7) / 8];
+                    for (int i = 0; !down && i < s.Doors.Length; i++) if (s.Doors[i] != null && s.Doors[i].enabled && GameBridge.HeldOpen(s.Doors[i])) bits[i / 8] |= (byte)(1 << i % 8);
+                    writer.SetDoors(s.Track, bits);
+                }
                 if (slow && !down && s.Turrets.Length > 0)
                     for (int i = 0; i < s.Turrets.Length; i++) if (s.Turrets[i] != null) writer.SetTurret(s.Track, i, GameBridge.Value(s.Turrets[i], "traverseAngle"), GameBridge.Value(s.Turrets[i], "elevationAngle"));
                 Sample(s, origin);
@@ -230,7 +237,7 @@ namespace Debrief
             {
                 s.Loadout = GameBridge.LoadoutOf(u, s.Weapons);
                 if (s.Loadout == "") return;
-                writer.SetLoadout(s.Track, s.Loadout); FindLasers(s);
+                writer.SetLoadout(s.Track, s.Loadout); FindLasers(s); s.Doors = GameBridge.DoorsOf(u, s.Weapons).Select(d => d.Door).Distinct().Take(2000).ToArray();
             }
             // After a landing the game may hang on new ones.
             if (Array.Exists(s.Lasers, l => l == null) && !Array.Exists(s.Lit, l => l)) FindLasers(s);

@@ -31,6 +31,9 @@ namespace Debrief
         private readonly float from, until; private readonly int salt;
         private readonly Func<float, float, Puff> emit;   // time, chance 0..1
         private readonly Vector3 offset, direction;
+        /// <summary>For smoke from a part that moves on the aircraft, like the tip of a wing that swings back: where that is at any moment, seen from the middle of the aircraft.</summary>
+        public Func<float, Vector3> Reach { private get; set; }
+        private Vector3 Off(float when) => Reach != null ? Reach(when) : offset;
         private readonly bool attached, carried, swept;
         private readonly bool spun; private readonly Quaternion facing, shape; private readonly float cone;
         private readonly float rate, longest;
@@ -142,7 +145,7 @@ namespace Debrief
                     if (puff.Puff.Alpha > 0.004f && !attached)
                     {
                         var p = path(left); var rot = U.Q(p.Rot);
-                        puff.Pos = U.V(p.Pos) + rot * offset; puff.Out = rot * direction; puff.Vel = U.V(p.Vel);
+                        puff.Pos = U.V(p.Pos) + rot * Off(left); puff.Out = rot * direction; puff.Vel = U.V(p.Vel);
                     }
                 }
                 if (puff.Puff.Alpha <= 0.004f) continue;
@@ -150,7 +153,7 @@ namespace Debrief
                 if (age >= lives) continue;
                 float fast = float.IsNaN(puff.Puff.Speed) ? speed.At(chance2) : puff.Puff.Speed;
                 Vector3 pos, vel;
-                if (attached) { var rot = U.Q(now.Rot); vel = stands * Leaves(seed) * fast; pos = U.V(now.Pos) + rot * offset + vel * age; }
+                if (attached) { var rot = U.Q(now.Rot); vel = stands * Leaves(seed) * fast; pos = U.V(now.Pos) + rot * Off(t) + vel * age; }
                 else if (carried)
                 {
                     // Smoke leaves in all directions and the air stops it within a fraction of a second.

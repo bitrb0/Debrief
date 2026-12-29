@@ -23,6 +23,8 @@ namespace Debrief
         public bool Trails = true;
         /// <summary>Whether the picture comes from the camera in the nose of something, with its dark, grainy filter.</summary>
         public bool Recorder;
+        /// <summary>Hides what is drawn larger than it is, while another camera takes its picture.</summary>
+        public void Veil(bool on) => beacons.Veil(on);
         private readonly Gunfire guns;
         private readonly Transform world = new GameObject("Debrief explosions").transform;
         private readonly Puppets puppets;
@@ -175,11 +177,11 @@ namespace Debrief
             beacons.Begin(cam, origin); bool recorder = Recorder;
             foreach (var b in blasts)
             {
-                if (recorder && t >= b.T && t < b.T + 2f && !Big(b)) beacons.Flash(b.At, t - b.T, b.Dud ? 5f : b.Size, b.Dud ? 5f : 9f, b.Dud ? 0.6f : 1.4f);
+                if (recorder && t >= b.T && t < b.T + 9f && !Big(b)) beacons.Flash(b.At, t - b.T, b.Dud ? 4f : b.Size * 0.6f, b.Dud ? 3.5f : 6f, b.Dud ? 0.5f : 1.2f);
                 double since = Cost.Now; bool had = b.Real != null, real = Real(b, t, eye); Cost.One(since, (had ? "showing " : "making ") + (b.Effect != null ? b.Effect.name : "a blast") + " of " + (t - b.T).ToString("0.0") + " s");
                 if (!real) { b.Real?.Show(-1f); b.Spray?.Show(-1f); }
                 if (b.Dud) { b.Fall?.Show(t, origin); continue; }
-                Draw(b, real || !recorder && U.Looks(b.At - eye) > Reach * Reach ? -1f : t, origin, cam);
+                Draw(b, real || U.Looks(b.At - eye) > Reach * Reach ? -1f : t, origin, cam);
                 // The hole in the clouds stays longer than anything else.
                 if (b.Real != null && t >= b.T && t < b.T + 400f && b.Real.Hole(t - b.T) is object hole) open.Add(hole);
             }

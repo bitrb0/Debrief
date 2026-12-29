@@ -130,6 +130,8 @@ namespace Debrief.Core
         public string Loadout = "";
         /// <summary>Which of those weapons were gone, one bit each, from each moment on.</summary>
         public readonly List<KeyValuePair<float, byte[]>> Spent = new List<KeyValuePair<float, byte[]>>();
+        /// <summary>Which bay doors and cargo ramps were being held open, one bit each, from each moment on. Empty for recordings from before 0.12.0.</summary>
+        public readonly List<KeyValuePair<float, byte[]>> Doors = new List<KeyValuePair<float, byte[]>>();
 
         public readonly List<Piece> Pieces = new List<Piece>();
         /// <summary>By the number of the turret. Empty for recordings from before 0.7.9.</summary>

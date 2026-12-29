@@ -6,7 +6,8 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 
 | Version | Date (US Eastern) | Recording format | Main change | Result in the game |
 | --- | --- | --- | --- | --- |
-| 0.11.0 | 28 Dec 2026 | 11 | A first editor for films of your own, custom cameras in the director, air brakes and wings that move in every picture, a TV camera that gives up on a blocked view | Not yet tested by a player |
+| 0.12.0 | 29 Dec 2026 | 12 | An editor that is easier to follow and harder to break, bay doors and cargo ramps, steady formations in multiplayer, steadier sound, film moves removed | Not yet tested by a player |
+| 0.11.0 | 28 Dec 2026 | 11 | A first editor for films of your own, custom cameras in the director, air brakes and wings that move in every picture, a TV camera that gives up on a blocked view | Mostly passed; a stray key closed the editor's film, the glide was confusing, film moves were too jerky to keep, distant explosions looked bad in Nose, sounds cut in and out, formations trembled in multiplayer, wingtip trails left the tips of swing wings, the C-75's cargo doors stood still |
 | 0.10.0 | 28 Dec 2026 | 11 | Cameras of your own that stay fixed to an aircraft, smooth large battles, smaller files, kills visible from far away, all selected targets shown, swing wings and air brakes | Mostly passed, large battles were far smoother; air brakes and wings moved in visible steps, a chase-like view although Chase was off, the TV camera stared at a hill for seconds, the T/A-30's back screen was half hidden, distant kills looked bad outside Nose, film moves still felt unpolished |
 | 0.9.3 | 28 Dec 2026 | 10 | Cockpit voice, missiles that end where they hit, breathing in Cockpit, marked target in Nose, lasers recorded | Passed, also in a multiplayer match, except the VT-7's back seat, which still had no screen; air brakes snapped open, wings did not swing, distant kills showed almost no fire, freezes and a TV camera below the ground in a very large battle |
 | 0.9.2 | 28 Dec 2026 | 10 | Gunsights and selected weapon in Nose and Cockpit, hangar doors, lasers, sounds of wheels and gear, clearer Tactical markers and map | Mostly passed, 15 of 17 checks; Medusa's laser was not recorded, no screen in the VT-7, helmets and roof cut open in the Medusa's cabin, a friend's missile ended behind the aircraft it hit, TV camera in the water at the start of Dustbowl |
@@ -39,6 +40,19 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 **Sharing recordings:** a version opens its own recording format and all older ones, but not newer ones. Everyone watching a recording should have the version that made it, or a later one.
 
 ## Versions
+
+### 0.12.0
+Recordings have a new format, so a recording made with this version needs this version or a later one.
+
+- **Changed:** the editor. While a film plays or is only watched, camera and director keys do nothing but show a hint, so a stray key cannot end it. Changing a camera or making it glide are now steps of their own, with a box that says what to do and one button to accept or cancel. Clearer button names, a hint for the button under the mouse, a "Help" page with six steps, a page at the end of the film, and Undo (Ctrl+Z).
+- **Added:** the doors of weapon bays and the cargo ramps move. New recordings hold when they were open. In older ones it is worked out from what was fired or dropped.
+- **Changed:** Impact view only uses the TV camera, or a standing camera that the target flies past when it is too high for a TV crew. Nuclear explosions keep their own view.
+- **Changed:** distant explosions in Nose are redrawn: a short white flash, an uneven fireball, and smoke that drifts. They no longer show in the target camera.
+- **Fixed:** other players' aircraft jumped a few metres back and forth in multiplayer recordings, which showed most in formation. This also helps recordings that you already have.
+- **Fixed:** the pilot's breath stopped and started again after every stumble of the picture and all through slow motion. It now catches up unheard, and one breath fades into the next.
+- **Fixed:** engines cut out when more than 12 units were near. It is now the 20 nearest, and the least audible sounds are left out first. Breath and alarms always keep their place.
+- **Fixed:** wingtip trails stay at the tips of wings that swing.
+- **Removed:** film moves ("Movie moves"). They were too jerky. An old edit that uses one opens with the TV camera in its place.
 
 ### 0.11.0
 - **Added:** a first version of an editor, in Cinematic, with the "Editor" button or the O key. Pick moments of a recording, give each its own camera, trim them, put them in any order, split them, and set the speed at the start and at the end of each. Free and custom cameras can move smoothly from one view to another. An edit saves by itself as a small `.edit` file in `Debrief Replays/Edits` and plays from the list of recordings. It needs its recording, so a recording that is used by an edit is not deleted automatically.

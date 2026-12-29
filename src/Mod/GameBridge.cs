@@ -21,7 +21,7 @@ namespace Debrief
         private static readonly Dictionary<string, Type> types = new Dictionary<string, Type>();
         private static readonly Dictionary<(Type, string), MemberInfo> members = new Dictionary<(Type, string), MemberInfo>();
         private static readonly List<string> report = new List<string>();
-        private static Type unit, registry, aircraft, missile, ship, vehicle, building, scenery, rotor, definition, cameras, missions, game, datum, cursor, exposure, level, part, fire, mapSettings, sound, rewired, hardpoint, weapon, mount, encyclopedia, assets, bullets, probes, network, loader, pilot;
+        private static Type unit, registry, aircraft, missile, ship, vehicle, building, scenery, rotor, definition, cameras, missions, game, datum, cursor, exposure, level, part, fire, mapSettings, sound, rewired, hardpoint, mountedMissile, weapon, mount, encyclopedia, assets, bullets, probes, network, loader, pilot;
 
         /// <summary>True when there is enough of the game to record with.</summary>
         public static bool CanRecord { get; private set; }
@@ -63,7 +63,7 @@ namespace Debrief
             Need("VaporEmitter", "particles", "alphaThresholdVelocity", "localSpace", "transonic", "contrail", "emitFrequency", "emitTransforms");
             if (missile != null) foreach (var n in new[] { "motors", "foldingFins", "warhead", "flightSound", "basePitch", "pitchRange", "maxPitchSpeed" }) Note("Missile." + n, Member(missile, n) != null);
             Need("ControlInputs", "pitch", "roll", "yaw", "throttle", "brake", "customAxis1");
-            Need("WeaponManager", "hardpointSets", "targetList"); Need("HardpointSet", "hardpoints"); hardpoint = Need("Hardpoint", "mount", "spawnedPrefab", "transform"); Note("Hardpoint.ShowPylon", MethodOf("Hardpoint", "ShowPylon") != null); weapon = Need("Weapon");
+            Need("WeaponManager", "hardpointSets", "targetList"); Need("HardpointSet", "hardpoints"); mountedMissile = Need("MountedMissile", "bayDoors", "doorOpenDuration", "railDelay", "railLength", "railSpeed"); Need("BayDoor", "hingeAngle", "openSpeed", "closeSpeed", "openTimer"); Need("CargoRamp", "rampState", "rampPart", "hingeAnchor", "struts", "rampLightingRenderers"); hardpoint = Need("Hardpoint", "bayDoors", "doorOpenDuration", "mount", "spawnedPrefab", "transform"); Note("Hardpoint.ShowPylon", MethodOf("Hardpoint", "ShowPylon") != null); weapon = Need("Weapon");
             mount = Need("WeaponMount", "jsonKey", "prefab", "Cargo"); encyclopedia = Need("Encyclopedia", "WeaponLookup"); assets = Need("GameAssets", "i", "tracer", "sonicBoom", "splash_large", "rotorStrike_water"); Need("WaterManager"); Note("WaterManager.GetPositionOnWater", MethodOf("WaterManager", "GetPositionOnWater") != null); Note("WaterManager.GetWaterBlocks", MethodOf("WaterManager", "GetWaterBlocks") != null); Need("RandomSound", "source", "clips", "oneShotClips");
             bullets = Need("BulletSim", "bullets", "owner"); Note("BulletSim.AddBullet", MethodOf("BulletSim", "AddBullet") != null); probes = Need("ReflectionProbeManager", "i", "UpdateReflectionProbe");
             Need("IRFlare", "burnTime", "drag", "flareParticles", "smokeParticles", "emitFrequency", "minSpeed", "flareLight"); Note("IRFlare.LaunchFlare", MethodOf("IRFlare", "LaunchFlare") != null); Need("FlareEjector", "flarePrefab");
@@ -975,6 +975,29 @@ namespace Debrief
             foreach (var (_, _, h) in Hardpoints(u)) if (Read(h, "spawnedPrefab") is GameObject hanging && hanging != null) foreach (var l in Find(hanging, "Laser")) if (!found.Contains(l)) found.Add(l);
             return found;
         }
+
+        /// <summary>
+        /// The bay doors and cargo ramps that open for weapons, with how long they stay open and below which part the weapons hang. First those of the
+        /// aircraft, then those of the launchers. A door that serves several places comes up once for each.
+        /// </summary>
+        public static IEnumerable<(Behaviour Door, float Stays, Transform Under)> DoorsOf(Component u, List<GameObject> weapons)
+        {
+            foreach (var (_, _, h) in Hardpoints(u)) foreach (var d in List(h, "bayDoors")) if (d is Behaviour door && door != null) yield return (door, Value(h, "doorOpenDuration"), Place(h, "transform"));
+            if (mountedMissile == null) yield break;
+            foreach (var w in weapons)
+                if (w != null && w.GetComponent(mountedMissile) is Component m && m != null) foreach (var d in List(m, "bayDoors")) if (d is Behaviour door && door != null) yield return (door, Value(m, "doorOpenDuration"), w.transform);
+        }
+        public static Component UnitOf(GameObject model) => unit != null ? model.GetComponent(unit) : null;
+
+        /// <summary>How long it takes from the trigger until a weapon has left its rail.</summary>
+        public static float LeadOf(GameObject weapon)
+        {
+            if (mountedMissile == null || !(weapon.GetComponent(mountedMissile) is Component m) || m == null) return 0f;
+            float speed = Value(m, "railSpeed"); return Mathf.Clamp(Value(m, "railDelay") + (speed > 0.01f ? Value(m, "railLength") / speed : 0f), 0f, 5f);
+        }
+
+        /// <summary>True while something holds the door open. It closes by itself after that.</summary>
+        public static bool HeldOpen(Behaviour door) => door.enabled && (door.GetType().Name == "CargoRamp" ? !(Read(door, "rampState") is Enum state) || state.ToString() != "closing" : Value(door, "openTimer") > 0f);
 
         private static IEnumerable<GameObject> WeaponsIn(GameObject hanging)
         { if (weapon != null) foreach (var w in hanging.GetComponentsInChildren(weapon, true)) yield return w.gameObject; }

@@ -25,7 +25,7 @@ namespace Debrief
         private bool MouseOnPanel { get { var m = Mouse; foreach (var r in covered) if (r.Contains(m)) return true; return false; } }
 
         /// <summary>Whether the controls and the cursor show. In a clean picture both are only there while they are used.</summary>
-        private bool Stirred => panels && (!Film || Typing || setup || lookOpen || map || following || scrubbing || stripping || trimming > 0 || editing && !(rolling && playing)) || Active && !begun || Time.unscaledTime - mouseMovedAt < 2.5f;
+        private bool Stirred => panels && (!Film || Typing || setup || lookOpen || map || following || scrubbing || stripping || trimming > 0 || editing && !(rolling && playing) || Finished) || Active && !begun || Time.unscaledTime - mouseMovedAt < 2.5f;
 
         private void OnGUI()
         {
@@ -49,8 +49,9 @@ namespace Debrief
                     if (Film)
                     {
                         // A clean picture: the controls only show while the mouse moves.
-                        if (map) DrawMap();
-                        if (Stirred) { if (following) DrawUnits(); DrawModes(); DrawMounts(); DrawEditor(); if (setup) DrawSetup(); if (lookOpen) DrawLook(); DrawZoom(); DrawStrip(); DrawBar(); }
+                        if (map && !Viewing) DrawMap();
+                        if (Viewing) { if (Stirred || Finished) { DrawEnd(); DrawStrip(); } }
+                        else if (Stirred) { if (following) DrawUnits(); DrawSeeking(); DrawModes(); DrawMounts(); DrawEditor(); if (setup) DrawSetup(); if (lookOpen) DrawLook(); DrawZoom(); DrawStrip(); DrawBar(); }
                     }
                     else
                     {
@@ -60,10 +61,11 @@ namespace Debrief
                     }
                     if (message != "")
                     {
-                        float wide = text.CalcSize(new GUIContent(message)).x + 32; var note = new Rect(W / 2 - wide / 2, viewH - 64 - barHigh - (Film && Stirred ? StripHigh : 0f), wide, 34);
+                        float wide = text.CalcSize(new GUIContent(message)).x + 32; var note = new Rect(W / 2 - wide / 2, viewH - 64 - (Viewing ? 0f : barHigh) - (Film && Stirred ? StripHigh : 0f), wide, 34);
                         Shape(note, Skin.Panel); GUI.Label(note, message, Skin.Middle);
                     }
                 }
+                if (Active && !panels && !Covered && Time.unscaledTime - hidAt < 3f) { var note = new Rect(W / 2 - 190, viewH - 70, 380, 34); Shape(note, Skin.Panel); GUI.Label(note, "The buttons are hidden. H brings them back.", Skin.Middle); }
             }
             catch (ExitGUIException) { throw; }
             catch (Exception e) { Plugin.Log.LogError("Screen problem: " + e); panels = false; }
@@ -226,7 +228,7 @@ namespace Debrief
             float wide = !Film ? 1096 : following ? W - 448 : 1510; var r = new Rect(Film && !following ? W / 2 - wide / 2 : 432, 16, wide, 52); Panel(r);
             if (!Film && FoldButton(new Rect(r.xMax - 40, r.y + 8, 32, 36), Settings.FoldTools)) return;
             float x = r.x + 8; Rect Next(float w) { var at = new Rect(x, r.y + 8, w, 36); x += w + 6; return at; }
-            int mode = Tabs(Next(204), Film ? 0 : 1, "Cinematic", "Tactical"); if (mode != (Film ? 0 : 1)) Settings.Cinematic.Value = mode == 0;
+            int mode = Tabs(Next(204), Film ? 0 : 1, "Cinematic", "Tactical"); if (mode != (Film ? 0 : 1)) Mode(mode == 0);
             x += 6;
             if (Button(Next(158), "Camera & director", setup)) { setup = !setup; lookOpen = false; }
             if (Film && KeyButton(Next(110), "Editor", "O", editing)) ToggleEditor();
@@ -318,7 +320,7 @@ namespace Debrief
             x = r.x + 510; y = r.y + 20; bool changed = false;
             Head("Director may use these angles");
             int n = 0;
-            foreach (var a in Settings.Angles) { changed |= Tick(a.Key == CameraKind.Movie ? "Movie moves" : a.Key == CameraKind.Mount ? "Custom cameras" : a.Key.ToString(), a.Value, n % 2 * 214); if (n++ % 2 == 1) y += 38; }
+            foreach (var a in Settings.Angles) { changed |= Tick(a.Key == CameraKind.Mount ? "Custom cameras" : a.Key.ToString(), a.Value, n % 2 * 214); if (n++ % 2 == 1) y += 38; }
             if (n % 2 == 1) y += 38;
             y += 16; Head("Director shows");
             changed |= Tick("Launches", Settings.Launches, 0); changed |= Tick("Missile rides", Settings.Missiles, 214); y += 38;
@@ -548,7 +550,7 @@ namespace Debrief
             if (Button(At(60), "Map", map)) map = !map;
             if (!Film && Button(At(104), labels == 0 ? "Labels: off" : labels == 1 ? "Labels: air" : "Labels: all", labels > 0)) labels = (labels + 2) % 3;
             if (!Film && Button(At(72), "Trails", effects.Trails)) effects.Trails = !effects.Trails;
-            if (KeyButton(At(90), "Hide", "H", false)) panels = false;
+            if (KeyButton(At(90), "Hide", "H", false)) Hide();
             if (Button(At(76), "Exit")) { Leave(); GUIUtility.ExitGUI(); }
         }
 

@@ -15,7 +15,7 @@ namespace Debrief
     {
         // The game plays 64 sounds at once and no more. Beyond that it swaps them from one moment to the next, and that crackles. So only those that
         // are heard best are played, some places stay free for sounds that fade out, and bangs, wind and warnings get the rest.
-        private const int Voices = 32, Heardable = 26, Bangs = 16, Units = 12, Others = 6;
+        private const int Voices = 32, Heardable = 26, Bangs = 16, Units = 20, Others = 6;
         private const float Speed = 340f, Farthest = 8300f;   // the game goes silent at the same distance
 
         /// <summary>Where the listener is: Behind is 1 straight behind the unit and 0 in front of it.</summary>
@@ -101,7 +101,7 @@ namespace Debrief
 
         // ---- the pilot, in the nose and cockpit cameras ----
 
-        private Breath breath; private AudioSource mask, bedCalm, bedFast; private AudioClip[][] rounds; private int playing = -1; private float ease;
+        private Breath breath; private AudioSource mask, rest, bedCalm, bedFast; private AudioClip[][] rounds; private int playing = -1; private float ease;
         private int muffled = -1;
 
         /// <summary>What reaches the ear: everything outside, through a canopy, or through the skin of the nose and a helmet.</summary>
@@ -114,7 +114,7 @@ namespace Debrief
         /// <summary>The recorded breaths, read once when the replay opens. Doing it at the first look through the nose camera held up the picture.</summary>
         private void Masks()
         {
-            mask = Channel("Mask", 1.9f); mask.volume = 0f; bedCalm = Channel("Cockpit", 1.12f); bedFast = Channel("Cockpit fast", 1.12f);
+            mask = Channel("Mask", 1.9f); rest = Channel("Mask, the one before", 1.9f); mask.volume = rest.volume = 0f; bedCalm = Channel("Cockpit", 1.12f); bedFast = Channel("Cockpit fast", 1.12f);
             rounds = new AudioClip[Breath.Lengths.Length][];
             for (int i = 0; i < rounds.Length; i++) { rounds[i] = new AudioClip[Breath.Lengths[i].Length]; for (int j = 0; j < rounds[i].Length; j++) rounds[i][j] = Recorded(((Breath.Kind)i).ToString().ToLowerInvariant() + (j + 1)); }
             bedCalm.clip = Recorded("bed calm"); bedFast.clip = Recorded("bed fast"); bedCalm.loop = bedFast.loop = true;
@@ -128,8 +128,8 @@ namespace Debrief
         {
             // In the seat the engines and the wind are there already, so the breath steps back a little and the noise of the recording a lot.
             float bed = seated ? 0.35f : 0.85f; if (seated) volume *= 0.8f;
-            if (of != breath) { breath = of; playing = -1; if (mask != null) mask.Stop(); }
-            bool hear = of != null && on && pace <= 2.1f;
+            if (of != breath) { breath = of; playing = -1; }
+            bool hear = of != null && on && pace <= 2.1f && pace >= Breath.Slowest; Fade();
             if (mask == null)
             {
                 if (!hear) return;
@@ -138,27 +138,37 @@ namespace Debrief
             float load = hear ? of.Load(t) : 1f, hard = Mathf.Clamp01(Mathf.InverseLerp(110f, 330f, speed) * 0.8f + Mathf.InverseLerp(2f, 7f, load) * 0.5f);
             Bed(bedCalm, hear ? Mathf.Sqrt(1f - hard) * bed * volume : 0f); Bed(bedFast, hear ? Mathf.Sqrt(hard) * bed * volume : 0f);
             int now = hear ? of.At(t) : -1; var p = now >= 0 ? of.Puffs[now] : default;
-            if (now < 0) { if (mask.isPlaying) { mask.volume = Mathf.MoveTowards(mask.volume, 0f, Time.unscaledDeltaTime * 12f); if (mask.volume <= 0f || !hear) mask.Stop(); } playing = -1; return; }
-            var clip = rounds[(int)p.Kind][p.Clip]; float into = t - p.T;
-            if (now != playing || !mask.isPlaying && into < clip.length - 0.15f || mask.isPlaying && Mathf.Abs(mask.time - into) > 0.25f)
+            if (now < 0) { playing = -1; return; }
+            var clip = rounds[(int)p.Kind][p.Clip]; float into = t - p.T, off = mask.isPlaying && now == playing ? mask.time - into : 0f;
+            // A breath that has started is never cut off and begun again because the picture stumbled: it catches up unheard. Only after a real jump it starts anew,
+            // and then the old one fades out on the other speaker while the new one comes in.
+            if (now != playing || !mask.isPlaying && into < clip.length - 0.15f || Mathf.Abs(off) > Breath.Apart)
             {
+                off = 0f; if (mask.isPlaying) { var was = mask; mask = rest; rest = was; mask.Stop(); mask.volume = 0f; }
                 playing = now; mask.clip = clip; mask.time = Mathf.Clamp(into, 0f, clip.length - 0.02f); mask.Play(); ease = into < 0.1f ? 1f : 0f;
             }
             ease = Mathf.MoveTowards(ease, 1f, Time.unscaledDeltaTime * 15f);
-            mask.pitch = Mathf.Clamp(pace, 0.4f, 2.1f); mask.volume = Mathf.Clamp01(p.Force * volume) * ease * Mathf.Clamp01((p.Length - into) / 0.07f + 0.01f);
+            mask.pitch = Breath.Tempo(pace, off); mask.volume = Mathf.Clamp01(p.Force * volume) * ease * Mathf.Clamp01((p.Length - into) / 0.07f + 0.01f);
+        }
+        /// <summary>Whatever is no longer the breath of this moment goes away within a tenth of a second instead of at once, which would click.</summary>
+        private void Fade()
+        {
+            if (mask == null) return;
+            Out(rest); if (playing < 0) Out(mask);
+            void Out(AudioSource s) { if (!s.isPlaying) return; s.volume = Mathf.MoveTowards(s.volume, 0f, Time.unscaledDeltaTime * 12f); if (s.volume <= 0f) s.Stop(); }
         }
         private static void Bed(AudioSource s, float volume)
         {
-            s.volume = Mathf.MoveTowards(s.volume, volume, Time.unscaledDeltaTime * 3f);
-            if (volume <= 0f) { if (s.isPlaying) s.Stop(); s.volume = 0f; } else if (!s.isPlaying) s.Play();
+            s.volume = Mathf.MoveTowards(s.volume, volume, Time.unscaledDeltaTime * (volume <= 0f ? 10f : 3f));
+            if (volume <= 0f) { if (s.isPlaying && s.volume <= 0f) s.Stop(); } else if (!s.isPlaying) s.Play();
         }
         /// <summary>The microphone sits in the mask, so what muffles the engines must not muffle this.</summary>
-        private AudioSource Channel(string name, float gain) { var s = Speaker(name); s.spatialBlend = 0f; s.bypassListenerEffects = true; s.outputAudioMixerGroup = GameBridge.MixerNamed("InterfaceMixer") ?? mixer; s.gameObject.AddComponent<Boost>().Gain = gain; return s; }
+        private AudioSource Channel(string name, float gain) { var s = Speaker(name); s.priority = 0; s.spatialBlend = 0f; s.bypassListenerEffects = true; s.outputAudioMixerGroup = GameBridge.MixerNamed("InterfaceMixer") ?? mixer; s.gameObject.AddComponent<Boost>().Gain = gain; return s; }
         private static AudioClip Recorded(string name)
         {
             using (var file = typeof(Sounds).Assembly.GetManifestResourceStream("Sound." + name + ".wav")) { var sound = WaveFile.Load(file, out int rate); var c = AudioClip.Create("Debrief " + name, sound.Length, 1, rate, false); c.SetData(sound, 0); return c; }
         }
-        private void Hush() { if (mask == null) return; mask.Stop(); playing = -1; Bed(bedCalm, 0f); Bed(bedFast, 0f); }
+        private void Hush() { if (mask == null) return; playing = -1; foreach (var s in new[] { mask, rest, bedCalm, bedFast }) { s.Stop(); s.volume = 0f; } }
 
         public void Destroy() { power.Clear(); if (guard != null) { Plugin.Log.LogInfo("The loudest sound was " + guard.Loudest.ToString("0.00") + " before it was fitted in, and " + loudest.ToString("0.00") + " as measured."); Object.Destroy(guard); } around?.Destroy(); Object.Destroy(root); foreach (var c in new[] { blow, crackle, rolling, booster }) if (c != null) Object.Destroy(c); Plugin.Log.LogInfo("Sounds at the same time: up to " + most + " wished for, " + dropped + " times more than " + Heardable + "."); if (hissing != null) Object.Destroy(hissing); if (rounds != null) { foreach (var all in rounds) foreach (var c in all) Object.Destroy(c); Object.Destroy(bedCalm.clip); Object.Destroy(bedFast.clip); } if (filterBefore != null) GameBridge.SetHearing(filterBefore[0], filterBefore[1]); }
 
@@ -389,13 +399,13 @@ namespace Debrief
         private AudioSource Speaker(string name)
         {
             var g = new GameObject(name); g.transform.SetParent(root.transform);
-            var s = g.AddComponent<AudioSource>(); s.playOnAwake = false; s.ignoreListenerPause = true; s.dopplerLevel = 0f;
+            var s = g.AddComponent<AudioSource>(); s.playOnAwake = false; s.priority = 96; s.ignoreListenerPause = true; s.dopplerLevel = 0f;
             return s;
         }
 
         private void Copy(AudioSource from, AudioSource to, bool clear)
         {
-            to.spatialBlend = 1f; to.spread = from.spread; to.priority = from.priority; to.rolloffMode = from.rolloffMode;
+            to.spatialBlend = 1f; to.spread = from.spread; to.priority = Mathf.Min(from.priority, clear ? 8 : 64); to.rolloffMode = from.rolloffMode;
             to.minDistance = Mathf.Max(from.minDistance, 1f); to.maxDistance = from.maxDistance;
             if (from.rolloffMode == AudioRolloffMode.Custom) to.SetCustomCurve(AudioSourceCurveType.CustomRolloff, from.GetCustomCurve(AudioSourceCurveType.CustomRolloff));
             // The own machine is recorded from the seat. Only what comes from outside has to pass the canopy.

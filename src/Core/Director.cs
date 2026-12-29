@@ -26,7 +26,7 @@ namespace Debrief.Core
         {
             if (Angles.Count == 0 || Angles.Contains(wish)) return wish;
             foreach (var k in new[] { CameraKind.Chase, CameraKind.Flyby, CameraKind.Front, CameraKind.Wing, CameraKind.TV, CameraKind.Nose }) if (Angles.Contains(k)) return k;
-            return wish;   // with only film moves left, Moves below turns this into one where that is possible
+            return wish;
         }
     }
 
@@ -37,13 +37,6 @@ namespace Debrief.Core
         private const float Near = 120f;
         /// <summary>Further away than this it is only a dot, and the picture would be of empty sky.</summary>
         private static float Far(Track k) => Math.Max(2500f, Math.Min(12000f, k.Size * 250f));
-
-        /// <summary>Film moves are something special, so they get at most this part of the film.</summary>
-        public const float MovieShare = 0.1f;
-        /// <summary>With only a few angles to choose from, a fair share is more than that, and with nothing else it is all of it.</summary>
-        internal static float Share(DirectorOptions o) { int others = o.Angles.Count(a => a != CameraKind.Movie); return others == 0 ? 1f : Math.Max(MovieShare, 1f / (others + 1)); }
-        private static bool Only(DirectorOptions o) => o.Angles.Count == 1 && o.Angles.Contains(CameraKind.Movie);
-        private static float Moving(List<Cut> cuts) => cuts.Where(c => c.Camera == CameraKind.Movie).Sum(c => c.End - c.Start);
 
         public static List<Cut> Plan(Recording rec, Analysis analysis, DirectorOptions options = null)
         {
@@ -91,12 +84,6 @@ namespace Debrief.Core
                 if (!own) open = ride = Math.Max(ride, impact - (o.Impact ? Strike.Lead : 1.5f));
                 if (open < busyUntil) continue;
                 if (o.PlayersOnly && o.Star == null && e.Subject.Player == "" && (s.Shooter == null || s.Shooter.Player == "")) continue;
-                // Something is coming for the star: from in front of it, looking back at what is behind it.
-                if (!own && s.Weapon.Samples.Count > 1 && o.Angles.Contains(CameraKind.Movie) && e.Subject.IsFlyer && e.Subject.At(impact - 2f).Vel.Length > 40f)
-                {
-                    float seen = Math.Max(Math.Max(busyUntil, s.Launch + 0.5f), open - 5f);
-                    if (open - seen > 2.5f && Moving(cuts) + open - seen < rec.Duration * Share(o) * 0.5f) { cuts.Add(new Cut { Start = seen, End = open, Camera = CameraKind.Movie, Subject = e.Subject, Shot = s, Framing = new Framing { Move = Move.Away } }); busyUntil = open; }
-                }
                 var told = Roll(s.Weapon, s.Launch, !own || e.Subject.IsFlyer || e.Subject.Player != "" || e.Subject.Size > 60f);
                 // Not every missile is worth following. The picture stays with whoever fired it.
                 if (told == Told.Skip) continue;
@@ -141,15 +128,6 @@ namespace Debrief.Core
                 }
                 c.End = need; cuts[i] = c;
             }
-            // After a hit seen from close by: whoever fired leaves, with the smoke behind them.
-            if (o.Angles.Contains(CameraKind.Movie))
-                for (int i = 0; i < cuts.Count; i++)
-                {
-                    var c = cuts[i]; var by = c.Shot?.Shooter; if (c.Camera == CameraKind.TV || c.Camera == CameraKind.Movie || by == null || !by.IsFlyer || by == c.Subject || !(o.Star == null || Star(by))) continue;
-                    float free = (i + 1 < cuts.Count ? cuts[i + 1].Start : rec.Duration) - c.End, long_ = free < 9f ? free : 5.5f; if (free < 3f || Moving(cuts) + long_ > rec.Duration * Share(o) * 0.6f || !by.AliveAt(c.End + long_) || by.At(c.End).Vel.Length < 40f) continue;
-                    float d = Vec3.Distance(by.At(c.End + 1f).Pos, c.Shot.Weapon.At(c.Shot.End).Pos); if (d < 250f || d > 8000f) continue;
-                    cuts.Insert(++i, new Cut { Start = c.End, End = c.End + long_, Camera = CameraKind.Movie, Subject = by, Shot = c.Shot, Framing = new Framing { Move = Move.Away } });
-                }
             // After the last hit the crew turns back to the aircraft, if there is time for it.
             for (int i = 0; i < cuts.Count; i++)
             {
@@ -265,14 +243,14 @@ namespace Debrief.Core
             var cast = rec.Tracks.Where(k => own != null ? k.IsFlyer && k.Samples.Count > 1 : k.Samples.Count > 1 && (k.IsFlyer || k.Kind == UnitKind.Vehicle || k.Kind == UnitKind.Ship) && (!o.PlayersOnly || k.Player != "")).ToList();
             var seen = new Dictionary<Track, float>();
             bool Has(CameraKind k) => o.Angles.Contains(k) && (k != CameraKind.Mount || cast.Any(c => o.Fitting(c).Count > 0));
-            var angles = new[] { CameraKind.Flyby, CameraKind.Chase, CameraKind.Wing, CameraKind.Front, CameraKind.TV, CameraKind.Canopy, CameraKind.Mount, CameraKind.Movie, CameraKind.Nose }.Where(Has).ToArray();
+            var angles = new[] { CameraKind.Flyby, CameraKind.Chase, CameraKind.Wing, CameraKind.Front, CameraKind.TV, CameraKind.Canopy, CameraKind.Mount, CameraKind.Nose }.Where(Has).ToArray();
             if (angles.Length == 0) angles = new[] { o.Angles.Count == 0 || o.Angles.Contains(CameraKind.Chase) ? CameraKind.Chase : CameraKind.Front };
             // With nothing to look at, an aircraft going past shows more than a camera that hangs behind it.
-            var quiet = o.Aims ? new[] { CameraKind.Wing, CameraKind.TV, CameraKind.Mount, CameraKind.Movie, CameraKind.Front, CameraKind.Flyby, CameraKind.Canopy, CameraKind.TV, CameraKind.Chase, CameraKind.Mount, CameraKind.Wing, CameraKind.Movie, CameraKind.Flyby, CameraKind.Nose }.Where(Has).ToArray() : angles;
+            var quiet = o.Aims ? new[] { CameraKind.Wing, CameraKind.TV, CameraKind.Mount, CameraKind.Front, CameraKind.Flyby, CameraKind.Canopy, CameraKind.TV, CameraKind.Chase, CameraKind.Mount, CameraKind.Wing, CameraKind.Flyby, CameraKind.Nose }.Where(Has).ToArray() : angles;
             if (quiet.Length == 0) quiet = angles;
             float length = Math.Max(2f, o.ShotLength);
-            int turn = 0, view = 0, calm = 0, mine = 0, moves = (int)(rec.Duration * 10f) % 7;   // not the same move first in every recording
-            float at = 0, moving = Moving(planned), movedAt = -99f;
+            int turn = 0, view = 0, calm = 0, mine = 0;
+            float at = 0;
 
             Track Cast(float end)
             {
@@ -315,7 +293,6 @@ namespace Debrief.Core
                         // An aircraft that passes by is gone after a while.
                         if (quiet[calm % quiet.Length] == CameraKind.Flyby) wish = Math.Min(wish, 8f);
                         // The crew needs a moment to find somebody, and after that it is worth staying.
-                        else if (quiet[calm % quiet.Length] == CameraKind.Movie) wish = Math.Max(5.5f, Math.Min(wish, 8.5f));
                         else if (quiet[calm % quiet.Length] == CameraKind.TV) wish = Math.Max(9f, Math.Min(19f, wish * 1.45f));
                     }
                     end = until - at < wish * 1.55f ? until : OnAction(who ?? (own != null ? own[0] : null), at + wish, until - 3f); mid = (at + end) / 2;
@@ -335,13 +312,6 @@ namespace Debrief.Core
                             // Nothing goes past while it stands on the ground.
                             if (cut.Camera == CameraKind.Flyby && who.IsFlyer && who.ExistsAt(mid) && who.At(mid).Vel.Length < 15f) { var stands = quiet.Where(k => k != CameraKind.Flyby && Suits(k)).ToList(); cut.Camera = stands.Count > 0 ? stands[calm % stands.Count] : CameraKind.Front; }
                         }
-                        if (cut.Camera == CameraKind.Movie)
-                        {
-                            // Not too many of them, not one after the other, and not while something is about to hit.
-                            bool fine = moving + end - at <= rec.Duration * Share(o) + 0.1f && at - movedAt > (Only(o) ? -1f : Share(o) > 0.2f ? 9f : 40f) && !analysis.Shots.Any(s => s.Target == who && s.End > at && s.End < end + 2f);
-                            var move = fine ? Moved(who, at, end, ref moves) : Move.None; if (move != Move.None) { moving += end - at; movedAt = end; }
-                            if (move == Move.None) { int tries = 0; do cut.Camera = quiet[calm++ % quiet.Length]; while ((cut.Camera == CameraKind.Movie || cut.Camera == CameraKind.Mount && o.Fitting(who).Count == 0) && tries++ < 40 && quiet.Any(k => k != CameraKind.Movie && k != CameraKind.Mount) || tries++ < 4 && all.Count > 0 && all[all.Count - 1].Camera == cut.Camera); if (cut.Camera == CameraKind.Movie) cut.Camera = CameraKind.Chase; } else cut.Framing = new Framing { Move = move };
-                        }
                         if (cut.Camera == CameraKind.Mount) { var made = o.Fitting(who); if (made.Count > 0) cut.Own = made[mine++ % made.Count]; else cut.Camera = CameraKind.Front; }
                         if (cut.Camera == CameraKind.Chase) cut.Framing = o.Aims ? views[view++ % views.Length] : default;
                         all.Add(cut); seen[who] = end;
@@ -351,49 +321,18 @@ namespace Debrief.Core
             }
             foreach (var c in planned) { Fill(c.Start); all.Add(c); seen[c.Subject] = c.End; if (c.Shot?.Shooter != null) seen[c.Shot.Shooter] = c.Start; at = c.End; }
             Fill(rec.Duration);
-            return Together(rec, Moves(Level(Filmed(rec, analysis, all, o), o), o), o);
+            return Together(rec, Level(Filmed(rec, analysis, all, o), o), o);
         }
 
         /// <summary>
-        /// When film moves are the only angle that is allowed, everything that follows an aircraft in flight becomes one, in pieces as long as a move
-        /// lasts. The plain camera behind it is left for what no move can show: standing on the ground, and the ride of a missile.
-        /// </summary>
-        private static List<Cut> Moves(List<Cut> all, DirectorOptions o)
-        {
-            if (!Only(o)) return all; var made = new List<Cut>(); int turn = 0;
-            foreach (var c in all)
-            {
-                if (c.Camera != CameraKind.Chase && !(c.Camera == CameraKind.Movie && (c.Framing.Move == Move.None || c.End - c.Start > 11f)) || !c.Subject.IsFlyer) { made.Add(c); continue; }
-                float stop = Math.Min(c.End, c.Subject.DestroyedAt), at = c.Start;
-                int pieces = Math.Max(1, (int)Math.Round((stop - at) / 7f)); float each = (stop - at) / pieces;
-                for (int i = 0; i < pieces && each >= 3.5f; i++)
-                {
-                    var part = c; part.Start = at; part.End = i == pieces - 1 ? stop : at + each; part.Look = null; part.Camera = CameraKind.Movie; part.Framing = new Framing { Move = Moved(c.Subject, part.Start, part.End - 0.05f, ref turn, true) };
-                    if (part.Framing.Move == Move.None) { part.Camera = CameraKind.Chase; part.Framing = default; if (made.Count > 0 && made[made.Count - 1].Camera == CameraKind.Chase && made[made.Count - 1].Subject == c.Subject && i > 0) { var b = made[made.Count - 1]; b.End = part.End; made[made.Count - 1] = b; at = part.End; continue; } }
-                    made.Add(part); at = part.End;
-                }
-                if (c.End - at > 0.01f) { var rest = c; rest.Start = at; rest.Camera = CameraKind.Chase; rest.Framing = default; made.Add(rest); }
-            }
-            return made;
-        }
-
-        /// <summary>
-        /// Aircraft that fly together are shown together: the picture is made around all of them, and now and then a long lens looks past one at the other.
+        /// Aircraft that fly together are shown together: the picture is made around all of them.
         /// </summary>
         private static List<Cut> Together(Recording rec, List<Cut> all, DirectorOptions o)
         {
-            float paired = -99f;
             for (int i = 0; i < all.Count; i++)
             {
-                var c = all[i]; if (c.Camera != CameraKind.Chase && c.Camera != CameraKind.Flyby && c.Camera != CameraKind.Front && c.Camera != CameraKind.Movie && c.Camera != CameraKind.TV && c.Camera != CameraKind.Wing) continue;
+                var c = all[i]; if (c.Camera != CameraKind.Chase && c.Camera != CameraKind.Flyby && c.Camera != CameraKind.Front && c.Camera != CameraKind.TV && c.Camera != CameraKind.Wing) continue;
                 c.Group = Formation.Of(rec, c.Subject, c.Start, c.End); if (c.Group == null) continue;
-                // Two aircraft some hundred metres apart are two dots in a picture that is wide enough for both. A long lens brings them together.
-                if (o.Angles.Contains(CameraKind.Movie) && c.Camera != CameraKind.TV && c.Shot == null && c.End - c.Start >= 3.5f && c.Start - paired > (Only(o) ? 12f : 40f) && c.Subject.At(c.Start).Vel.Length > 40f && c.Subject.At(c.End).Vel.Length > 40f)
-                {
-                    // A long shot is divided, and goes on afterwards as it was planned.
-                    if (c.End - c.Start > 12f) { var rest = c; rest.Start = c.Start + 8f; all.Insert(i + 1, rest); c.End = rest.Start; }
-                    c.Camera = CameraKind.Movie; c.Look = null; c.Framing = new Framing { Move = Move.Pair }; paired = c.End;
-                }
                 // From the wing of one of them the others are right there to look at.
                 if (c.Camera == CameraKind.Wing && c.Look == null) c.Look = c.Group.Second;
                 all[i] = c;
@@ -411,7 +350,7 @@ namespace Debrief.Core
             for (int i = 0; i < all.Count; i++)
             {
                 var c = all[i]; float dead = c.Subject.DestroyedAt; if (!c.Subject.IsFlyer || !(c.End > dead + 0.3f)) continue;
-                if (c.Camera != CameraKind.Wing && c.Camera != CameraKind.Front && c.Camera != CameraKind.Nose && c.Camera != CameraKind.Canopy && c.Camera != CameraKind.Movie && c.Camera != CameraKind.Mount) continue;
+                if (c.Camera != CameraKind.Wing && c.Camera != CameraKind.Front && c.Camera != CameraKind.Nose && c.Camera != CameraKind.Canopy && c.Camera != CameraKind.Mount) continue;
                 var after = c; after.Look = null; after.Framing = default; after.Start = Math.Max(c.Start, dead + 0.3f);
                 if (after.Start - c.Start < 1.5f) { after.Start = c.Start; all.RemoveAt(i--); } else { c.End = after.Start; all[i] = c; }
                 after.Camera = steady[n++ % steady.Length];
@@ -431,23 +370,6 @@ namespace Debrief.Core
                 float more = Math.Abs(k.LoadFactor(s + 0.8f) - 1f) - Math.Abs(k.LoadFactor(s) - 1f) - 0.2f * Math.Abs(s - t); if (more > best) { best = more; found = s; }
             }
             return found;
-        }
-
-        /// <summary>The next camera move that suits this flight, or none.</summary>
-        /// <param name="any">Also while it stands or hovers. Most moves need something that flies.</param>
-        private static Move Moved(Track k, float from, float to, ref int turn, bool any = false)
-        {
-            if (!k.IsFlyer || !k.AliveAt(from + 0.1f) || !k.AliveAt(to) || to - from < 3.5f || to - from > 13f) return Move.None;
-            Vec3 a = k.At(from).Pos, b = k.At(to).Pos; float off = 0f, slow = float.MaxValue;
-            for (int i = 0; i <= 6; i++) { float t = from + (to - from) * i / 6f; slow = Math.Min(slow, k.At(t).Vel.Length); off = Math.Max(off, Vec3.Distance(k.At(t).Pos, a + (b - a) * (i / 6f))); }
-            if (slow < 40f) { if (!any) return Move.None; var calm = new[] { Move.Reveal, Move.Vista, Move.Slip }; var m = calm[turn++ % 3]; return m == Move.Vista && (off > k.Size || Vec3.Distance(a, b) > k.Size * 2f) ? Move.Reveal : m; }   // from afar only what really stays there
-            // A move is only as smooth as the flight that it is tied to, so it is for level or gentle flight: before, during and just after it.
-            if (!any) for (float t = from - 0.6f; t <= to + 0.6f; t += 0.3f) if (Math.Abs(k.LoadFactor(t) - 1f) > 1.1f) return Move.None;
-            if (!any && Vec3.Dot(k.At(from).Vel.Normalized, k.At(to).Vel.Normalized) < 0.72f) return Move.None;
-            // From far away only a flight that goes more or less straight stays where the picture was made for it.
-            var order = new[] { Move.Vista, Move.Reveal, Move.Slip };
-            for (int i = 0; i < order.Length; i++) { var m = order[turn++ % order.Length]; if (m != Move.Vista || off < k.Size * 3f + 20f) return m; }
-            return Move.Slip;
         }
 
         /// <summary>

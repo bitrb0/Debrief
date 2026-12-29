@@ -77,12 +77,15 @@ namespace Debrief
             if (picture != null) { if (cam != null) cam.targetTexture = null; if (over != null) over.targetTexture = null; picture.Release(); Object.Destroy(picture); }
         }
 
+        /// <summary>Called with true before this camera takes its picture, and with false after it.</summary>
+        public static Action<bool> Veil;
+
         /// <summary>Nobody looks at its picture now.</summary>
         public void Rest() { target = null; if (body != null && body.activeSelf) body.SetActive(false); if (letters != null && letters.activeSelf) letters.SetActive(false); }
 
         // Haze stops visible light, not heat.
-        private void Before(ScriptableRenderContext context, Camera which) { if (which == cam && heat) { was = RenderSettings.fog; hazy = true; RenderSettings.fog = false; } }
-        private void After(ScriptableRenderContext context, Camera which) { if (which == cam && hazy) { hazy = false; RenderSettings.fog = was; } }
+        private void Before(ScriptableRenderContext context, Camera which) { if (which == cam) Veil?.Invoke(true); if (which == cam && heat) { was = RenderSettings.fog; hazy = true; RenderSettings.fog = false; } }
+        private void After(ScriptableRenderContext context, Camera which) { if (which == cam) Veil?.Invoke(false); if (which == cam && hazy) { hazy = false; RenderSettings.fog = was; } }
 
         /// <param name="place">Where the aircraft is in the world, and <paramref name="turn"/> how it lies there.</param>
         public void Show(float t, Track of, Sighting s, Vector3 place, Quaternion turn)

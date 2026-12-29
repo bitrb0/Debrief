@@ -1,8 +1,8 @@
-# Debrief 0.11.0
+# Debrief 0.12.0
 
 An in-game replay mode for Nuclear Option with two modes: **Cinematic** (a clean picture with film cameras) and **Tactical** (labels, numbers and lists).
 
-New in 0.11.0: a first editor for films of your own, custom cameras in the director, air brakes and wings that move smoothly, and a TV camera that does not stay behind a hill. `CHANGELOG.md` has the details.
+New in 0.12.0: an editor that is easier to follow and cannot be closed by a stray key, bay doors and cargo ramps that move, steady formations in multiplayer recordings, and steadier sound. `CHANGELOG.md` has the details.
 
 ## Install
 1. You need BepInEx 5, the mod loader that Nuclear Option mods use. If other mods already work, you have it.
@@ -12,22 +12,25 @@ New in 0.11.0: a first editor for films of your own, custom cameras in the direc
 To remove it, delete `BepInEx/plugins/Debrief`. Recordings are in `Debrief Replays` in the game folder and are yours to delete.
 
 ## What to look at in this version
-1. The editor (Cinematic, key O). See "Making an edit" below.
-2. The director with custom cameras: it uses the ones you made, on the type of aircraft they were made on.
-3. Air brakes and swing wings: smooth in every camera.
-4. The TV camera in hilly land: it should not keep filming a hill.
-5. Canopy camera: the screen of the back seat in the T/A-30.
+1. The editor (Cinematic, key O). See "Making an edit" below. If a step is unclear, note where you got stuck: that is the most useful feedback.
+2. A formation in a multiplayer recording: the aircraft should not jump back and forth beside each other.
+3. Bay doors when a missile is fired, and the ramp of the C-75 when it drops cargo.
+4. Impact view (I): it shows a hit from a TV camera, or the target flies past the camera.
+5. Nose camera: breathing and engine sound should not cut in and out.
 
 Recordings from 0.9.0 on hold every explosion and every fallen house exactly. In older ones, what a nuclear weapon knocked down is worked out by the game's own rules.
 
 **Multiplayer:** the mod records on your own computer while you play, also as a guest. Watch the recording after you have left the match, from the main menu. Each player can record on their own. The mod adds nothing to the match itself.
 
 ## Making an edit
-1. Open a recording in Cinematic and press O.
+1. Open a recording in Cinematic and press O. The "Help" button in the editor shows these steps at any time.
 2. Find a moment, choose a camera, press "Add shot". It takes 8 seconds from there. While the director is on, its whole current shot is added instead.
-3. Click a shot in the list to work on it. Drag the two handles to trim it, or stop at a moment and press "Start here" or "End here". The two sliders set its speed at the start and at the end.
-4. For another camera, choose or move one with the bar at the bottom, then press "Use the camera I see". With a free or custom camera, move on and press "End at the view I see" to let it glide there.
-5. "Play all" plays it. It saves by itself, and later plays from "Edits" in the list of recordings.
+3. Click a shot in the list to work on it. Drag the two blue ends to trim it. "Earlier" and "Later" change its place in the film. The two sliders set its speed at the start and at the end.
+4. For another camera, press "Change the camera", choose or move one, then press "Use this camera". Nothing changes until you do, and "Cancel" leaves the shot as it was.
+5. For a glide, press "Make the camera glide", move the camera to where it should end, then press "End the shot here".
+6. "Play film" plays it. "Undo" or Ctrl+Z takes back the last change.
+
+It saves by itself, and later plays from "Edits" in the list of recordings. While a film plays, the camera keys do nothing, so a stray key cannot end it. Esc goes one step back.
 
 An edit is a small file that refers to its recording. To share one, send both files: the edit goes into `Debrief Replays/Edits`.
 
@@ -56,7 +59,7 @@ Current targets are only recorded from 0.5.0 on. For older files the replay goes
 | O | Editor, in Cinematic |
 | B | Ride along with what the followed aircraft fires, then return to it |
 | J | Follow its current target from the same angle, then return to it |
-| I | Impact view: show a hit from beside the target. On or off |
+| I | Impact view: show a hit with a TV camera, or from a place the target flies past. On or off |
 | G | Chase camera looks at the current target, or straight ahead again |
 | F | Choose what to follow in Cinematic mode |
 | Right mouse, wheel | Look around, zoom |
@@ -68,11 +71,11 @@ Current targets are only recorded from 0.5.0 on. For older files the replay goes
 
 "Lock" moves a recording to **Saved Recordings** and protects it. Recordings that are not locked are deleted when they are older than 30 days. This happens when the game starts, and the log names each file. The list says "Auto-deletes in ... days" for the last week. The button at the bottom of the list changes the number of days or turns it off. Tacview files are never deleted.
 
-The list shows which version made each recording, in red if it is not the one you have. Older recordings still open. Recordings made with 0.10.0 or later only open in 0.10.0 or later. A file that cannot be opened says so and has no "Watch" button.
+The list shows which version made each recording, in red if it is not the one you have. Older recordings still open. Recordings made with 0.12.0 or later only open in 0.12.0 or later. A file that cannot be opened says so and has no "Watch" button.
 
-## Known gaps in 0.11.0
+## Known gaps in 0.12.0
 - Crashes: the game lets the middle part of a broken aircraft slide on for hundreds of metres. Debrief slows it down to match the other pieces and adds a blast at the impact. The recording and the Tacview export keep what the game did.
-- Canopy camera: its place is worked out from the size of the aircraft's parts. The first time you pause a replay, this version saves one picture per aircraft in `Debrief Replays/Canopy pictures 0.11.0`, so all of them can be checked. You can delete that folder.
+- Canopy camera: its place is worked out from the size of the aircraft's parts. The first time you pause a replay, this version saves one picture per aircraft in `Debrief Replays/Canopy pictures 0.12.0`, so all of them can be checked. You can delete that folder.
 - Cloud quality follows the game's own graphics menu.
 - What a missile's seeker had in sight is not recorded. Debrief works it out from where everything was, so a lock may come or go a little earlier than it did.
 - The brightness of the cabin lamp is `CabinLight` in the settings file.
@@ -93,8 +96,10 @@ The list shows which version made each recording, in red if it is not the one yo
 - Missiles: in a multiplayer match a friend's missile is shown late. Debrief moves the last seconds of its flight so that it ends where the game says it went off. The file and the Tacview export of older versions keep what was recorded.
 - Cockpit voice: worked out from the recorded flight with the limits of the game's own instruments. Warnings about rotor speed and about sinking into a helicopter's own downwash are missing.
 - The game has no screen for the back seat of the T/A-30 and the VT-7. The one in the T/A-30 in the Canopy camera is added by Debrief and shows the same as the front one.
-- Weapon bay doors do not move.
-- The editor is a first version: no undo, no fades, no music, and it does not save a video. Record the screen for that.
+- Bay doors and cargo ramps: recordings since 0.12.0 say when they were open. In older ones it is worked out from what was fired or dropped. Cargo cannot be seen in the hold before it leaves.
+- Impact view: a target more than 18,000 ft above the ground is too far away for a TV crew, so it flies past a standing camera instead.
+- Multiplayer: positions of other players arrive with small errors. Debrief evens them out while playing. The file and the Tacview export keep what was recorded.
+- The editor is a first version: no fades, no music, and it does not save a video. Record the screen for that.
 - The director uses a custom camera only on the type of aircraft that it was made on.
 - Recordings from before 0.10.0 know one selected target at a time, plus those with a missile on the way.
 - Sound: no radio messages. An aircraft with several kinds of guns uses the sound of the first.

@@ -36,12 +36,12 @@ namespace Debrief
             return best;
         }
 
-        private void Attach(Track k) { mountNow = null; Hands(); Choose(k); rig.Subject = anchor = k; rig.Attach(k.At(time)); rowsAt = -1f; }
+        private void Attach(Track k) { if (Held()) return; mountNow = null; Hands(); Choose(k); rig.Subject = anchor = k; rig.Attach(k.At(time)); rowsAt = -1f; }
 
         /// <summary>Switches to one of the saved cameras, or to a place behind the tail to start from.</summary>
         private void UseMount(Mount m)
         {
-            Hands(); mountsShut = false; if (rig.Subject == null) return; if (rig.Subject.Kind == UnitKind.Missile && anchor != null && anchor.IsFlyer) rig.Subject = anchor;
+            if (Held()) return; Hands(); mountsShut = false; if (rig.Subject == null) return; if (rig.Subject.Kind == UnitKind.Missile && anchor != null && anchor.IsFlyer) rig.Subject = anchor;
             mountNow = m; float s = Mathf.Clamp(rig.Subject.Size, 4f, 60f);
             if (m != null) rig.Fix(U.V(m.At), U.Q(m.Turn), m.Lens); else rig.Fix(new Vector3(0f, s * 0.22f, -s * 0.45f), Quaternion.Euler(8f, 0f, 0f), 65f);
         }

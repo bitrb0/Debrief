@@ -60,6 +60,13 @@ namespace Debrief.Core
             return all > 0f ? sum / all : 1f;
         }
 
+        /// <summary>Slower than this a breath is only a growl, and it is left out.</summary>
+        public const float Slowest = 0.2f;
+        /// <summary>From this many seconds beside the picture on it starts anew instead of catching up.</summary>
+        public const float Apart = 0.7f;
+        /// <summary>How fast the recording runs so that it keeps up with the replay: as fast as that, and a few hundredths more or less while it is beside it.</summary>
+        public static float Tempo(float pace, float ahead) => Math.Max(Slowest * 0.9f, Math.Min(2.3f, pace * (1f - Math.Max(-0.07f, Math.Min(0.07f, ahead * 0.35f)))));
+
         /// <summary>The round that is going on at this moment, or -1 between two of them.</summary>
         public int At(float t)
         {

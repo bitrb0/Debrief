@@ -10,13 +10,13 @@ namespace Debrief.Core
     //   "DBRF", format version (int32), header block, then any number of data blocks.
     //   Block = compressed length (int32), checksum of the compressed bytes (uint32), compressed bytes.
     // Each block stands alone, so a crash can only lose the last couple of seconds.
-    internal enum Op : byte { Track = 1, Sample = 2, Destroyed = 3, Removed = 4, Links = 5, Clock = 6, End = 7, Identity = 8, LocalPlayer = 9, Controls = 10, Loadout = 11, Spent = 12, Tracer = 13, Piece = 14, PieceState = 15, PieceSample = 16, Burning = 17, Aim = 18, Step = 19, PieceStep = 20, Sky = 21, Flare = 22, Turret = 23, Status = 24, Detonation = 25, Razed = 26, Lock = 27, Beam = 28, Picks = 29 }
+    internal enum Op : byte { Track = 1, Sample = 2, Destroyed = 3, Removed = 4, Links = 5, Clock = 6, End = 7, Identity = 8, LocalPlayer = 9, Controls = 10, Loadout = 11, Spent = 12, Tracer = 13, Piece = 14, PieceState = 15, PieceSample = 16, Burning = 17, Aim = 18, Step = 19, PieceStep = 20, Sky = 21, Flare = 22, Turret = 23, Status = 24, Detonation = 25, Razed = 26, Lock = 27, Beam = 28, Picks = 29, Doors = 30 }
     // From format 11 on, Step and PieceStep only stand in the main part of a block. Who moved and how is in its columns.
 
     public static class ReplayFile
     {
         public const string Extension = ".debrief";
-        public const int FormatVersion = 11;
+        public const int FormatVersion = 12;
         internal static readonly byte[] Magic = { (byte)'D', (byte)'B', (byte)'R', (byte)'F' };
         private const int MaxBlock = 64 * 1024 * 1024;
 
@@ -154,6 +154,7 @@ namespace Debrief.Core
                     case Op.Aim: { var k = Get(rec, r.ReadInt32()); k.Aims.Add(new KeyValuePair<float, int>(clock, r.ReadInt32())); break; }
                     case Op.Loadout: Get(rec, r.ReadInt32()).Loadout = r.ReadString(); break;
                     case Op.Spent: { var k = Get(rec, r.ReadInt32()); k.Spent.Add(new KeyValuePair<float, byte[]>(clock, r.ReadBytes(r.ReadByte()))); break; }
+                    case Op.Doors: { var k = Get(rec, r.ReadInt32()); k.Doors.Add(new KeyValuePair<float, byte[]>(clock, r.ReadBytes(r.ReadByte()))); break; }
                     case Op.Tracer:
                         rec.Tracers.Add(new Tracer { Shooter = r.ReadInt32(), Start = r.ReadSingle(), Seconds = r.ReadSingle(), Size = r.ReadSingle(), R = r.ReadSingle(), G = r.ReadSingle(), B = r.ReadSingle(),
                             From = ReadVec(r), Velocity = ReadVec(r), To = ReadVec(r) });
@@ -247,7 +248,7 @@ namespace Debrief.Core
     /// <summary>Writes a recording as it happens. Not thread safe: call it from one thread.</summary>
     public sealed class ReplayWriter : IDisposable
     {
-        private sealed class State { public readonly Motion Motion = new Motion(); public Sample Last, Before; public float LastSeen; public bool Any, Destroyed, Removed, Fine; public int Owner = -1, Target = -1, Aim = -1, Lock = -2; public sbyte[] Controls; public string Loadout = ""; public byte[] Spent; public int[] Picks = new int[0]; public string Status = ""; public readonly Dictionary<int, (float, float)> Turrets = new Dictionary<int, (float, float)>(); public readonly List<State> Pieces = new List<State>(); }
+        private sealed class State { public readonly Motion Motion = new Motion(); public Sample Last, Before; public float LastSeen; public bool Any, Destroyed, Removed, Fine; public int Owner = -1, Target = -1, Aim = -1, Lock = -2; public sbyte[] Controls; public string Loadout = ""; public byte[] Spent, Doors; public int[] Picks = new int[0]; public string Status = ""; public readonly Dictionary<int, (float, float)> Turrets = new Dictionary<int, (float, float)>(); public readonly List<State> Pieces = new List<State>(); }
 
         private readonly Stream file;
         private readonly MemoryStream block = new MemoryStream();
@@ -389,6 +390,14 @@ namespace Debrief.Core
             if (s.Spent != null && s.Spent.Length == bits.Length) { bool same = true; for (int i = 0; i < bits.Length; i++) same &= bits[i] == s.Spent[i]; if (same) return; }
             s.Spent = bits;
             w.Write((byte)Op.Spent); w.Write(track); w.Write((byte)bits.Length); w.Write(bits);
+        }
+
+        /// <summary>Which bay doors are held open. Nothing is written for an aircraft that never opens one.</summary>
+        public void SetDoors(int track, byte[] bits)
+        {
+            var s = states[track]; if (bits.Length > 255 || s.Doors == null && Array.TrueForAll(bits, b => b == 0)) return;
+            if (s.Doors != null && s.Doors.Length == bits.Length) { bool same = true; for (int i = 0; i < bits.Length; i++) same &= bits[i] == s.Doors[i]; if (same) return; }
+            s.Doors = bits; w.Write((byte)Op.Doors); w.Write(track); w.Write((byte)bits.Length); w.Write(bits);
         }
 
         /// <summary>The angles of one of its turrets, in degrees. Small movements are left out.</summary>

@@ -82,11 +82,19 @@ namespace Debrief
                 if (c.Camera == CameraKind.Flyby || c.Camera == CameraKind.TV) { Foresee(i, 4.0); if (foreseen.TryGetValue(c.Start, out var o) && !o.Done && !swaps.ContainsKey(c.Start)) return; }
                 scouted.Add(c.Start); break;
             }
+            if (!reverse) foreach (var s in Coming(t)) if (!rig.Scout(s)) return;
             if (puppets.Ahead(rec, t, begun && playing) && begun) return;
             if (effects.Ahead(t) || Fit()) return;
             if (proof != null && !playing) { try { if (proof.Work(GameBridge.Origin)) return; } catch (Exception e) { Plugin.Log.LogWarning("No pictures of the Canopy cameras: " + e.Message); } proof.Destroy(); proof = null; }
             Cut? next = null; if (director) foreach (var c in cuts) if (c.End > t && c.Start < t + 10f && c.Camera == CameraKind.TV && (c.Start > t || next == null)) { next = c; if (c.Start > t) break; }
             if (!director || next != null) rig.Scout(t, next);
+        }
+
+        /// <summary>The hits that will be on the screen within a few seconds.</summary>
+        private IEnumerable<Strike> Coming(float t)
+        {
+            if (!director) { if (Settings.ImpactView.Value && rig.Subject != null && rig.Subject.Kind == UnitKind.Missile && StrikeOf(ShotOf(rig.Subject)) is Strike s && s.Impact > t && s.From < t + 10f) yield return s; yield break; }
+            for (int i = Mathf.Max(0, cutNow); i < cuts.Count && cuts[i].Start < t + 10f; i++) if (cuts[i].Start > t && cuts[i].Camera == CameraKind.Impact && StrikeOf(cuts[i].Shot) is Strike next) yield return next;
         }
 
         private void Awake() => useGUILayout = false;   // this mod places everything by hand, which saves a whole extra pass per frame
@@ -329,10 +337,11 @@ namespace Debrief
             rig.Subject = show; rig.ResetView(true);
         }
 
-        private void ToggleImpact() { Settings.ImpactView.Value = !Settings.ImpactView.Value; ridesFor = null; Replan(); }
+        private void ToggleImpact() { if (Held()) return; Settings.ImpactView.Value = !Settings.ImpactView.Value; ridesFor = null; Replan(); }
 
         private void Along(BepInEx.Configuration.ConfigEntry<bool> what)
         {
+            if (Held()) return;
             // Pressing it while the director is on means: now with me in charge.
             bool on = director || !what.Value; what.Value = on;
             if (!on) return;
@@ -372,7 +381,7 @@ namespace Debrief
 
         private void ToggleDirector()
         {
-            bool on = !director; if (on) Choose(anchor ?? rig.Subject); Hands(); director = on;
+            if (Held()) return; bool on = !director; if (on) Choose(anchor ?? rig.Subject); Hands(); director = on;
         }
 
         private void Direct()
@@ -473,7 +482,7 @@ namespace Debrief
             if (!director || !playing || reverse || cutNow < 0 || cutNow >= cuts.Count) { blockedAt = float.NaN; return; }
             if (blockedCut != cutNow || !(Mathf.Abs(time - checkedAt) < 0.6f)) { blockedCut = cutNow; blockedAt = float.NaN; checkedAt = time; } else if (time - checkedAt < 0.1f) return;
             checkedAt = time; var c = Swapped(cuts[cutNow]); var k = rig.Subject;
-            bool outside = rig.Kind == CameraKind.TV || rig.Kind == CameraKind.Flyby || rig.Kind == CameraKind.Movie || rig.Kind == CameraKind.Wing || rig.Kind == CameraKind.Front || rig.Kind == CameraKind.Chase;
+            bool outside = rig.Kind == CameraKind.TV || rig.Kind == CameraKind.Flyby || rig.Kind == CameraKind.Wing || rig.Kind == CameraKind.Front || rig.Kind == CameraKind.Chase;
             // Around a hit the camera stands where the hit can be seen, and smoke and fire belong to it.
             bool crew = rig.Televised, busy = c.Shot != null && time > c.Shot.Launch && time < c.Shot.End + 2f;
             if (!outside || rig.Strike != null || k == null || k.Kind == UnitKind.Missile || !k.ExistsAt(time) || busy && (!crew || time > c.Shot.End - 3f)) { blockedAt = float.NaN; return; }
@@ -552,7 +561,7 @@ namespace Debrief
             if (!CanWatch(out message)) return;
             loadingRow = row; message = "Loading " + row.Title + "...";
             string path = row.Path; var wishes = Settings.ForDirector();
-            loading = Task.Run(() => { var r = ReplayFile.Load(path); Hiccups.Smooth(r); Wreckage.Settle(r); var a = Analysis.Of(r); return (r, a, Director.Plan(r, a, wishes)); });
+            loading = Task.Run(() => { var r = ReplayFile.Load(path); int relayed = Relayed.Smooth(r); if (relayed > 0) Plugin.Log.LogInfo("Units whose place came over the network and is steadied: " + relayed + "."); Hiccups.Smooth(r); Wreckage.Settle(r); var a = Analysis.Of(r); return (r, a, Director.Plan(r, a, wishes)); });
         }
 
         // ---- from the main menu ----
@@ -651,9 +660,9 @@ namespace Debrief
             // Pipelines, cranes and tunnels stand on the map already, so they need no look-alike. Older recordings do not say so.
             foreach (var k in rec.Tracks) if (k.Kind == UnitKind.Other && puppets.Models.TryGetValue(k.ModelKey, out var m) && GameBridge.KindOf(m) == UnitKind.Building) k.Kind = UnitKind.Building;
             int absent = puppets.FindAbsent(rec); if (absent > 0) Plugin.Log.LogInfo(absent + " recorded buildings are not on the map now, so they get look-alikes.");
-            var whole = rec; var about = analysis; Rig.Aims = k => new Aiming(whole, about, k); Rig.Leaves = k => Descent.LeavesOnGround(whole, k); slowTold = 0;
+            var whole = rec; var about = analysis; Rig.Aims = k => new Aiming(whole, about, k); Rig.Leaves = k => Descent.LeavesOnGround(whole, k); Rig.Drops = k => whole.Format >= 12 ? null : Bays.Drops(whole, k); slowTold = 0;
             try { gates = new Gates(rec, GameBridge.Origin); puppets.Gates = gates; Laser.Fired = new Lasers(rec); Plugin.Log.LogInfo("Hangar doors that open: " + gates.Count + ". Laser beams: " + (rec.Format < 10 ? "not in this recording (made before 0.9.2)" : rec.Beams.Count + " moments") + "."); } catch (Exception e) { gates = null; Plugin.Log.LogWarning("Hangar doors stay as they are: " + e); }
-            puppets.Prepare(rec); effects = new Effects(rec, puppets); effects.Tell(analysis); rig.Quakes = analysis.Shots.Where(s => s.Nuclear).Select(s => Strike.Of(s, s.Yield)).ToList(); settledAt = float.NaN;
+            puppets.Prepare(rec); effects = new Effects(rec, puppets); effects.Tell(analysis); Seeker.Veil = effects.Veil; rig.Quakes = analysis.Shots.Where(s => s.Nuclear).Select(s => Strike.Of(s, s.Yield)).ToList(); settledAt = float.NaN;
             look = new Look(GameBridge.LookLayer);
             try { sounds = new Sounds(rec, puppets, effects, gates); } catch (Exception e) { Plugin.Log.LogError("This replay has no sound: " + e); }
             proof = new Proof(puppets, home);
@@ -723,7 +732,7 @@ namespace Debrief
             if (skyBefore is Sky sky) try { GameBridge.SetSky(sky); } catch (Exception e) { Plugin.Log.LogError(e); }
             skyBefore = null; HazeBack(); obstacles = null; rig.Obstacles = null; rig.Crew = null; U.Closer = 1f; radarAt = -1f; tracked.Clear();
             try { stage?.Close(); } catch (Exception e) { Plugin.Log.LogError(e); Time.timeScale = 1f; }
-            Rig.Aims = null; Patches.Clock = float.NaN; effects = null; look = null; sounds = null; puppets = null; stage = null; rec = null; analysis = null; cuts = null;
+            Rig.Aims = null; Patches.Clock = float.NaN; Seeker.Veil = null; effects = null; look = null; sounds = null; puppets = null; stage = null; rec = null; analysis = null; cuts = null;
             if (Recorder != null) Recorder.Resume();
         }
 
@@ -742,10 +751,20 @@ namespace Debrief
             if (Input.GetKeyDown(KeyCode.DownArrow)) speed = Mathf.Max(0, speed - 1);
             if (Input.GetKeyDown(KeyCode.UpArrow)) speed = Mathf.Min(speeds.Length - 1, speed + 1);
             if (Input.GetKeyDown(KeyCode.X)) speed = Normal;
+            if (editing && Input.GetKeyDown(KeyCode.Z) && (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl))) Undo();
+            if (seeking > 0 && Input.GetKeyDown(KeyCode.Escape)) Back();
+            if (rolling && (playing || !editing))
+            {
+                // A film goes on whatever else is pressed.
+                if (Input.GetKeyDown(KeyCode.H)) Hide();
+                if (Input.GetKeyDown(KeyCode.O)) ToggleEditor();
+                foreach (var key in others) if (Input.GetKeyDown(key)) Held();
+                return;
+            }
             if (Input.GetKeyDown(KeyCode.R)) { reverse = !reverse; playing = true; }
             if (Input.GetKeyDown(KeyCode.N)) NextEvent();
             if (Input.GetKeyDown(KeyCode.Tab)) NextUnit(Input.GetKey(KeyCode.LeftShift) ? -1 : 1);
-            if (Input.GetKeyDown(KeyCode.H)) panels = !panels;
+            if (Input.GetKeyDown(KeyCode.H)) Hide();
             if (Input.GetKeyDown(KeyCode.L)) labels = (labels + 2) % 3;
             if (Input.GetKeyDown(KeyCode.T)) effects.Trails = !effects.Trails;
             if (Input.GetKeyDown(KeyCode.M)) map = !map;
@@ -761,7 +780,7 @@ namespace Debrief
             if (Input.GetKeyDown(KeyCode.K)) Use(CameraKind.Mount);
             if (Input.GetKeyDown(KeyCode.Alpha0)) ToggleDirector();
             if (Input.GetKeyDown(KeyCode.F)) following = !following;
-            if (Input.GetKeyDown(KeyCode.C)) Settings.Cinematic.Value = !Film;
+            if (Input.GetKeyDown(KeyCode.C)) Mode(!Film);
             if (Input.GetKeyDown(KeyCode.V)) { setup = !setup; lookOpen = false; }
             if (Input.GetKeyDown(KeyCode.B)) Along(Settings.RideMissiles);
             if (Input.GetKeyDown(KeyCode.J)) Along(Settings.FollowTarget);
@@ -769,6 +788,12 @@ namespace Debrief
             if (Input.GetKeyDown(KeyCode.O)) ToggleEditor();
             if (Input.GetKeyDown(KeyCode.G)) LookAt(looking == 0 ? 1 : 0, null);
         }
+
+        private float hidAt = -99f;
+        private void Hide() { panels = !panels; if (!panels) hidAt = Time.unscaledTime; }
+
+        private static readonly KeyCode[] others = { KeyCode.R, KeyCode.N, KeyCode.Tab, KeyCode.L, KeyCode.T, KeyCode.M, KeyCode.F, KeyCode.C, KeyCode.V, KeyCode.B, KeyCode.J, KeyCode.I, KeyCode.G, KeyCode.K, KeyCode.Escape,
+            KeyCode.Alpha0, KeyCode.Alpha1, KeyCode.Alpha2, KeyCode.Alpha3, KeyCode.Alpha4, KeyCode.Alpha5, KeyCode.Alpha6, KeyCode.Alpha7, KeyCode.Alpha8, KeyCode.Alpha9 };
 
         private static float Step => Input.GetKey(KeyCode.LeftShift) ? 1f : 10f;
         private void TogglePlay()
@@ -799,10 +824,11 @@ namespace Debrief
         {
             if (rolling && edit != null) { roll = Mathf.Clamp(roll + to - time, RollFrom, RollTo); jumpedAt = Time.unscaledTime; return; }
             time = Mathf.Clamp(to, 0, rec.Duration); jumpedAt = Time.unscaledTime; }
-        private void Use(CameraKind kind) { if (mountsShut && !director && !rolling && kind == rig.Kind && (kind == CameraKind.Free || kind == CameraKind.Mount)) { mountsShut = false; message = ""; return; } Hands(); if (kind == CameraKind.Free) { rig.StartFree(); mountsShut = false; } else if (kind == CameraKind.Mount) UseMount(mountNow ?? OwnCameras.FirstOrDefault()); else { rig.Kind = kind; rig.ResetView(); } }
+        private void Use(CameraKind kind) { if (Held()) return; if (mountsShut && !director && !rolling && kind == rig.Kind && (kind == CameraKind.Free || kind == CameraKind.Mount)) { mountsShut = false; message = ""; return; } Hands(); if (kind == CameraKind.Free) { rig.StartFree(); mountsShut = false; } else if (kind == CameraKind.Mount) UseMount(mountNow ?? OwnCameras.FirstOrDefault()); else { rig.Kind = kind; rig.ResetView(); } }
 
         private void Follow(Track k)
         {
+            if (Held()) return;
             // The director keeps its chair when it is given another aircraft to stay with.
             Choose(k); if (director && !Settings.WholeBattle.Value && k.IsFlyer) { rowsAt = -1f; return; }
             Hands(); rig.Subject = anchor = k; rig.ResetView(true);
@@ -814,7 +840,7 @@ namespace Debrief
         /// <summary>Only the chase camera can keep something else in sight, so choosing something switches to it.</summary>
         private void LookAt(int what, Track whom)
         {
-            looking = what; chosen = whom;
+            if (Held()) return; looking = what; chosen = whom;
             if (what == 0) return;
             Hands(); bool same = rig.Kind == CameraKind.Chase; rig.Kind = CameraKind.Chase; rig.ResetView(same);
         }

@@ -29,6 +29,14 @@ namespace Debrief
         private struct Swing { public Transform T, Anchor; public Vector3 Pos; public Quaternion Rest; public float Least, Most, Speed, Lower, Upper; public (Transform T, Quaternion Still)[] Against; }
         /// <summary>The strut of an air brake: it keeps pointing at the place where it is fixed to the flap.</summary>
         private struct Rod { public Transform T, To; public Quaternion Rest; public Vector3 Way; }
+        /// <summary>A door of a weapon bay, or a cargo ramp, which hangs from an anchor in the hull like a wing that swings.</summary>
+        private struct Bay { public Transform T, Anchor; public Vector3 Base, Pos; public Quaternion Rest; public float Angle, Up, Down, Stays; public int Number; public List<(int Weapon, float Lead)> Uses; public (Transform T, Transform To)[] Struts; public Renderer[] Lamps; public List<(float From, float To)> Open; public Servo Slow; }
+        private readonly List<Bay> bays = new List<Bay>();
+        /// <summary>When cargo left an aircraft of an older recording. Null when the recording itself says when each door was open.</summary>
+        public static Func<Track, List<float>> Drops;
+        /// <summary>For the self-test: how far the widest door is open, from 0 to 1.</summary>
+        internal float BayNow;
+
         private struct Lid { public Transform T; public float Angle, Speed; }
         private struct Grip { public Transform T; public float Range; public bool Stick, Slides; }
         private sealed class Gear
@@ -85,7 +93,7 @@ namespace Debrief
             if (!moves) return rig;
             rig.weapons.AddRange(weapons);
             // Each group on its own: a mod aircraft built in an unusual way may lose one of them, not all.
-            Try(rig.ReadGears, model); Try(rig.ReadBlades, model); Try(rig.ReadSurfaces, model); Try(rig.ReadSwings, model); Try(rig.ReadBrakes, model); Try(rig.ReadEngines, model); Try(rig.ReadVapor, model); Try(rig.ReadMotors, model); Try(rig.ReadVectoring, model); Try(rig.ReadCabin, model); Try(rig.ReadCanopy, model);
+            Try(rig.ReadGears, model); Try(rig.ReadBlades, model); Try(rig.ReadSurfaces, model); Try(rig.ReadSwings, model); Try(rig.ReadBrakes, model); Try(rig.ReadEngines, model); Try(rig.ReadVapor, model); Try(rig.ReadMotors, model); Try(rig.ReadVectoring, model); Try(rig.ReadCabin, model); Try(rig.ReadCanopy, model); Try(rig.ReadBays, model);
             return rig;
         }
 
@@ -185,6 +193,46 @@ namespace Debrief
             if (swings.Count > 0) Plugin.Log.LogInfo(model.name + " has " + swings.Count + " parts that swing or fold.");
         }
 
+        /// <summary>The doors of weapon bays, and cargo ramps. In the same order as the recorder counts them.</summary>
+        private void ReadBays(GameObject model)
+        {
+            foreach (var (door, stays, under) in GameBridge.DoorsOf(GameBridge.UnitOf(model), weapons))
+            {
+                var t = door.transform; int at = bays.FindIndex(b => b.T == t || b.Anchor != null && b.Anchor.parent != null && door.GetType().Name == "CargoRamp" && GameBridge.Place(door, "hingeAnchor") == b.Anchor);
+                if (at < 0)
+                {
+                    float angle = GameBridge.Value(door, "hingeAngle"), up = GameBridge.Value(door, "openSpeed"), down = GameBridge.Value(door, "closeSpeed"); var bay = new Bay { T = t, Base = t.localEulerAngles, Angle = angle, Up = up, Down = down, Number = bays.Count, Uses = new List<(int, float)>(), Struts = new (Transform, Transform)[0], Lamps = new Renderer[0] };
+                    if (GameBridge.Place(door, "hingeAnchor") is Transform anchor)
+                    {
+                        // The game counts a ramp in degrees a second and a door in parts of its whole way.
+                        if (GameBridge.Place(door, "rampPart") is Transform part) bay.T = part;
+                        bay.Anchor = anchor; bay.Pos = anchor.InverseTransformPoint(bay.T.position); bay.Rest = Quaternion.Inverse(anchor.rotation) * bay.T.rotation; float whole = Mathf.Max(1f, Mathf.Abs(angle)); bay.Up /= whole; bay.Down /= whole;
+                        var struts = new List<(Transform, Transform)>(); foreach (var s in GameBridge.List(door, "struts")) if (GameBridge.Place(s, "transform") is Transform rod && GameBridge.Place(s, "target") is Transform to) struts.Add((rod, to));
+                        var lamps = new List<Renderer>(); foreach (var o in GameBridge.List(door, "rampLightingRenderers")) if (o is Renderer r && r != null) { r.enabled = false; lamps.Add(r); }
+                        bay.Struts = struts.ToArray(); bay.Lamps = lamps.ToArray();
+                    }
+                    at = bays.Count; bays.Add(bay);
+                }
+                var one = bays[at]; one.Stays = Mathf.Max(one.Stays, stays); bays[at] = one;
+                for (int i = 0; under != null && i < weapons.Count; i++) if (weapons[i] != null && weapons[i].transform.IsChildOf(under) && !one.Uses.Exists(x => x.Weapon == i)) one.Uses.Add((i, GameBridge.LeadOf(weapons[i])));
+            }
+            if (bays.Count > 0) Plugin.Log.LogInfo(model.name + " has " + bays.Count + " bay doors and ramps.");
+        }
+
+        private void OpenBays(float t)
+        {
+            BayNow = 0f;
+            foreach (var b in bays)
+            {
+                if (limbs.Exists(l => l.T == b.T && l.Story.FliesAt(t))) continue;
+                float open = b.Slow.At(t, b.Up, 1f, s => Bays.Within(b.Open, s) ? 1f : 0f, b.Down); BayNow = Mathf.Max(BayNow, open);
+                if (b.Anchor == null) { b.T.localEulerAngles = new Vector3(b.Base.x, b.Base.y, open * b.Angle); continue; }
+                b.Anchor.localEulerAngles = new Vector3(0f, 0f, open * b.Angle); b.T.SetPositionAndRotation(b.Anchor.TransformPoint(b.Pos), b.Anchor.rotation * b.Rest);
+                foreach (var (rod, to) in b.Struts) if (rod != null && to != null) { rod.LookAt(to); rod.localScale = new Vector3(1f, 1f, Vector3.Distance(to.position, rod.position)); }
+                foreach (var r in b.Lamps) if (r != null && r.enabled != open > 0.02f) r.enabled = open > 0.02f;
+            }
+        }
+
         /// <summary>Air brakes that are flaps of their own. The others are control surfaces that split.</summary>
         private void ReadBrakes(GameObject model)
         {
@@ -213,10 +261,25 @@ namespace Debrief
             for (int i = 0; i < swings.Count; i++)
             {
                 var w = swings[i]; if (limbs.Exists(l => l.T == w.T && l.Story.FliesAt(t))) continue;
-                float angle = sweeps[i].At(t, w.Speed, Mathf.Abs(w.Most - w.Least), s => Mathf.Lerp(w.Least, w.Most, Mathf.InverseLerp(w.Lower, w.Upper, Swept(track, s))));
+                float angle = AngleOf(w, sweeps[i], track, t);
                 WingNow = Mathf.Max(WingNow, Mathf.Abs(angle - w.Least)); w.Anchor.localEulerAngles = new Vector3(0f, 0f, angle); w.T.SetPositionAndRotation(w.Anchor.TransformPoint(w.Pos), w.Anchor.rotation * w.Rest);
                 foreach (var (p, rest) in w.Against) if (p != null && !limbs.Exists(l => l.T == p && l.Story.FliesAt(t))) p.localRotation = rest * Quaternion.Euler(0f, 0f, -angle);
             }
+        }
+
+        private static float AngleOf(Swing w, Servo slow, Track track, float t) => slow.At(t, w.Speed, Mathf.Abs(w.Most - w.Least), s => Mathf.Lerp(w.Least, w.Most, Mathf.InverseLerp(w.Lower, w.Upper, Swept(track, s))));
+
+        /// <summary>Where a place on a wing that swings is at any moment, seen from the middle of the aircraft. Null for a place that stays where it was built.</summary>
+        private Func<float, Vector3> ReachOf(Transform place, Transform body, Track track)
+        {
+            foreach (var w in swings)
+            {
+                if (!place.IsChildOf(w.T)) continue;
+                var on = Quaternion.Inverse(w.T.rotation) * (place.position - w.T.position); Vector3 pivot = body.InverseTransformPoint(w.Anchor.position), arm = Vector3.Scale(w.Pos, w.Anchor.lossyScale) + w.Rest * on;
+                var fixedTo = Quaternion.Inverse(body.rotation) * (w.Anchor.parent != null ? w.Anchor.parent.rotation : Quaternion.identity); var slow = new Servo(); var wing = w;
+                return t => pivot + fixedTo * Quaternion.Euler(0f, 0f, AngleOf(wing, slow, track, t)) * arm;
+            }
+            return null;
         }
 
         private static Controls Stick(Track k, float t) => k.ControlsAt(t, out var c) ? c : new Controls { Axis = 1f, Throttle = 0.75f };
@@ -620,6 +683,14 @@ namespace Debrief
             foreach (var n in nozzles) { var c = n; c.T = M(n.T); if (c.T != null) rig.nozzles.Add(c); }
             foreach (var w in swings) { var c = w; c.T = M(w.T); c.Anchor = M(w.Anchor); c.Against = Array.ConvertAll(w.Against, a => (M(a.T), a.Still)); if (c.T != null && c.Anchor != null) rig.swings.Add(c); }
             foreach (var m in movers) { var c = m; c.T = M(m.T); if (c.T != null) rig.movers.Add(c); }
+            var drops = bays.Count > 0 && Drops != null ? Drops(track) : null;
+            foreach (var b in bays)
+            {
+                var c = b; c.T = M(b.T); c.Anchor = M(b.Anchor); c.Struts = Array.ConvertAll(b.Struts, s => (M(s.T), M(s.To))); c.Lamps = Array.ConvertAll(b.Lamps, C); c.Slow = new Servo();
+                c.Open = drops == null ? Bays.Said(track, b.Number) : b.Anchor != null ? Bays.Ramp(track, drops, 1f / Mathf.Max(0.05f, b.Up), b.Stays) : Bays.Fired(track, b.Uses, b.Stays);
+                // One that never opened stays as it was built.
+                if (c.T != null && c.Open.Count > 0 && (b.Anchor == null || c.Anchor != null)) rig.bays.Add(c);
+            }
             foreach (var r in rods) { var c = r; c.T = M(r.T); c.To = M(r.To); if (c.T != null && c.To != null) rig.rods.Add(c); }
             foreach (var g in grips) { var c = g; c.T = M(g.T); if (c.T != null) rig.grips.Add(c); }
             foreach (var r in inside) if (C(r) is Renderer own && own != null) rig.inside.Add(own);
@@ -649,7 +720,8 @@ namespace Debrief
             foreach (var (p, n, plan) in ready)
             {
                 if (plan.Rate <= 0.01f) continue;
-                rig.plumes.Add(new Plume(p, n, copy, air, track, plan.Rate, plan.Attached, plan.Carried, plan.Emit, plan.Swept, plan.Gap) { Shimmers = plan.Shimmers, Hollow = plan.Hollow });
+                var reach = plan.Attached || plan.Carried ? rig.ReachOf(n, copy, track) : null;   // before the plume moves anything
+                rig.plumes.Add(new Plume(p, n, copy, air, track, plan.Rate, plan.Attached, plan.Carried, plan.Emit, plan.Swept, plan.Gap) { Shimmers = plan.Shimmers, Hollow = plan.Hollow, Reach = reach });
             }
             return rig;
         }
@@ -659,7 +731,7 @@ namespace Debrief
 
         public void Pose(Track track, float t, Vector3 origin)
         {
-            Break(t, origin); if (swings.Count > 0) Sweep(track, t); foreach (var l in lasers) l.Show(track, t, origin);
+            Break(t, origin); if (swings.Count > 0) Sweep(track, t); if (bays.Count > 0) OpenBays(t); foreach (var l in lasers) l.Show(track, t, origin);
             for (int i = 0; i < weapons.Count; i++)
                 if (weapons[i] != null) { bool there = !track.IsSpent(i, t); if (weapons[i].activeSelf != there) weapons[i].SetActive(there); }
             foreach (var s in spins) s.T.localRotation = s.Rest * Quaternion.AngleAxis(Mathf.Repeat(t * s.Speed, 360f), s.Axis);

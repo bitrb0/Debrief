@@ -99,6 +99,20 @@ namespace Debrief.Core
             return at + off * (most / (off.Length + 250f));
         }
 
+        /// <summary>
+        /// A camera that stands still while the target comes past, beside the point where it is hit. Seen from there it never flies straight at the
+        /// camera, however it came.
+        /// </summary>
+        public Vec3 Beside(Vec3 side, float scale)
+        {
+            float far = room * scale * (still ? 1.7f : 1.15f); if (still) return spot + side * far;
+            var v = Shot.Target.At(Impact - 0.3f).Vel; float fast = v.Length; if (fast < 15f) return Middle(Impact) + side * (far * 1.4f);
+            var way = v * (1f / fast); side -= way * Vec3.Dot(side, way); if (side.Length < 0.3f) side = new Vec3(-way.Z, 0.25f, way.X); if (side.Length < 0.1f) side = new Vec3(1f, 0.2f, 0f);
+            return Middle(Impact) + v * 0.2f + side.Normalized * far;
+        }
+        /// <summary>How many metres of what happens the picture shows.</summary>
+        public float Across(float t) => room * (0.9f + 0.9f * Opened(t));
+
         /// <summary>The place for a nuclear explosion: with the wind in the back or from the side, and nothing between the camera and the foot of the cloud.</summary>
         private void Overlook(Vec3 wind, Func<Vec3, Vec3, bool> free)
         {

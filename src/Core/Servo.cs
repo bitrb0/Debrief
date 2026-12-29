@@ -14,25 +14,26 @@ namespace Debrief.Core
         private readonly List<float> done = new List<float>(); private int first; private float rate = -1f;
 
         /// <param name="rate">How much it can change in a second. 0: at once.</param>
+        /// <param name="back">The same for the way back to nothing, where that is slower or faster.</param>
         /// <param name="most">Its whole range, which says how far back one has to look.</param>
-        public float At(float t, float rate, float most, Func<float, float> wish)
+        public float At(float t, float rate, float most, Func<float, float> wish, float back = 0f)
         {
-            if (rate <= 0f) return wish(t);
+            if (rate <= 0f) return wish(t); if (back <= 0f) back = rate;
             int n = (int)Math.Floor(t / Step);
             if (this.rate != rate || done.Count == 0 || n < first || n > first + done.Count + 300)
             {
                 // Begun long enough before that it has arrived by then, and some way further back, because time may run backwards.
-                this.rate = rate; done.Clear(); int warm = (int)(Math.Min(12f, most / rate + 0.3f) / Step), from = n - Chunk - warm; float now = wish(from * Step);
-                for (int i = from + 1; i <= n - Chunk; i++) now = Towards(now, wish(i * Step), rate * Step);
+                this.rate = rate; done.Clear(); int warm = (int)(Math.Min(12f, most / Math.Min(rate, back) + 0.3f) / Step), from = n - Chunk - warm; float now = wish(from * Step);
+                for (int i = from + 1; i <= n - Chunk; i++) now = Towards(now, wish(i * Step), rate * Step, back * Step);
                 first = n - Chunk; done.Add(now);
             }
-            while (first + done.Count <= n) done.Add(Towards(done[done.Count - 1], wish((first + done.Count) * Step), rate * Step));
-            float value = Towards(done[n - first], wish(t), rate * (t - n * Step));
+            while (first + done.Count <= n) done.Add(Towards(done[done.Count - 1], wish((first + done.Count) * Step), rate * Step, back * Step));
+            float value = Towards(done[n - first], wish(t), rate * (t - n * Step), back * (t - n * Step));
             if (done.Count > Longest) { done.RemoveRange(0, Longest / 2); first += Longest / 2; }
             return value;
         }
 
-        private static float Towards(float from, float to, float most) => Math.Abs(to - from) <= most ? to : from + Math.Sign(to - from) * most;
+        private static float Towards(float from, float to, float up, float down) => to >= from ? Math.Min(to, from + up) : Math.Max(to, from - down);
     }
 
     /// <summary>One for each unit, where several look-alikes share the same description of their parts.</summary>
