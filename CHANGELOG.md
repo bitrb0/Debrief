@@ -6,7 +6,8 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 
 | Version | Date (US Eastern) | Recording format | Main change | Result in the game |
 | --- | --- | --- | --- | --- |
-| 0.13.0 | 29 Dec 2026 | 12 | Renders cinematics to MP4 videos with effects of their own, Track Following, own views and 3D symbols in Tactical, search for units | Not yet tested by a player |
+| 0.13.1 | 29 Dec 2026 | 12 | New vapor and Mach cones in videos, drawn as real volumes with their own shadows, stronger wake in smoke | Not yet tested by a player |
+| 0.13.0 | 29 Dec 2026 | 12 | Renders cinematics to MP4 videos with effects of their own, Track Following, own views and 3D symbols in Tactical, search for units | Checked in the game with automatic tests only; vapor looked like thin glossy layers, smoke hardly moved, Chase sat inside opening parachutes |
 | 0.12.0 | 29 Dec 2026 | 12 | An editor that is easier to follow and harder to break, bay doors and cargo ramps, steady formations in multiplayer, steadier sound, film moves removed | Passed all 12 checks; altitude units overprinted in Nose, dropped cargo jittered and had no parachute, the crash view showed one piece of the wreck only, the CI-22's engine was quiet, the glide had few uses |
 | 0.11.0 | 28 Dec 2026 | 11 | A first editor for films of your own, custom cameras in the director, air brakes and wings that move in every picture, a TV camera that gives up on a blocked view | Mostly passed; a stray key closed the editor's film, the glide was confusing, film moves were too jerky to keep, distant explosions looked bad in Nose, sounds cut in and out, formations trembled in multiplayer, wingtip trails left the tips of swing wings, the C-75's cargo doors stood still |
 | 0.10.0 | 28 Dec 2026 | 11 | Cameras of your own that stay fixed to an aircraft, smooth large battles, smaller files, kills visible from far away, all selected targets shown, swing wings and air brakes | Mostly passed, large battles were far smoother; air brakes and wings moved in visible steps, a chase-like view although Chase was off, the TV camera stared at a hill for seconds, the T/A-30's back screen was half hidden, distant kills looked bad outside Nose, film moves still felt unpolished |
@@ -41,6 +42,16 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 **Sharing recordings:** a version opens its own recording format and all older ones, but not newer ones. Everyone watching a recording should have the version that made it, or a later one.
 
 ## Versions
+
+### 0.13.1
+Only videos change, and the camera for dropped cargo. Recordings keep their format.
+
+- **Changed:** the vapor of videos is made anew, after papers on the physics of condensation and photographs. It is a volume of droplets now instead of thin layers. It lies over the wing where the air pressure is low, and how high it stands follows from how quickly that low pressure fades away from the wing. It shadows itself, glows when it is seen against the sun, and lets the aircraft show through where it is thin.
+- **Changed:** on a slow wing the vapor eases off toward the rear edge. Near the speed of sound it reaches back to the shock and is cut off there.
+- **Changed:** the cloud at the speed of sound is thin at its slanted front, full at the back, and ends at the shock within a few centimetres. A small second cloud can stand behind the canopy, and another one at the tail.
+- **Changed:** the whirls from the wing roots widen toward the rear and burst when the turn is hard. The lines behind the wing tips have soft edges.
+- **Changed:** an aircraft that flies through smoke tears a hole into it and drags it along more strongly.
+- **Fixed:** the Chase camera no longer sits between the lines of an opening parachute. It films dropped cargo from the side until it has landed.
 
 ### 0.13.0
 Recordings keep their format, so nothing changes for the ones you have.

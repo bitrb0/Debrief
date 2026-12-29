@@ -502,7 +502,7 @@ namespace Debrief
             var c = cuts[number]; if (c.Camera != CameraKind.TV && c.Camera != CameraKind.Flyby || c.Shot != null || swaps.ContainsKey(c.Start)) return false;
             if (!foreseen.TryGetValue(c.Start, out var o)) foreseen[c.Start] = o = new Outlook { At = Mathf.Max(c.Start, c.Subject.Start) }; if (o.Done) return false;
             const float Step = 0.2f; var k = c.Subject; var origin = GameBridge.Origin; var clock = System.Diagnostics.Stopwatch.StartNew();
-            probe.Obstacles = rig.Obstacles; probe.Crew = rig.Crew; probe.Downs = rig.Downs; probe.Spare = Spare(k); probe.Kind = c.Camera; probe.Subject = k; probe.Framing = c.Framing; probe.Group = c.Group; probe.ShotFrom = c.Start; probe.ShotTo = c.End; probe.Strike = null; probe.Shown = null; probe.Look = null;
+            probe.Obstacles = rig.Obstacles; probe.Crew = rig.Crew; probe.Downs = rig.Downs; probe.Drops = rig.Drops; probe.Spare = Spare(k); probe.Kind = c.Camera; probe.Subject = k; probe.Framing = c.Framing; probe.Group = c.Group; probe.ShotFrom = c.Start; probe.ShotTo = c.End; probe.Strike = null; probe.Shown = null; probe.Look = null;
             for (; o.At < Mathf.Min(c.End, k.LastSample); o.At += Step)
             {
                 if (clock.Elapsed.TotalMilliseconds > budget) return false;
@@ -730,7 +730,7 @@ namespace Debrief
                 Plugin.Log.LogInfo("Trees to keep the camera out of: " + obstacles.Trees + how + " (" + clock.ElapsedMilliseconds + " ms).");
             }
             catch (Exception e) { obstacles = new Obstacles(rec, new (byte[], Vector3)[0]); Plugin.Log.LogWarning("The camera does not see trees: " + e.Message); }
-            rig.Obstacles = obstacles; rig.Crew = Crew(); rig.Downs = Downfall.All(Crash.All(rec));
+            rig.Obstacles = obstacles; rig.Crew = Crew(); rig.Downs = Downfall.All(Crash.All(rec)); rig.Drops = Cargo.All(rec).ToDictionary(c => c.Unit);
             if (rig.Subject != null) time = Mathf.Max(0, rig.Subject.Start);
             FitMap();
             message = ""; recordingTitle = loadingRow != null && loadingRow.Path != null ? Path.GetFileNameWithoutExtension(loadingRow.Path) : "";

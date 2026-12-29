@@ -170,11 +170,11 @@ namespace Debrief
                 }
                 float mixed = 0f; if (!attached && Filming.Stirs != null) { pos += U.V(Filming.Stirs.Moved(U.V(pos), left, t, out mixed)); }
                 float shade = chance2 * (colors.Length - 1); int hue = Mathf.Min((int)shade, colors.Length - 2);
-                Color c = Color.Lerp(colors[hue], colors[hue + 1], shade - hue); c.a *= Mathf.Clamp01(puff.Puff.Alpha) * (1f - 0.4f * mixed);
+                Color c = Color.Lerp(colors[hue], colors[hue + 1], shade - hue); c.a *= Mathf.Clamp01(puff.Puff.Alpha) * (1f - 0.62f * mixed);
                 shown[n++] = new ParticleSystem.Particle
                 {
                     position = pos + origin, velocity = vel, startLifetime = lives, remainingLifetime = lives - age, startColor = c, randomSeed = seed | 1u,
-                    startSize = (float.IsNaN(puff.Puff.Size) ? size.At(chance) : puff.Puff.Size) * (1f + 0.5f * mixed), rotation = spun ? chance2 * 360f : turn.At(chance2) * Mathf.Rad2Deg
+                    startSize = (float.IsNaN(puff.Puff.Size) ? size.At(chance) : puff.Puff.Size) * (1f + 0.7f * mixed), rotation = spun ? chance2 * 360f : turn.At(chance2) * Mathf.Rad2Deg
                 };
             }
             system.SetParticles(shown, n);

@@ -75,10 +75,12 @@ namespace Debrief.Core
         {
             float w = (float)Math.Exp(-(side * side / (1.7f * half * half) + over * over / (0.9f * half * half))), big = Math.Min(2.2f, half / 6f);
             // Back and down between the wings.
-            var move = ahead * (-7f * big * w * Gone(since, 0.6f)) + up * (-8f * big * w * Gone(since, 2.2f));
+            var move = ahead * (-11f * big * w * Gone(since, 0.6f)) + up * (-12f * big * w * Gone(since, 2.2f));
+            // It tears a hole: whatever is right in the way is thrown aside.
+            float hole = 0.9f * (float)Math.Exp(-(side * side + over * over) / (1.3f * half * half)) * Gone(since, 0.18f); move += right * (side * hole) + up * (over * hole);
             // And around behind the tips: down on the inside, up on the outside.
             float which = side < 0f ? -1f : 1f, x = side - which * 0.8f * half, near = x * x + over * over, share = (float)Math.Exp(-near / (2.6f * half * half)) * Damp.Rise(0f, 0.35f * half, Math.Abs(side));
-            double angle = which * share * Math.Min(11f, 60f * big / (near + 3f)) * Gone(since, 2.6f); float c = (float)Math.Cos(angle), s = (float)Math.Sin(angle);
+            double angle = which * share * Math.Min(14f, 85f * big / (near + 3f)) * Gone(since, 2.6f); float c = (float)Math.Cos(angle), s = (float)Math.Sin(angle);
             move += right * (x * c - over * s - x) + up * (x * s + over * c - over); mixed += w * Gone(since, 1.2f); return move;
         }
     }

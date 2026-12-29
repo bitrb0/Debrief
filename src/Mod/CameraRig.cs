@@ -413,6 +413,8 @@ namespace Debrief
                     // Missiles spin around their own axis, which says nothing about which way is up.
                     else if (style == ChaseStyle.Follow) up = Subject.IsFlyer ? late * Vector3.up : Vector3.up;
                     else if (Subject.IsFlyer) ahead = Level(t, late);
+                    // From the side, clear of the parachutes that stream out behind.
+                    float hangs = looks ? 0f : Hangs(t); if (hangs > 0f) { ahead = Quaternion.AngleAxis(105f * hangs, Vector3.up) * Level(t, late); size = Mathf.Lerp(size, Mathf.Max(size, 18f), hangs); at += Vector3.up * (4f * hangs); }
                     float d = Arm((size * 1.5f + 5f) * 1.12f * zoom * (1f + Framing.Further), size * 0.6f + 1f);
                     // The director's shot is level: a little above, and straight ahead instead of down at the subject.
                     bool level = !float.IsNaN(ShotFrom) && !looks; var back = new Vector3(0, ((level ? 0.15f : 0.24f) + high * 0.5f) * d, -d);
@@ -564,6 +566,9 @@ namespace Debrief
         public Formation Group;
         /// <summary>Where and when aircraft came down.</summary>
         public Dictionary<Track, Downfall> Downs;
+        /// <summary>What was dropped from transport aircraft. While it hangs from its parachutes, their lines fill the air behind and above it.</summary>
+        public Dictionary<Track, Cargo> Drops;
+        private float Hangs(float t) => Drops != null && Drops.TryGetValue(Subject, out var c) && c.Airborne ? 1f - Mathf.SmoothStep(0f, 1f, (t - c.Lands - 3f) / 4f) : 0f;
 
         /// <summary>The middle and the size of what belongs in the picture: the subject, its whole formation, or the whole place of its crash.</summary>
         private Vector3 Whole(float t, Vector3 at, ref float size)
