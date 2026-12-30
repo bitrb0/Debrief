@@ -6,6 +6,7 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 
 | Version | Date (US Eastern) | Recording format | Main change | Result in the game |
 | --- | --- | --- | --- | --- |
+| 0.15.1 | 29 Dec 2026 | 12 | The Q-4D opens its wings | Not tested in the game yet |
 | 0.15.0 | 29 Dec 2026 | 12 | A new editor above the main timeline: record while switching cameras, film strip, first draft | Not tested in the game yet |
 | 0.14.2 | 29 Dec 2026 | 12 | No dark line around aircraft that roll in their own vapor | Automated test only: 205 checks passed, 14 failed. A thin dark line was still there, and a crash camera lost the wreck |
 | 0.14.1 | 29 Dec 2026 | 12 | New Mach cones in videos: smooth clouds that belong to the air, flicker and break up | Seen in test videos only: a dark line around rolling aircraft. The rest is tested together with 0.14.2 |
@@ -47,6 +48,12 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 **Sharing recordings:** a version opens its own recording format and all older ones, but not newer ones. Everyone watching a recording should have the version that made it, or a later one.
 
 ## Versions
+
+### 0.15.1
+A small fix. Recordings and cinematics keep their format, and old recordings show it too.
+
+- **Fixed:** the wings of the Q-4D Hammerhead stayed folded up for the whole replay. It is built that way in the game and opens them in the first two seconds, which Debrief did not know. Its wing tip vapor and lights move along with them.
+- **Changed:** Debrief does not start while the mod Particle Effects is active. Only one of the two runs at a time until both are finished.
 
 ### 0.15.0
 Recordings and saved cinematics keep their format.

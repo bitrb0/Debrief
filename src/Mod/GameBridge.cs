@@ -89,6 +89,7 @@ namespace Debrief
             // Air brakes and wings that swing (0.10.0).
             Need("Airbrake", "transforms", "maxAngle", "openSpeed", "deployWithReverseThrust"); var swing = Need("SwingWingController", "rotators", "lockingControlSurfaces", "axisRemapLower", "axisRemapUpper");
             foreach (var n in new[] { "part", "anchor", "counterRotators", "minAngle", "maxAngle", "rotationSpeed" }) Note("SwingWingController.RotatorInput." + n, swing?.GetNestedType("RotatorInput", Any)?.GetField(n, Any) != null);
+            Need("FoldingWing", "part", "anchor", "minAngle", "maxAngle", "rotationSpeed");   // the Q-4D (0.15.1)
             // What the voice in the cockpit goes by (0.9.3).
             Need("AoADisplay", "hornThreshold", "velocityThreshold", "stallHorn", "stallVoice"); Need("SpeedGauge", "overspeedVoice"); Need("GearIndicator", "raiseGearVoice", "lowerGearVoice"); Need("PhysicalFuelGauge", "warnThreshold", "lowFuelClip"); Need("AircraftParameters", "physicalHUDExtras", "takeoffSpeed", "aircraftName");
             Need("Turbojet", "criticalParts", "damageThreshold", "failureMessageAudio"); Need("TurbineEngine", "criticalParts", "criticalDamageThreshold", "failureMessageAudio"); Need("DuctedFan", "criticalParts", "criticalDamageThreshold", "failureMessageAudio"); Need("Turbofan", "criticalParts", "failureMessageAudio"); Need("PropFan", "part", "failureMessageAudio"); Need("RotorShaft", "failureMessageAudio");

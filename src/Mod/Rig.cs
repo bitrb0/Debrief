@@ -28,7 +28,7 @@ namespace Debrief
         /// <summary>Something that turns or slides with one number: an engine duct that swivels, its doors and panels.</summary>
         private struct Mover { public Transform T; public Func<Track, float, (Vector3? Turn, Vector3? Place)> At; }
         /// <summary>A wing that swings, or a fin that folds, around an anchor in the hull. Its place is known from there.</summary>
-        private struct Swing { public Transform T, Anchor; public Vector3 Pos; public Quaternion Rest; public float Least, Most, Speed, Lower, Upper; public (Transform T, Quaternion Still)[] Against; }
+        private struct Swing { public Transform T, Anchor; public Vector3 Pos; public Quaternion Rest; public float Least, Most, Speed, Lower, Upper; public bool Folds; public (Transform T, Quaternion Still)[] Against; }
         /// <summary>The strut of an air brake: it keeps pointing at the place where it is fixed to the flap.</summary>
         private struct Rod { public Transform T, To; public Quaternion Rest; public Vector3 Way; }
         /// <summary>A door of a weapon bay, or a cargo ramp, which hangs from an anchor in the hull like a wing that swings.</summary>
@@ -191,6 +191,13 @@ namespace Debrief
                         Speed = GameBridge.Value(r, "rotationSpeed"), Lower = lower, Upper = upper, Against = against.ToArray() });
                 }
             }
+            // The Q-4D is built with its wings folded up, and opens them when it appears.
+            foreach (var f in GameBridge.Find(model, "FoldingWing"))
+            {
+                if (!(GameBridge.Place(f, "part") is Transform t) || !(GameBridge.Place(f, "anchor") is Transform anchor) || anchor.IsChildOf(t)) continue;
+                swings.Add(new Swing { T = t, Anchor = anchor, Pos = anchor.InverseTransformPoint(t.position), Rest = Quaternion.Inverse(anchor.rotation) * t.rotation, Least = GameBridge.Value(f, "minAngle"), Most = GameBridge.Value(f, "maxAngle"),
+                    Speed = GameBridge.Value(f, "rotationSpeed"), Upper = 1f, Folds = true, Against = new (Transform, Quaternion)[0] });
+            }
             for (int i = 0; i < surfaces.Count; i++) if (locked.Contains(surfaces[i].T)) { var s = surfaces[i]; s.Locks = true; surfaces[i] = s; }
             if (swings.Count > 0) Plugin.Log.LogInfo(model.name + " has " + swings.Count + " parts that swing or fold.");
         }
@@ -269,7 +276,7 @@ namespace Debrief
             }
         }
 
-        private static float AngleOf(Swing w, Servo slow, Track track, float t) => slow.At(t, w.Speed, Mathf.Abs(w.Most - w.Least), s => Mathf.Lerp(w.Least, w.Most, Mathf.InverseLerp(w.Lower, w.Upper, Swept(track, s))));
+        private static float AngleOf(Swing w, Servo slow, Track track, float t) => w.Folds ? Mathf.Lerp(w.Least, w.Most, Unfolding.At(track, t, w.Speed)) : slow.At(t, w.Speed, Mathf.Abs(w.Most - w.Least), s => Mathf.Lerp(w.Least, w.Most, Mathf.InverseLerp(w.Lower, w.Upper, Swept(track, s))));
 
         /// <summary>Where a place on a wing that swings is at any moment, seen from the middle of the aircraft. Null for a place that stays where it was built.</summary>
         private Func<float, Vector3> ReachOf(Transform place, Transform body, Track track)
@@ -766,7 +773,7 @@ namespace Debrief
 
         public void Pose(Track track, float t, Vector3 origin)
         {
-            Break(t, origin); if (swings.Count > 0) { Sweep(track, t); SweepAt = Swept(track, t); } if (bays.Count > 0) OpenBays(t); foreach (var l in lasers) l.Show(track, t, origin);
+            Break(t, origin); if (swings.Count > 0) { Sweep(track, t); SweepAt = swings[0].Folds ? 1f - Unfolding.At(track, t, swings[0].Speed) : Swept(track, t); } if (bays.Count > 0) OpenBays(t); foreach (var l in lasers) l.Show(track, t, origin);
             for (int i = 0; i < weapons.Count; i++)
                 if (weapons[i] != null) { bool there = !track.IsSpent(i, t); if (weapons[i].activeSelf != there) weapons[i].SetActive(there); }
             foreach (var s in spins) s.T.localRotation = s.Rest * Quaternion.AngleAxis(Mathf.Repeat(t * s.Speed, 360f), s.Axis);

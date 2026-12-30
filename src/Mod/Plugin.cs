@@ -7,10 +7,12 @@ using UnityEngine;
 
 namespace Debrief
 {
+    // Until both are finished only one of them may run. When Particle Effects is there as well, BepInEx does not start Debrief.
+    [BepInIncompatibility("particle.effects")]
     [BepInPlugin(Id, "Debrief", Version)]
     public sealed class Plugin : BaseUnityPlugin
     {
-        public const string Id = "debrief.replay", Version = "0.15.0";
+        public const string Id = "debrief.replay", Version = "0.15.1";
         internal static ManualLogSource Log;
         internal static ConfigEntry<KeyboardShortcut> OpenKey;
         internal static ConfigEntry<bool> AutoRecord;

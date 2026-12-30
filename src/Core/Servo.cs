@@ -36,6 +36,21 @@ namespace Debrief.Core
         private static float Towards(float from, float to, float up, float down) => to >= from ? Math.Min(to, from + up) : Math.Max(to, from - down);
     }
 
+    /// <summary>Wings that are folded when an aircraft appears, and open once. They never fold again.</summary>
+    public static class Unfolding
+    {
+        // Faster than any ship that carries it, and slower than anything can fly.
+        private const float Still = 40f;
+        /// <param name="rate">Which part of the whole way it opens in a second.</param>
+        /// <returns>0 folded, 1 open.</returns>
+        public static float At(Track k, float t, float rate)
+        {
+            // One that is already in the air when the recording begins has opened them long ago.
+            if (rate <= 0f || k.Samples.Count == 0 || k.At(k.Start + 0.05f).Vel.Length > Still) return 1f;
+            return Math.Max(0f, Math.Min(1f, (t - k.Start) * rate));
+        }
+    }
+
     /// <summary>One for each unit, where several look-alikes share the same description of their parts.</summary>
     public sealed class Servos
     {

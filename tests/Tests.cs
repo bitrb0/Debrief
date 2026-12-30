@@ -119,6 +119,13 @@ static class Tests
             Check(Draft.Of(new List<BigEvent>(), new List<Cut>(), 600f, (k, t) => true).Count == 0, "without aircraft there is no draft, and no error");
         }
 
+        // ---- wings that open once, on the Q-4D ----
+        {
+            Track Drone(float start, float speed) { var k = new Track { Kind = UnitKind.Aircraft, Size = 9f }; for (int i = 0; i <= 200; i++) k.Samples.Add(new Sample { T = start + i * .1f, Pos = new Vec3(0, 10, speed * i * .1f), Rot = Quat.Identity }); return k; }
+            var parked = Drone(30, 0); Check(Unfolding.At(parked, 30, .5f) == 0f && Math.Abs(Unfolding.At(parked, 31, .5f) - .5f) < .01f && Unfolding.At(parked, 32.1f, .5f) == 1f && Unfolding.At(parked, 49, .5f) == 1f, "a drone that appears opens its wings in two seconds and keeps them open");
+            Check(Unfolding.At(parked, 31, .5f) == .5f, "and the same when the time runs back"); Check(Unfolding.At(Drone(0, 15), 0.5f, .5f) < .3f, "also on a ship under way"); Check(Unfolding.At(Drone(0, 180), 0, .5f) == 1f, "one that already flies has them open");
+        }
+
         // ---- wreckage ----
         var broken = new Track { Kind = UnitKind.Aircraft, DestroyedAt = 5, RemovedAt = 40 }; for (int i = 0; i <= 400; i++) { float t = i * .1f; broken.Samples.Add(new Sample { T = t, Pos = new Vec3(0, 3000 - (t > 5 ? 5 * (t - 5) * (t - 5) : 0), 200 * Math.Min(t, 8)), Rot = Quat.Identity }); }
         var dice = new Random(4); for (int n = 0; n < 12; n++) { var way = new Vec3((float)dice.NextDouble() * 40 - 20, (float)dice.NextDouble() * 20 - 10, (float)dice.NextDouble() * 40 + 120); var piece = new Piece(); for (int i = 0; i <= 100; i++) { float t = 5 + i * .1f, d = t - 5; piece.Path.Samples.Add(new Sample { T = t, Pos = new Vec3(way.X * d, 3000 - 5 * d * d + way.Y * d, 1000 + way.Z * d), Rot = Quat.Identity }); } piece.Path.RemovedAt = 15; broken.Pieces.Add(piece); }
