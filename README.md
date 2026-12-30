@@ -1,8 +1,8 @@
-# Debrief 0.14.2
+# Debrief 0.15.0
 
 An in-game replay mode for Nuclear Option with two modes: **Cinematic** (a clean picture with film cameras) and **Tactical** (labels, numbers and lists).
 
-New in 0.14.2: no dark line around aircraft that roll in their own vapor. New in 0.14.1: Mach cones that belong to the air. They flicker, break up, and no longer roll with the aircraft. New in 0.14.0: six looks for the screens behind a cog in the main menu window, flames, rocket-assisted takeoffs, tire smoke, a shock wave that runs along the ground, and vapor without layers. New in 0.13.2: smoke in videos has light and shadow of its own, and aircraft wind it up into spirals. New in 0.13.1: the vapor and Mach cones of videos are real volumes. New since 0.13.0: Debrief makes videos. It renders a cinematic to an MP4 file, slowly and at a much better quality than the screen can show, up to 4K. Tactical has views of its own, and edits are now called cinematics. `CHANGELOG.md` has the details.
+New in 0.15.0: a new editor. It is a toolbar and a film strip above the main timeline, it can record while you switch cameras, and it can make a first draft for you. New in 0.14.2: no dark line around aircraft that roll in their own vapor. New in 0.14.1: Mach cones that belong to the air. They flicker, break up, and no longer roll with the aircraft. New in 0.14.0: six looks for the screens behind a cog in the main menu window, flames, rocket-assisted takeoffs, tire smoke, a shock wave that runs along the ground, and vapor without layers. New in 0.13.2: smoke in videos has light and shadow of its own, and aircraft wind it up into spirals. New in 0.13.1: the vapor and Mach cones of videos are real volumes. New since 0.13.0: Debrief makes videos. It renders a cinematic to an MP4 file, slowly and at a much better quality than the screen can show, up to 4K. Tactical has views of its own, and edits are now called cinematics. `CHANGELOG.md` has the details.
 
 ## Install
 1. You need BepInEx 5, the mod loader that Nuclear Option mods use. If other mods already work, you have it.
@@ -14,7 +14,7 @@ To remove it, delete `BepInEx/plugins/Debrief`. Recordings are in `Debrief Repla
 ## What to look at in this version
 1. Rendering. See "Making a video" below. Is anything missing in the window with the settings? Is the picture what you hoped for?
 2. The vapor of videos: a hard turn close to the ground, and an aircraft that passes the speed of sound. Compare it with the same moment in the normal replay.
-3. Track Following in the editor, on an aircraft that turns.
+3. The new editor: record something with R while you switch cameras, and try "Make a first draft for me".
 4. The buttons with symbols at the bottom of Tactical. Which ones do you use, and which could go?
 5. Zoom far out in Tactical: aircraft near the camera become small models that show which way they fly.
 
@@ -23,12 +23,20 @@ Recordings from 0.9.0 on hold every explosion and every fallen house exactly. In
 **Multiplayer:** the mod records on your own computer while you play, also as a guest. Watch the recording after you have left the match, from the main menu. Each player can record on their own. The mod adds nothing to the match itself.
 
 ## Making a cinematic
-1. Open a recording in Cinematic and press O. The "Help" button in the editor shows these steps at any time.
-2. Find a moment, choose a camera, press "Add shot". It takes 8 seconds from there. While the director is on, its whole current shot is added instead.
-3. Click a shot in the list to work on it. Drag the two blue ends to trim it. "Earlier" and "Later" change its place in the film. The two sliders set its speed at the start and at the end.
-4. For another camera, press "Change the camera", choose or move one, then press "Use this camera". Nothing changes until you do, and "Cancel" leaves the shot as it was.
-5. "Track Following" lets the camera travel with something that moves. "Fly along" keeps it beside an aircraft, "Turn with it" also turns when the aircraft does. You see the end of the shot: leave the camera there or move it, then press "End the shot here". The third choice, "Off, sweep the scene", goes from one place to another, for landscapes.
-6. "Play all" plays it. "Undo" or Ctrl+Z takes back the last change.
+Open a recording in Cinematic and press O, or the "Editor" button. A toolbar and a film strip appear above the main timeline. There are three ways to begin:
+
+- **Record.** Press R, or the red button, and let the replay run. Every time you switch to another camera, a new shot begins. Press R again to stop.
+- **Pick a moment.** A list of kills, crashes and ejections. A click adds that moment as a shot.
+- **Make a first draft for me.** Debrief puts the best moments together. Change what you do not like.
+
+Then work on the shots:
+
+1. Click a picture on the strip to choose that shot. Drag it to another place in the film, and drag its ends to make it shorter or longer.
+2. "Camera" shows all cameras for this shot. One press changes it.
+3. "Movement" lets the camera travel. "Fly along" keeps it beside an aircraft, "Turn with it" also turns when the aircraft does, and "Sweep the scene" goes from one view to another. You are taken to the end of the shot: move the camera to where it should finish, then press "Show it".
+4. "Speed" makes a shot slow or fast. Click the line to add a point, and drag points up or down to change the speed in the middle of a shot.
+5. The switch "Recording" and "Cinematic" says what you are looking at: the whole recording, or your film.
+6. "Undo" or Ctrl+Z takes back the last change, Ctrl+Y brings it back. "Help", in the menu with the name of the film, shows these steps at any time.
 
 It saves by itself, and later plays from the page "Cinematics" of the Debrief menu. While a film plays, the camera keys do nothing, so a stray key cannot end it. Esc goes one step back.
 
@@ -64,6 +72,8 @@ Current targets are only recorded from 0.5.0 on. For older files the replay goes
 | K | Custom camera: one of your own, fixed to the aircraft |
 | 0 | Director on or off |
 | O | Editor, in Cinematic |
+| R | In the editor: starts and stops recording |
+| Ctrl+Z, Ctrl+Y | In the editor: undo, redo |
 | B | Ride along with what the followed aircraft fires, then return to it |
 | J | Follow its current target from the same angle, then return to it |
 | I | Impact view: show a hit with a TV camera, or from a place the target flies past. On or off |
@@ -80,7 +90,7 @@ Current targets are only recorded from 0.5.0 on. For older files the replay goes
 
 The list shows which version made each recording, in red if it is not the one you have. Older recordings still open. Recordings made with 0.12.0 or later only open in 0.12.0 or later. A file that cannot be opened says so and has no "Watch" button.
 
-## Known gaps in 0.14.2
+## Known gaps in 0.15.0
 - Crashes: the game lets the middle part of a broken aircraft slide on for hundreds of metres. Debrief slows it down to match the other pieces and adds a blast at the impact. The recording and the Tacview export keep what the game did.
 - Canopy camera: its place is worked out from the size of the aircraft's parts. The first time you pause a replay, this version saves one picture per aircraft in `Debrief Replays/Canopy pictures 0.13.0`, so all of them can be checked. You can delete that folder.
 - Cloud quality follows the game's own graphics menu.
@@ -106,6 +116,7 @@ The list shows which version made each recording, in red if it is not the one yo
 - Bay doors and cargo ramps: recordings since 0.12.0 say when they were open. In older ones it is worked out from what was fired or dropped. Cargo in the hold is only known once it leaves, so what was never unloaded is not shown.
 - Impact view: a target more than 18,000 ft above the ground is too far away for a TV crew, so it flies past a standing camera instead.
 - Multiplayer: positions of other players arrive with small errors. Debrief evens them out while playing. The file and the Tacview export keep what was recorded.
+- The small pictures on the film strip are taken one after the other when nothing is played, so new shots show an empty frame for a moment.
 - The renderer is a first version. There is no music. The game's clouds are drawn at the size of your screen, so in 4K they are softer than the rest. Burning wrecks and explosions swirl a little less than missile smoke when an aircraft flies through them.
 - Realistic vapor goes by speed, load, angle of attack and height. The recording does not know how damp the air was.
 - The director uses a custom camera only on the type of aircraft that it was made on.

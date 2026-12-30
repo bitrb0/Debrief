@@ -215,19 +215,19 @@ namespace Debrief.Core
         /// <param name="paint">Four 16 bit numbers for every point: red, green, blue, and how solid.</param>
         public void March(Vec3 eye, Vec3 right, Vec3 over, Vec3 ahead, Window w, Glow g, int tile, float[] solid, ushort[] paint)
         {
-            int all = tile * tile, row = tile * 2; const float None = 1e8f, huge = 1e9f; if (split == null || split.Length != all) { split = new float[all]; both = new bool[all]; nearby = new float[all]; free = new bool[all]; } bool known = solid != null && solid.Length == all; int Rim = RimOf(tile);
+            int all = tile * tile, row = tile * 2; const float None = 1e8f, huge = 1e9f; if (split == null || split.Length != all) { split = new float[all]; both = new bool[all]; nearby = new float[all]; free = new bool[all]; far = new float[all]; share = new float[all]; } bool known = solid != null && solid.Length == all; int Rim = RimOf(tile);
             // Right beside the aircraft the mist is parted where it is on the aircraft itself, so that its outline has no bright or dark seam. The rim is wide enough
             // for an aircraft that rolls a little further before the mist is painted again. First along the rows, then along the columns.
             if (known) Parallel.For(0, tile, y =>
             {
-                for (int x = 0; x < tile; x++) { float d = huge; bool open = false; for (int i = Math.Max(0, x - Rim), end = Math.Min(tile - 1, x + Rim); i <= end; i++) { float q = solid[y * tile + i]; if (q >= None) open = true; else if (q < d) d = q; } nearby[y * tile + x] = d; free[y * tile + x] = open; }
+                for (int x = 0; x < tile; x++) { float d = huge, off = huge; bool open = false; for (int i = Math.Max(0, x - Rim), end = Math.Min(tile - 1, x + Rim); i <= end; i++) { float q = solid[y * tile + i]; if (q >= None) { open = true; continue; } if (q < d) d = q; off = Math.Min(off, Math.Abs(i - x)); } nearby[y * tile + x] = d; free[y * tile + x] = open; far[y * tile + x] = off; }
             });
             Parallel.For(0, tile, y =>
             {
                 for (int x = 0; x < tile; x++)
                 {
-                    int n = y * tile + x; if (!known) { split[n] = None; both[n] = true; continue; } float d = solid[n]; bool sky = d >= None, edge = sky; for (int v = Math.Max(0, y - Rim), end = Math.Min(tile - 1, y + Rim); v <= end; v++) { int m = v * tile + x; if (free[m]) edge = true; if (sky && nearby[m] < d) d = nearby[m]; }
-                    split[n] = d; both[n] = edge;
+                    int n = y * tile + x; if (!known) { split[n] = None; both[n] = true; continue; } float d = solid[n]; bool sky = d >= None, edge = sky; float off = sky ? huge : 0f; for (int v = Math.Max(0, y - Rim), end = Math.Min(tile - 1, y + Rim); v <= end; v++) { int m = v * tile + x; if (free[m]) edge = true; if (!sky || nearby[m] >= None) continue; if (nearby[m] < d) d = nearby[m]; off = Math.Min(off, (float)Math.Sqrt(far[m] * far[m] + (v - y) * (v - y))); }
+                    split[n] = d; both[n] = edge; share[n] = off <= 0f ? 1f : Parted(off, Rim); if (share[n] <= 0f) split[n] = None;
                 }
             });
             ushort er = Half(g.High.X * 0.6f + g.Sun.X * 0.3f), eg = Half(g.High.Y * 0.6f + g.Sun.Y * 0.3f), eb = Half(g.High.Z * 0.6f + g.Sun.Z * 0.3f); float dx = (w.R - w.L) / tile, dy = (w.T - w.B) / tile, fine = sheet > 0f ? 0.055f : rope > 0f ? 0.07f : 0.12f, coarse = fine * 3f;
@@ -244,7 +244,7 @@ namespace Debrief.Core
                     var skin = eye + way * cut; bool under = cut < None && way.Y > 0f && Over(skin.X, skin.Y, skin.Z) < 0.45f;
                     // A different start for every line, or all lines would have their steps at the same places.
                     float start = 52.9829189f * ((0.06711056f * x + 0.00583715f * y) % 1f); start -= (float)Math.Floor(start);
-                    float ds = fine / len, step = coarse / len, s = a - start * step, r = 0f, gr = 0f, bl = 0f, left = 1f; int empty = 0; bool parted = false, dense = false; int limit = 900; if ((b - a) / ds > 420f) { ds = (b - a) / 420f; step = ds * 3f; }
+                    float ds = fine / len, step = coarse / len, s = a - start * step, r = 0f, gr = 0f, bl = 0f, left = 1f; int empty = 0; bool parted = false, dense = false; float fr = 0f, fg = 0f, fb = 0f, fl = 1f; int limit = 900; if ((b - a) / ds > 420f) { ds = (b - a) / 420f; step = ds * 3f; }
                     while (s < b && limit-- > 0)
                     {
                         float now = dense ? ds : step, to = s + now; if (!parted && to >= cut) to = cut; if (to > b) to = b; float mid = Math.Max(a, (s + to) * 0.5f), part = (to - Math.Max(s, a)) * len;
@@ -259,15 +259,25 @@ namespace Debrief.Core
                             }
                             else if (dense && ++empty > 5) dense = false;
                         }
-                        s = to; if (!parted && s >= cut) { Put(paint, front, r, gr, bl, 1f - left, cos); r = gr = bl = 0f; left = 1f; parted = true; }
+                        s = to; if (!parted && s >= cut) { fr = r; fg = gr; fb = bl; fl = left; r = gr = bl = 0f; left = 1f; parted = true; }
                     }
-                    Put(paint, parted || cut >= None ? back : front, r, gr, bl, 1f - left, cos);
+                    if (cut >= None) { Put(paint, back, r, gr, bl, 1f - left, cos); continue; } if (!parted) { fr = r; fg = gr; fb = bl; fl = left; r = gr = bl = 0f; left = 1f; }
+                    // Away from the aircraft the front half hands over to the back half little by little. Going over all at once left a thin line there, because the
+                    // graphics card mixes neighbouring points, and half of one and half of the other let more through than either.
+                    if (share[n] < 1f && fl < 0.999f)
+                    {
+                        float whole = Math.Max(fl, 1e-4f), now = (float)Math.Pow(whole, share[n]), part = (1f - now) / (1f - whole), rest = 1f - part;
+                        r = (fr * rest + whole * r) / now; gr = (fg * rest + whole * gr) / now; bl = (fb * rest + whole * bl) / now; left = whole * left / now; fr *= part; fg *= part; fb *= part; fl = now;
+                    }
+                    Put(paint, front, fr, fg, fb, 1f - fl, cos); Put(paint, back, r, gr, bl, 1f - left, cos);
                 }
             });
         }
+        /// <summary>How much of the mist in front is still in front, by how many points it is away from the aircraft: all of it close by, nothing at the end of the rim.</summary>
+        public static float Parted(float off, int rim) { float t = (off - rim * 0.45f) / (rim * 0.55f + 1f); if (t <= 0f) return 1f; if (t >= 1f) return 0f; return 1f - t * t * (3f - 2f * t); }
         /// <summary>How far around the aircraft's outline the mist is parted. In quick rolls the outline drifts up to 1/130 of the picture before it is painted again.</summary>
-        public static int RimOf(int tile) => Math.Max(4, tile / 64);
-        private float[] split, nearby; private bool[] both, free;
+        public static int RimOf(int tile) => Math.Max(6, tile / 48);
+        private float[] split, nearby, far, share; private bool[] both, free;
         private static void Clip(float at, float way, float low, float high, ref float a, ref float b)
         {
             if (Math.Abs(way) < 1e-7f) { if (at < low || at > high) b = -1f; return; } float p = (low - at) / way, q = (high - at) / way; if (p > q) { float o = p; p = q; q = o; } if (p > a) a = p; if (q < b) b = q;

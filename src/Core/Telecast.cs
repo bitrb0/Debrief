@@ -267,6 +267,10 @@ namespace Debrief.Core
         {
             var s = all[all.Count - 1]; var home = s.Shot?.Shooter; if (!s.Hit || home == null || home == s.Shot.Weapon) return;
             float leave = Ends(s.Shot); foreach (var m in s.More) leave = Math.Max(leave, Ends(m));
+            // A film about the one that is shot down ends with its fall, and not with whoever fired.
+            if (k == s.Shot.Target && k.DestroyedAt < s.To && k.DestroyedAt > Ends(s.Shot) - 1f) return;
+            // Some fly on for seconds after the hit before they break up. Nobody turns away just before that.
+            foreach (var m in s.More.Append(s.Shot)) if (m.Target != null && m.Target.DestroyedAt > Ends(m) && m.Target.DestroyedAt < Ends(m) + 8f) leave = Math.Max(leave, m.Target.DestroyedAt);
             // With little time left the wreck gets a shorter look, so that the way back to the aircraft still fits in.
             leave += Math.Max(1.6f, Math.Min(Stare, s.To - leave - 3.2f)); float left = s.To - leave; if (left < 2.4f || !Returns(s.Shot) && left < 7f) return;
             int seen = 0; foreach (float t in new[] { leave + 1.8f, leave + 1.8f + (left - 1.8f) * 0.5f, s.To - 0.2f })

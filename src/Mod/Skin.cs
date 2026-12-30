@@ -186,6 +186,22 @@ namespace Debrief
                 float hit = 0f; for (int i = 0; i < 9; i++) { float u = (x + (i % 3 + 0.5f) / 3f) / 24f - 1f, v = (y + (i / 3 + 0.5f) / 3f) / 24f - 1f, r = Mathf.Sqrt(u * u + v * v), tooth = Mathf.Cos(Mathf.Atan2(v, u) * 8f); if (r > 0.30f && r < 0.68f + 0.22f * Mathf.Clamp01(tooth * 2.4f + 0.5f)) hit += 1f / 9f; }
                 return new Color(1, 1, 1, hit);
             });
+            // The tools of the editor.
+            Vector2[] Dot(float x, float y, float r) { var all = new Vector2[20]; for (int i = 0; i < 20; i++) all[i] = P(x + Mathf.Cos(i * 0.314159f) * r, y + Mathf.Sin(i * 0.314159f) * r); return all; }
+            Vector2[][] Bow(float x, float y, float r, float from, float to, float thick) { const int n = 14; var all = new Vector2[n][]; Vector2 Q(int i) { float a = Mathf.Lerp(from, to, i / (float)n) * Mathf.Deg2Rad; return P(x + Mathf.Cos(a) * r, y + Mathf.Sin(a) * r); } for (int i = 0; i < n; i++) all[i] = Stroke(Q(i), Q(i + 1), thick); return all; }
+            Vector2[][] With(Vector2[][] a, params Vector2[][] b) { var all = new Vector2[a.Length + b.Length][]; a.CopyTo(all, 0); b.CopyTo(all, a.Length); return all; }
+            Vector2[][] Frame4(float x0, float y0, float x1, float y1, float t) => new[] { Box(x0, y0, x1, y0 + t), Box(x0, y1 - t, x1, y1), Box(x0, y0, x0 + t, y1), Box(x1 - t, y0, x1, y1) };
+            Add("record", Dot(0.5f, 0.5f, 0.32f)); Add("stop", Box(0.24f, 0.24f, 0.76f, 0.76f));
+            Add("film", With(Frame4(0.08f, 0.18f, 0.92f, 0.82f, 0.08f), Box(0.27f, 0.18f, 0.34f, 0.82f), Box(0.66f, 0.18f, 0.73f, 0.82f), Box(0.08f, 0.46f, 0.3f, 0.54f), Box(0.7f, 0.46f, 0.92f, 0.54f)));
+            Add("camera", With(Frame4(0.08f, 0.26f, 0.64f, 0.74f, 0.085f), new[] { P(0.68f, 0.44f), P(0.93f, 0.28f), P(0.93f, 0.72f), P(0.68f, 0.56f) }));
+            Add("move", With(Bow(0.8f, 0.92f, 0.66f, 180f, 262f, 0.09f), Stroke(P(0.58f, 0.08f), P(0.84f, 0.27f), 0.09f), Stroke(P(0.84f, 0.25f), P(0.62f, 0.48f), 0.09f)));
+            Add("gauge", With(Bow(0.5f, 0.62f, 0.38f, 180f, 360f, 0.09f), Stroke(P(0.5f, 0.64f), P(0.68f, 0.38f), 0.09f), Dot(0.5f, 0.64f, 0.085f)));
+            Add("cut", With(Bow(0.24f, 0.26f, 0.13f, 0f, 360f, 0.08f), With(Bow(0.24f, 0.74f, 0.13f, 0f, 360f, 0.08f), Stroke(P(0.33f, 0.36f), P(0.9f, 0.8f), 0.085f), Stroke(P(0.33f, 0.64f), P(0.9f, 0.2f), 0.085f))));
+            Add("copy", With(Frame4(0.34f, 0.34f, 0.88f, 0.88f, 0.085f), Box(0.12f, 0.12f, 0.66f, 0.205f), Box(0.12f, 0.12f, 0.205f, 0.66f), Box(0.575f, 0.12f, 0.66f, 0.27f), Box(0.12f, 0.575f, 0.27f, 0.66f)));
+            Add("bin", Box(0.14f, 0.22f, 0.86f, 0.3f), Box(0.36f, 0.1f, 0.64f, 0.18f), Box(0.36f, 0.1f, 0.44f, 0.28f), Box(0.56f, 0.1f, 0.64f, 0.28f), Stroke(P(0.24f, 0.28f), P(0.28f, 0.9f), 0.085f), Stroke(P(0.76f, 0.28f), P(0.72f, 0.9f), 0.085f), Box(0.26f, 0.82f, 0.74f, 0.9f));
+            Vector2[][] Bent(bool right) { var all = With(Bow(0.6f, 0.62f, 0.24f, -90f, 90f, 0.09f), Box(0.2f, 0.335f, 0.62f, 0.425f), Box(0.36f, 0.815f, 0.62f, 0.905f), Stroke(P(0.16f, 0.4f), P(0.38f, 0.16f), 0.09f), Stroke(P(0.16f, 0.36f), P(0.38f, 0.6f), 0.09f)); if (right) foreach (var s in all) for (int i = 0; i < s.Length; i++) s[i].x = 1f - s[i].x; return all; }
+            Add("undo", Bent(false)); Add("redo", Bent(true));
+            { var star = new Vector2[5][]; for (int i = 0; i < 5; i++) { float a = (-90f + i * 72f) * Mathf.Deg2Rad, l = a - 0.628f, r = a + 0.628f; star[i] = new[] { P(0.5f, 0.53f), P(0.5f + Mathf.Cos(l) * 0.19f, 0.53f + Mathf.Sin(l) * 0.19f), P(0.5f + Mathf.Cos(a) * 0.46f, 0.53f + Mathf.Sin(a) * 0.46f), P(0.5f + Mathf.Cos(r) * 0.19f, 0.53f + Mathf.Sin(r) * 0.19f) }; } Add("star", star); }
             // The views of Tactical.
             Vector2[] Dart(float x, float y, float way, float s) { var c = P(x, y); Vector2 T(float a, float b) { float q = way * Mathf.Deg2Rad; return c + new Vector2(a * Mathf.Cos(q) - b * Mathf.Sin(q), a * Mathf.Sin(q) + b * Mathf.Cos(q)) * s; } return new[] { T(1f, 0f), T(-0.8f, 0.75f), T(-0.8f, -0.75f) }; }
             Vector2[] Ring(float x, float y, float r) { var all = new Vector2[14]; for (int i = 0; i < 14; i++) all[i] = P(x + Mathf.Cos(i * 0.4488f) * r, y + Mathf.Sin(i * 0.4488f) * r); return all; }

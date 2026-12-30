@@ -111,7 +111,7 @@ namespace Debrief
                 Launching();
                 if (loading != null && loading.IsCompleted) Loaded();
                 if (exporting != null && exporting.IsCompleted) { message = exporting.IsFaulted ? "Export failed: " + exporting.Exception.GetBaseException().Message : exporting.Result; exporting = null; }
-                if (Active) Keys();
+                if (Active && photographing && !Calm) Resume(); if (Active) Keys();
             }
             catch (Exception e) { Fail(e); }
         }
@@ -140,13 +140,13 @@ namespace Debrief
                     if (time >= rec.Duration || time <= 0) playing = false;
                     time = Mathf.Clamp(time, 0, rec.Duration);
                 }
-                if (rolling) Roll(); else if (director) Direct(); else { rig.Framing = default; rig.Group = null; rig.ShotFrom = rig.ShotTo = float.NaN; cutLook = null; }
+                WatchHands(); WatchSides(); if (photographing) Pose(); else if (rolling) Roll(); else if (director) Direct(); else { rig.Framing = default; rig.Group = null; rig.ShotFrom = rig.ShotTo = float.NaN; cutLook = null; }
                 Accompany();
                 rig.Spare = director ? Spare(rig.Subject) : rig.Kind == CameraKind.TV ? CameraKind.Flyby : CameraKind.Chase;
                 rig.Shown = director || rolling ? showing : null; KeepEdit(); if (shutAt > 0f && Pulse.Now - shutAt > 4f) { shutAt = -99f; message = ""; } rig.Look = LookedAt; rig.Strike = Hit();
                 rig.Launcher = rig.Subject != null && rig.Subject.Kind == UnitKind.Missile && rig.Subject.Owner >= 0 && rig.Subject.Owner < rec.Tracks.Count && time < rig.Subject.Start + 8f ? rec.Tracks[rig.Subject.Owner] : null;
                 var origin = GameBridge.Origin;
-                if (!Typing && !rolling) rig.Input(Mathf.Min(Pulse.Delta, 0.1f), !MouseOnPanel, dragging);
+                if (taking != null) Take(); if (!Typing && !rolling && !photographing) rig.Input(Mathf.Min(Pulse.Delta, 0.1f), !MouseOnPanel, dragging);
                 rig.Eye = rig.Kind == CameraKind.Cockpit ? puppets.EyeOf(rig.Subject) : null; rig.Perch = rig.Kind == CameraKind.Canopy ? perch ?? puppets.PerchOf(rig.Subject) : null;
                 rig.Place(time, origin, Film); Overlook(); Watchful();
                 stage.Aim(rig.World(origin), rig.Rotation, rig.Lens);
@@ -396,7 +396,7 @@ namespace Debrief
 
         private void ToggleDirector()
         {
-            if (Held()) return; if (!Film) { Tip("The director works in Cinematic (C)."); return; } bool on = !director; if (on) Choose(anchor ?? rig.Subject); Hands(); director = on;
+            if (Held()) return; if (!Film) { Tip("The director works in Cinematic (C)."); return; } if (editing && InFilm) ToRecording(); bool on = !director; if (on) Choose(anchor ?? rig.Subject); Hands(); director = on;
         }
 
         // ---- big events from several angles ----
@@ -780,7 +780,7 @@ namespace Debrief
             if (skyBefore is Sky sky) try { GameBridge.SetSky(sky); } catch (Exception e) { Plugin.Log.LogError(e); }
             skyBefore = null; HazeBack(); obstacles = null; rig.Obstacles = null; rig.Crew = null; U.Closer = 1f; radarAt = -1f; tracked.Clear();
             try { stage?.Close(); } catch (Exception e) { Plugin.Log.LogError(e); Time.timeScale = 1f; }
-            Rig.Aims = null; Patches.Clock = float.NaN; Seeker.Veil = null; effects = null; look = null; sounds = null; puppets = null; stage = null; rec = null; analysis = null; cuts = null;
+            DropPhotos(); Rig.Aims = null; Patches.Clock = float.NaN; Seeker.Veil = null; effects = null; look = null; sounds = null; puppets = null; stage = null; rec = null; analysis = null; cuts = null;
             if (Recorder != null) Recorder.Resume();
         }
 
@@ -800,8 +800,10 @@ namespace Debrief
             if (Input.GetKeyDown(KeyCode.DownArrow)) speed = Mathf.Max(0, speed - 1);
             if (Input.GetKeyDown(KeyCode.UpArrow)) speed = Mathf.Min(speeds.Length - 1, speed + 1);
             if (Input.GetKeyDown(KeyCode.X)) speed = Normal;
-            if (editing && Input.GetKeyDown(KeyCode.Z) && (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl))) Undo();
-            if (seeking > 0 && Input.GetKeyDown(KeyCode.Escape)) Back();
+            if (editing && (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl))) { if (Input.GetKeyDown(KeyCode.Z)) Undo(); if (Input.GetKeyDown(KeyCode.Y)) Redo(); }
+            if (Input.GetKeyDown(KeyCode.Escape)) { if (seeking > 0) { Back(); sheet = Sheet.None; } else sheet = Sheet.None; }
+            if (editing && Film && Input.GetKeyDown(KeyCode.R)) { if (taking != null) StopTaking(); else StartTaking(); return; }
+            if (editing && rolling && Input.GetKeyDown(KeyCode.Delete)) { DeleteShot(); return; }
             if (rolling && (playing || !editing))
             {
                 // A film goes on whatever else is pressed.
@@ -847,7 +849,7 @@ namespace Debrief
         private static float Step => Input.GetKey(KeyCode.LeftShift) ? 1f : 10f;
         private void TogglePlay()
         {
-            if (rolling && !playing) { if (!reverse && roll >= RollTo - 0.01f) roll = RollFrom; if (reverse && roll <= RollFrom + 0.01f) reverse = false; playing = true; return; }
+            Settle(); if (editing) sheet = sheet == Sheet.Speed ? sheet : Sheet.None; if (rolling && !playing) { if (editing) only = -1; if (!reverse && roll >= RollTo - 0.01f) roll = RollFrom; if (reverse && roll <= RollFrom + 0.01f) reverse = false; playing = true; return; }
             if (!playing && !reverse && time >= rec.Duration) time = 0;
             if (!playing && reverse && time <= 0) reverse = false;
             playing = !playing;
@@ -871,10 +873,10 @@ namespace Debrief
         private float jumpedAt = -99f;
         private void Jump(float to)
         {
-            if (rolling && edit != null) { roll = Mathf.Clamp(roll + to - time, RollFrom, RollTo); jumpedAt = Pulse.Now; return; }
+            if (rolling && edit != null) { if (editing && !scrubbing) only = -1; roll = Mathf.Clamp(roll + to - time, RollFrom, RollTo); jumpedAt = Pulse.Now; return; }
             time = Mathf.Clamp(to, 0, rec.Duration); jumpedAt = Pulse.Now; }
         private static bool Plainly(CameraKind k) => k == CameraKind.Free || k == CameraKind.Chase;
-        private void Use(CameraKind kind) { if (Held()) return; if (!Film && !Plainly(kind)) { Tip("Tactical has the Free and the Chase camera. The others are in Cinematic (C)."); return; } tactic = Tactic.None; rig.Overview = false; if (mountsShut && !director && !rolling && kind == rig.Kind && (kind == CameraKind.Free || kind == CameraKind.Mount)) { mountsShut = false; message = ""; return; } Hands(); if (kind == CameraKind.Free) { rig.StartFree(); mountsShut = false; } else if (kind == CameraKind.Mount) UseMount(mountNow ?? OwnCameras.FirstOrDefault()); else { rig.Kind = kind; rig.ResetView(); } }
+        private void Use(CameraKind kind) { if (Held()) return; if (editing && rolling && Chosen != null) { SetCamera(kind); return; } if (!Film && !Plainly(kind)) { Tip("Tactical has the Free and the Chase camera. The others are in Cinematic (C)."); return; } tactic = Tactic.None; rig.Overview = false; if (mountsShut && !director && !rolling && kind == rig.Kind && (kind == CameraKind.Free || kind == CameraKind.Mount)) { mountsShut = false; message = ""; return; } Hands(); if (kind == CameraKind.Free) { rig.StartFree(); mountsShut = false; } else if (kind == CameraKind.Mount) UseMount(mountNow ?? OwnCameras.FirstOrDefault()); else { rig.Kind = kind; rig.ResetView(); } }
 
         private void Follow(Track k)
         {
@@ -898,7 +900,7 @@ namespace Debrief
         private void NextEvent()
         {
             var e = analysis.Events.FirstOrDefault(x => x.Kind != EventKind.Launch && x.T - 5f > time + 0.5f);
-            if (e != null) Jump(e.T - 5f);
+            if (e == null) return; if (editing && InFilm) ToRecording(); Jump(e.T - 5f);
         }
 
         private void NextUnit(int way)

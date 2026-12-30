@@ -12,6 +12,8 @@ namespace Debrief.Core
     {
         private const float Step = 0.2f, Most = 90f, Least = 20f; private const int Few = 5;
         private readonly Track track; private readonly float from; private readonly Vec3[] middle; private readonly float[] reach;
+        /// <summary>From when on the picture goes from the pieces to the hull alone, because that has left them behind. NaN when it stays with them.</summary>
+        public float Left { get; } = float.NaN;
         /// <summary>From when on there is a field, and not just an aircraft.</summary>
         public float From => from;
 
@@ -44,6 +46,13 @@ namespace Debrief.Core
                 // Never at a gap between them: something is always close to the middle of the picture.
                 var closest = c; float gap = float.MaxValue; foreach (var (at, _) in all) { float d = Vec3.Distance(at, c); if (d < gap) { gap = d; closest = at; } } if (gap > near * 0.3f) c += (closest - c) * (1f - near * 0.3f / gap);
                 var far = all.Select(a => Vec3.Distance(a.At, c)).Where(d => d < Math.Min(Most, near * 2.2f)).OrderBy(d => d).ToList(); full = far.Count > 0 ? far[(int)((far.Count - 1) * 0.85f)] : full; raw[i] = c; wide[i] = Math.Max(Least, full + 6f);
+            }
+            // Pieces fall behind, and the burning hull flies on. When it is out of the crowd for good, the hull is what one wants to see, not a field of scraps far away.
+            float apart = near * 2.3f; bool Falls(int i) { float t = from + i * Step; return t < k.LastSample && k.At(t).Vel.Length > 14f; }
+            for (int i = 0; i + 4 < n; i++)
+            {
+                bool out4 = true; for (int j = i; j < i + 5 && out4; j++) out4 = Falls(j) && Vec3.Distance(raw[j], Body(from + j * Step)) > apart; if (!out4) continue;
+                int leaves = Math.Max(0, i - 5); Left = from + leaves * Step; for (int j = leaves; j < n; j++) { float u = Ease((j - leaves) / 9f); raw[j] += (Body(from + j * Step) - raw[j]) * u; wide[j] += (Math.Max(Least, near) * 1.3f - wide[j]) * u; } break;
             }
             // Nobody jumps with a camera: both go softly.
             middle = new Vec3[n]; reach = new float[n]; for (int i = 0; i < n; i++) { var sum = new Vec3(0, 0, 0); float r = 0f, w = 0f; for (int j = Math.Max(0, i - 8); j <= Math.Min(n - 1, i + 8); j++) { float g = 0.5f + 0.5f * (float)Math.Cos(Math.PI * (j - i) / 9.0); sum += raw[j] * g; r += wide[j] * g; w += g; } middle[i] = sum * (1f / w); reach[i] = r / w; }

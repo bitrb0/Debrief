@@ -78,7 +78,7 @@ namespace Debrief
 
             private IEnumerator Tactics(float at, string unit)
             {
-                step = "Views of Tactical"; Say("  -- " + step); Reset(); Settings.Cinematic.Value = false; var k = Find(unit, at) ?? t.rig.Subject; t.Follow(k); t.Jump(at); t.labels = 1; yield return Wait(1f);
+                step = "Views of Tactical"; Say("  -- " + step); Reset(); t.Mode(false); var k = Find(unit, at) ?? t.rig.Subject; t.Follow(k); t.Jump(at); t.labels = 1; yield return Wait(1f);
                 foreach (var kind in new[] { CameraKind.Nose, CameraKind.TV, CameraKind.Cockpit }) { t.Use(kind); yield return null; yield return null; Check(t.rig.Kind == CameraKind.Chase || t.rig.Kind == CameraKind.Free, kind + " stays out of Tactical", t.rig.Kind.ToString()); if (t.Film) t.Mode(false); }
                 foreach (var v in new[] { Tactic.Dogfight, Tactic.Top, Tactic.Battle, Tactic.Shot })
                 {

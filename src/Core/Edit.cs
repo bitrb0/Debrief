@@ -46,16 +46,52 @@ namespace Debrief.Core
         public string Named = "";
 
         public const float Shortest = 0.3f, Slowest = 0.1f, Fastest = 4f;
+        /// <summary>Places in between with a speed of their own: a time in the recording, and how fast it plays there. In order of time, never changed in place.</summary>
+        public (float T, float Pace)[] Points = new (float, float)[0];
+
+        /// <summary>Pieces of the shot in which the speed changes evenly.</summary>
+        private IEnumerable<(float From, float To, float Pace, float PaceTo)> Pieces()
+        {
+            float at = From, pace = Pace;
+            foreach (var p in Points) { if (p.T <= at + 0.001f || p.T >= To - 0.001f) continue; yield return (at, p.T, pace, p.Pace); at = p.T; pace = p.Pace; }
+            yield return (at, To, pace, PaceTo);
+        }
+        private static float Lasts(float l, float a, float b) => l <= 0f ? 0f : Math.Abs(b - a) < 0.001f ? l / a : l * (float)Math.Log(b / a) / (b - a);
         /// <summary>How long it is in the finished film.</summary>
-        public float Length { get { float d = PaceTo - Pace, l = Math.Max(0f, To - From); return Math.Abs(d) < 0.001f ? l / Pace : l * (float)Math.Log(PaceTo / Pace) / d; } }
+        public float Length { get { if (Points.Length == 0) return Lasts(To - From, Pace, PaceTo); float all = 0f; foreach (var p in Pieces()) all += Lasts(p.To - p.From, p.Pace, p.PaceTo); return all; } }
         /// <summary>The time in the recording, so many seconds of film after the beginning of the shot.</summary>
         public float Time(float film)
         {
-            float d = PaceTo - Pace, l = To - From; if (l <= 0f) return From;
-            float at = Math.Abs(d) < 0.001f ? film * Pace : l * Pace * ((float)Math.Exp(film * d / l) - 1f) / d;
-            return Math.Max(From, Math.Min(To, From + at));
+            if (To <= From) return From;
+            foreach (var p in Pieces())
+            {
+                float l = p.To - p.From, lasts = Lasts(l, p.Pace, p.PaceTo); if (film > lasts) { film -= lasts; continue; }
+                float d = p.PaceTo - p.Pace, at = Math.Abs(d) < 0.001f ? film * p.Pace : l * p.Pace * ((float)Math.Exp(film * d / l) - 1f) / d;
+                return Math.Max(p.From, Math.Min(p.To, p.From + at));
+            }
+            return To;
         }
-        public float PaceAt(float time) => To - From <= 0f ? Pace : Pace + (PaceTo - Pace) * Math.Max(0f, Math.Min(1f, (time - From) / (To - From)));
+        /// <summary>The other way round: how many seconds of film after its beginning a time of the recording is shown.</summary>
+        public float Film(float time)
+        {
+            float all = 0f;
+            foreach (var p in Pieces()) { if (time >= p.To) { all += Lasts(p.To - p.From, p.Pace, p.PaceTo); continue; } if (time <= p.From) return all; float u = (time - p.From) / (p.To - p.From); return all + Lasts(time - p.From, p.Pace, p.Pace + (p.PaceTo - p.Pace) * u); }
+            return all;
+        }
+        public float PaceAt(float time)
+        {
+            if (To <= From) return Pace;
+            foreach (var p in Pieces()) if (time <= p.To) return p.Pace + (p.PaceTo - p.Pace) * Math.Max(0f, Math.Min(1f, (time - p.From) / (p.To - p.From)));
+            return PaceTo;
+        }
+        /// <summary>Normal speed, slow around one moment, and normal again.</summary>
+        public void SlowAround(float moment, float pace = 0.3f)
+        {
+            Points = new[] { (moment - 1.1f, 1f), (moment - 0.5f, pace), (moment + 0.9f, pace), (moment + 1.6f, 1f) }; Pace = PaceTo = 1f;
+            // A shot that begins or ends inside the slow part does so slowly.
+            if (From > Points[0].T) Pace = Bend(From); if (To < Points[3].T) PaceTo = Bend(To);
+        }
+        private float Bend(float t) { for (int i = 1; i < Points.Length; i++) if (t <= Points[i].T && t >= Points[i - 1].T) return Points[i - 1].Pace + (Points[i].Pace - Points[i - 1].Pace) * (t - Points[i - 1].T) / (Points[i].T - Points[i - 1].T); return 1f; }
         public EditShot Copy() => (EditShot)MemberwiseClone();
     }
 
@@ -105,7 +141,7 @@ namespace Debrief.Core
             var all = new List<string> { "debrief edit\t" + Format, "made with\t" + Clean(Version), "name\t" + Clean(Name), "recording\t" + Clean(Recording), "print\t" + Clean(Print) };
             foreach (var s in Shots)
             {
-                all.Add("shot\t" + N(s.From) + "\t" + N(s.To)); all.Add("camera\t" + s.Camera + "\t" + Clean(s.Named)); all.Add("unit\t" + s.Unit + "\t" + s.Look); all.Add("speed\t" + N(s.Pace) + "\t" + N(s.PaceTo));
+                all.Add("shot\t" + N(s.From) + "\t" + N(s.To)); all.Add("camera\t" + s.Camera + "\t" + Clean(s.Named)); all.Add("unit\t" + s.Unit + "\t" + s.Look); all.Add("speed\t" + N(s.Pace) + "\t" + N(s.PaceTo) + string.Concat(s.Points.Select(p => "\t" + N(p.T) + "\t" + N(p.Pace))));
                 all.Add("planned\t" + N(s.PlanFrom) + "\t" + N(s.PlanTo) + "\tNone\t" + (s.Together ? 1 : 0)); all.Add("turned\t" + N(s.Yaw) + "\t" + N(s.Pitch) + "\t" + N(s.Zoom));
                 if (s.View is View v) all.Add(See("view", v)); if (s.Goal is View g) { all.Add(See("goal", g)); if (s.Follow != Follow.Off) all.Add("track\t" + s.Follow + "\t" + s.Tracked + "\t" + N(s.TrackFrom) + "\t" + N(s.TrackTo)); }
             }
@@ -136,7 +172,7 @@ namespace Debrief.Core
                     case "shot": s = new EditShot { From = Math.Max(0f, F(1)) }; s.To = Math.Max(s.From + EditShot.Shortest, F(2)); s.PlanFrom = s.From; s.PlanTo = s.To; e.Shots.Add(s); break;
                     case "camera": if (s != null) { if (Enum.TryParse(S(1), out CameraKind k) && Enum.IsDefined(typeof(CameraKind), k)) s.Camera = k == CameraKind.Movie ? CameraKind.TV : k; s.Named = S(2); } break;
                     case "unit": if (s != null) { s.Unit = I(1, -1); s.Look = I(2, -1); } break;
-                    case "speed": if (s != null) { s.Pace = Pace(1); s.PaceTo = Pace(2); } break;
+                    case "speed": if (s != null) { s.Pace = Pace(1); s.PaceTo = Pace(2); var all = new List<(float T, float Pace)>(); for (int i = 3; i + 1 < p.Length && i < 40; i += 2) if (F(i, -1f) is float t && t >= 0f && (all.Count == 0 || t > all[all.Count - 1].T)) all.Add((t, Pace(i + 1))); s.Points = all.ToArray(); } break;
                     case "planned": if (s != null) { s.PlanFrom = F(1, s.From); s.PlanTo = Math.Max(s.PlanFrom + EditShot.Shortest, F(2, s.To)); s.Together = S(4) == "1"; } break;
                     case "turned": if (s != null) { s.Yaw = F(1); s.Pitch = F(2); s.Zoom = Math.Max(0.02f, F(3, 1f)); } break;
                     case "view": if (s != null) s.View = See(); break;

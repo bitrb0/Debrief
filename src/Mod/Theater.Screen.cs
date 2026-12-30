@@ -25,7 +25,7 @@ namespace Debrief
         private bool MouseOnPanel { get { var m = Mouse; foreach (var r in covered) if (r.Contains(m)) return true; return false; } }
 
         /// <summary>Whether the controls and the cursor show. In a clean picture both are only there while they are used.</summary>
-        private bool Stirred => panels && (!Film || Typing || setup || lookOpen || map || following || scrubbing || stripping || trimming > 0 || editing && !(rolling && playing) || Finished) || Active && !begun || Pulse.Now - mouseMovedAt < 2.5f;
+        private bool Stirred => panels && (!Film || Typing || setup || lookOpen || map || following || scrubbing || stripping || ends != 0 || hauled >= 0 || editing && !(rolling && playing) || Finished) || Active && !begun || Pulse.Now - mouseMovedAt < 2.5f;
 
         private void OnGUI()
         {
@@ -37,12 +37,12 @@ namespace Debrief
             // Reading the mouse and keys does not need a picture, so only do the work for events that matter here.
             var kind = Event.current.type;
             if (kind == EventType.Layout || (kind == EventType.KeyDown || kind == EventType.KeyUp) && !(picker && (renaming != null || editRenaming != null || Rendering) || Active && Typing)) return;
-            if (Active) watch.Restart();
+            if (Active) watch.Restart(); if (Active && Painting && run == null && !Covered) Develops();
             coveredNext.Clear(); var skin = GUI.skin; GUI.skin = Skin.Own;
             try
             {
                 if (Active && run != null) { Glaze(); DrawRun(); return; }
-                if (Active && !picker) DrawHud();
+                if (Active && !picker && !photographing) DrawHud();
                 if (menu) DrawMenuButton(); else if (Covered) DrawCover();
                 else if (picker) DrawPicker();
                 else if (Rendering) { var r = new Rect(W / 2 - 480, viewH / 2 - 340, 960, 680); Panel(r, true); DrawRenderSetup(r); }
@@ -53,7 +53,7 @@ namespace Debrief
                         // A clean picture: the controls only show while the mouse moves.
                         if (map && !Viewing) DrawMap();
                         if (Viewing) { if (Stirred || Finished) { DrawEnd(); DrawStrip(); } }
-                        else if (Stirred) { if (following) DrawUnits(); DrawSeeking(); DrawModes(); DrawMounts(); DrawEditor(); if (setup) DrawSetup(); if (lookOpen) DrawLook(); DrawZoom(); DrawStrip(); DrawBar(); }
+                        else if (Stirred) { if (following) DrawUnits(); DrawModes(); DrawMounts(); if (setup) DrawSetup(); if (lookOpen) DrawLook(); DrawZoom(); DrawBar(); DrawDock(); }
                     }
                     else
                     {
@@ -63,7 +63,7 @@ namespace Debrief
                     }
                     if (message != "")
                     {
-                        float wide = text.CalcSize(new GUIContent(message)).x + 32; var note = new Rect(W / 2 - wide / 2, viewH - 64 - (Viewing ? 0f : barHigh) - (Film && Stirred ? StripHigh : 0f), wide, 34);
+                        float wide = text.CalcSize(new GUIContent(message)).x + 32; var note = new Rect(W / 2 - wide / 2, viewH - 64 - (Viewing ? 0f : barHigh) - (Film && Stirred ? StripHigh + (editing ? sheetHigh + (seeking == 1 ? 58f : 0f) : 0f) : 0f), wide, 34);
                         Shape(note, Skin.Panel); GUI.Label(note, message, Skin.Middle);
                     }
                 }
@@ -90,6 +90,10 @@ namespace Debrief
             }
             GUI.color = c * old; GUI.Label(r, s, style); GUI.color = old;
         }
+        /// <summary>Words in exactly this color, for places that bring their own background, like a filled button.</summary>
+        private static void Paint(Rect r, string s, GUIStyle style, Color c) { if (!Painting) return; var was = style.normal.textColor; style.normal.textColor = c; GUI.Label(r, s, style); style.normal.textColor = was; }
+        /// <summary>The line that shows where the film is.</summary>
+        private static Color Needle => Skin.Now.Light ? Skin.Red : Color.white;
         private static void Sign(Rect r, string name, float size, Color c)
         {
             if (!Painting) return;
@@ -567,9 +571,10 @@ namespace Debrief
                 if (e.Kind == EventKind.Launch) Fill(new Rect(line.x + line.width * e.T / rec.Duration, line.yMax + 3, 1.5f, 6), Skin.Amber);
                 else if (e.Subject.IsFlyer) Sign(new Rect(line.x + line.width * e.T / rec.Duration - 6, line.y - 13, 12, 12), "diamond", 11, Palette.Of(e.Subject.Side));
             }
+            if (Film) DrawSpans(line);
             Shape(new Rect(head - 8, line.center.y - 8, 16, 16), Skin.Knob);
             var grab = new Rect(line.x, line.y - 14, line.width, 34); var ev = Event.current;
-            if (ev.type == EventType.MouseDown && ev.button == 0 && grab.Contains(ev.mousePosition)) { scrubbing = true; ev.Use(); }
+            if (ev.type == EventType.MouseDown && ev.button == 0 && grab.Contains(ev.mousePosition)) { scrubbing = true; PressLine((ev.mousePosition.x - line.x) / line.width * rec.Duration); ev.Use(); }
             if (scrubbing) { Jump((Mouse.x - line.x) / line.width * rec.Duration); if (!Input.GetMouseButton(0)) scrubbing = false; }
             else if (grab.Contains(ev.mousePosition))
             {
@@ -597,7 +602,7 @@ namespace Debrief
             else
             {
             if (Button(At(84, 10), "Director", director)) ToggleDirector();
-            int camera = Fitted(At(570), director || rolling ? -1 : Array.IndexOf(cameras, rig.Kind), cameraNames); if (camera >= 0 && (tabbed || !director && !rolling && cameras[camera] != rig.Kind)) Use(cameras[camera]);
+            int seenBy = editing && InFilm && Chosen != null && seeking == 0 ? Array.IndexOf(cameras, Chosen.Camera) : director || rolling ? -1 : Array.IndexOf(cameras, rig.Kind), camera = Fitted(At(570), seenBy, cameraNames); if (camera >= 0 && (tabbed || !director && !rolling && cameras[camera] != rig.Kind)) Use(cameras[camera]);
             }
             // Middle: playing.
             x = W / 2 - 258;

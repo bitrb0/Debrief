@@ -6,7 +6,8 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 
 | Version | Date (US Eastern) | Recording format | Main change | Result in the game |
 | --- | --- | --- | --- | --- |
-| 0.14.2 | 29 Dec 2026 | 12 | No dark line around aircraft that roll in their own vapor | Not tested by a player yet |
+| 0.15.0 | 29 Dec 2026 | 12 | A new editor above the main timeline: record while switching cameras, film strip, first draft | Not tested in the game yet |
+| 0.14.2 | 29 Dec 2026 | 12 | No dark line around aircraft that roll in their own vapor | Automated test only: 205 checks passed, 14 failed. A thin dark line was still there, and a crash camera lost the wreck |
 | 0.14.1 | 29 Dec 2026 | 12 | New Mach cones in videos: smooth clouds that belong to the air, flicker and break up | Seen in test videos only: a dark line around rolling aircraft. The rest is tested together with 0.14.2 |
 | 0.14.0 | 29 Dec 2026 | 12 | Six looks for the screens, rocket-assisted takeoffs, tire smoke, realistic flames, a shock wave along the ground, vapor without layers, steadier smoke | The Mach cone looked like straws and rolled with the aircraft; the rest is tested together with 0.14.2 |
 | 0.13.2 | 29 Dec 2026 | 12 | New smoke in videos with light and shadow of its own, and wakes that wind it up into spirals | Passed most of 22 checks; missile smoke sometimes came as single balls, smoke flickered and aircraft barely moved it, black trail behind ejected aircraft |
@@ -47,7 +48,19 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 
 ## Versions
 
+### 0.15.0
+Recordings and saved cinematics keep their format.
+
+- **Changed:** the editor is a toolbar and a film strip above the main timeline. The panel at the side is gone. Shots have small pictures, can be dragged to another place, and are trimmed at their ends.
+- **Added:** recording. Press R and switch cameras while the replay runs, and every switch begins a new shot.
+- **Added:** "Pick a moment", a list of kills, crashes and ejections, and "Make a first draft for me".
+- **Added:** menus for the camera, the movement and the speed of a shot. The speed is a line with as many points as you like. Redo with Ctrl+Y.
+- **Fixed:** the last of the dark line beside aircraft that roll in their own vapor. The mist behind and in front of the aircraft changed places abruptly at the edge of the painted part, and now they fade into each other.
+- **Fixed:** the crash camera stays with the burning wreck. Before, it could follow the many small pieces that fall behind, or turn back to whoever fired when the aircraft broke up some seconds after the hit.
+
 ### 0.14.2
+Result of the automated test in the game: 205 checks passed, 14 failed. The pictures showed two real faults, both fixed in 0.15.0. Smoke, flames, tire smoke, takeoff rockets, slow motion and the six looks came out as planned.
+
 Only videos change. Recordings keep their format. Everything from 0.14.0 and 0.14.1 that no player has tested yet is tested with this version.
 
 - **Fixed:** a dark, ragged line around aircraft that roll in their own vapor or Mach cone. The mist is painted in two parts, behind the aircraft and in front of it. In a quick roll the outline drifted off the place where the two meet, by up to 4 points of the painting, and only 2 were allowed for. Now it is 8 for most videos and 12 for aircraft that fill the picture or videos in 4K.

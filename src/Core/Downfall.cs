@@ -59,7 +59,7 @@ namespace Debrief.Core
         public Vec3 Aim(float t) { var at = Hull(t); return Track.Debris is Debris d ? at + (d.Aim(t, at) - at) * Stays(d, t) : at; }
         private bool? apart;
         /// <summary>When the hull comes down later and somewhere else than its pieces, the camera goes back to it in time to see that.</summary>
-        private float Stays(Debris d, float t) { if (apart == null) apart = T > d.From + 3.5f && Vec3.Distance(d.Aim(T, At), At) > 140f; return apart.Value ? 1f - Ease((t - T + 2.6f) / 1.7f) : 1f; }
+        private float Stays(Debris d, float t) { if (!float.IsNaN(d.Left) && d.Left < T) return 1f - Ease((t - d.Left) / 1.7f); if (apart == null) apart = T > d.From + 3.5f && Vec3.Distance(d.Aim(T, At), At) > 140f; return apart.Value ? 1f - Ease((t - T + 2.6f) / 1.7f) : 1f; }
         private Vec3 Hull(float t)
         {
             var body = Body(t); float u = Ease((t - T + 0.2f) / 1.5f); if (u <= 0f) return body;
