@@ -32,7 +32,7 @@ namespace Debrief.Core
     public sealed class Mist
     {
         private const int Wide = 112, Deep = 176, Along = 128, Lx = 44, Ly = 22, Lz = 44;
-        private readonly float[] strong = new float[2 * Wide * Deep], grain = new float[2 * Wide * Deep], tall = new float[Wide], floor = new float[Wide], shade = new float[Lx * Ly * Lz], above = new float[Lx * Ly * Lz];
+        private readonly float[] strong = new float[2 * Wide * Deep], grain = new float[2 * Wide * Deep], tall = new float[Wide], floor = new float[Wide], lead = new float[Wide], trail = new float[Wide], shade = new float[Lx * Ly * Lz], above = new float[Lx * Ly * Lz];
         private readonly float[] rx = new float[2 * Along], ry = new float[2 * Along], rr = new float[2 * Along], rs = new float[2 * Along], rc = new float[2 * Along], rn = new float[2 * Along], rb = new float[2 * Along];
         private float x1, za, zb, sheet, ropeFrom, ropeFar, rope, cone, size, thick, rear, egg, tail, tailAt, tailSize, t, own;
         private Slipstream air; private float wet, layerWay, lumpWay, wispWay, shake, tear, lift, most, cold;
@@ -55,12 +55,12 @@ namespace Debrief.Core
         {
             air = stream; t = time * Pace % 4096f; own = (seed * 7.31f) % 61f; sheet = d.Sheet < 0.01f ? 0f : d.Sheet; rope = d.Rope < 0.01f ? 0f : d.Rope; cone = d.Cone < 0.01f ? 0f : d.Cone * (1f - 0.35f * d.Sheet); Any = sheet > 0f || rope > 0f || cone > 0f; if (!Any) return;
             int last = o.X.Length - 1; x1 = o.X[last] + 0.5f; za = float.MinValue; zb = float.MaxValue; float y0 = 0f, y1 = 0f, root = o.Front[0] - o.Rear[0]; for (int i = 0; i <= last; i++) { za = Math.Max(za, o.Front[i]); zb = Math.Min(zb, o.Rear[i]); y0 = Math.Min(y0, o.Y[i]); y1 = Math.Max(y1, o.Y[i]); }
-            za += 0.1f; zb -= 0.35f * Math.Min(root, 6f); if (sheet > 0f) Parallel.For(0, 2, s => Sheets(o, d, s));
+            za += 0.1f; zb -= 0.35f * Math.Min(root, 6f); if (sheet > 0f || cone > 0f) Weather(); if (sheet > 0f) Parallel.For(0, 2, s => Sheets(o, d, s));
             bx = 0.5f; by0 = y0 - 0.2f; by1 = y1 + 0.5f; bz0 = 0f; bz1 = 0f; if (sheet > 0f) { bx = x1; by1 = y1 + 0.42f * Math.Min(root, 6f) + 0.3f; bz0 = zb; bz1 = za; }
             if (rope > 0f) { Ropes(o); bx = Math.Max(bx, o.X[0] + 2.6f); by1 = Math.Max(by1, y1 + 3f); by0 = Math.Min(by0, y0 - 0.6f); bz0 = Math.Min(bz0, ropeFrom - ropeFar); bz1 = Math.Max(bz1, ropeFrom + 0.2f); }
             if (cone > 0f)
             {
-                Weather(); size = o.Length * (0.31f + 0.14f * cone); thick = size * (0.62f + 0.34f * egg); rear = o.At(0.2f).Rear - 0.02f * o.Length + shake * 0.012f * o.Length; lift = 0.34f * d.Lift; cold = (float)Math.Pow(cone, 0.62f);
+                size = o.Length * (0.31f + 0.14f * cone); thick = size * (0.62f + 0.34f * egg); rear = o.At(0.2f).Rear - 0.02f * o.Length + shake * 0.012f * o.Length; lift = 0.34f * d.Lift; cold = (float)Math.Pow(cone, 0.62f);
                 tail = Rise(0.45f, 1f, cone) * Rise(-0.05f, 0.18f, wet); tailAt = o.Tail + 0.015f * o.Length; tailSize = 0.19f * o.Length;
                 float lean = (float)Math.Sqrt(Math.Max(0f, 1f - air.Ahead.Z * air.Ahead.Z)) * size, wide = size + 0.6f * lean; bx = Math.Max(bx, wide); by0 = Math.Min(by0, -wide); by1 = Math.Max(by1, wide); bz0 = Math.Min(bz0, Math.Min(rear, tailAt) - 0.3f - lean); bz1 = Math.Max(bz1, rear + 1.1f * thick + lean);
             }
@@ -68,20 +68,25 @@ namespace Debrief.Core
 
         private void Sheets(Outline o, Damp d, int s)
         {
-            float far = o.X[o.X.Length - 1], root = o.X[0], quick = d.Swift, much = sheet, mine = own + s * 13.7f, pulse = 0.94f + 0.12f * Grain.At(t * 1.9f, mine, 2f);
+            float far = o.X[o.X.Length - 1], root = o.X[0], quick = d.Swift, much = sheet, mine = own + s * 13.7f, pulse = 0.94f + 0.12f * Grain.At(t * 1.9f, mine, 2f), way = s == 0 ? -1f : 1f;
             for (int i = 0; i < Wide; i++)
             {
-                float x = x1 * i / (Wide - 1f), u = (x - root) / (far - root); var (_, front, back, y) = o.At(u); float chord = Math.Max(0.3f, front - back); if (s == 0) { floor[i] = y; tall[i] = 0.24f * Math.Min(chord, 5.5f); }
+                float x = x1 * i / (Wide - 1f), u = (x - root) / (far - root); var (_, front, back, y) = o.At(u); float chord = Math.Max(0.3f, front - back); if (s == 0) { floor[i] = y; tall[i] = 0.215f * Math.Min(chord, 5.5f); lead[i] = front; trail[i] = back; }
                 // Lift is strongest inside and goes to nothing at the tip. Along the body the flow is slower.
                 float lift = u >= 1f ? 0f : (float)Math.Pow(1f - Math.Max(0f, u) * Math.Max(0f, u), 0.42f) * (0.62f + 0.38f * Rise(-0.02f, 0.16f, u)); if (x < root) lift *= Rise(root - 0.5f, root, x);
-                float slow = 0.10f * (Grain.At(x * 0.75f, t * 1.3f, mine) - 0.5f) + 0.07f * (Grain.At(x * 2.1f, t * 2.9f, mine + 5f) - 0.5f);
+                float slow = 0.13f * tear * (Grain.At(x * 0.75f, t * 1.3f, mine) - 0.5f) + 0.10f * tear * (Grain.At(x * 2.1f, t * 2.9f, mine + 5f) - 0.5f);
                 for (int j = 0; j < Deep; j++)
                 {
                     float z = zb + (za - zb) * j / (Deep - 1f), c = (front - z) / chord; int n = (s * Wide + i) * Deep + j; if (c <= 0f || lift <= 0f) { strong[n] = 0f; grain[n] = 0f; continue; }
                     // Slow: strong right behind the front edge, easing off to the rear one. Near the speed of sound: strong all the way to the shock.
                     float e = c + slow, soft = Rise(0f, 0.13f, e) * (1f - 0.52f * Rise(0.12f, 0.95f, e)) * (1f - Rise(0.86f, 1.12f, e)), stand = 0.70f + 0.24f * much, hard = Rise(0f, 0.22f, e) * (0.82f + 0.18f * e) * (1f - Rise(stand - 0.02f, stand + 0.05f, e)), press = soft + (hard - soft) * quick;
                     float line = Grain.At(x * 2.3f, z * 0.13f + t * 2.1f, mine + 3f), fine = Grain.At(x * 6.5f, z * 0.24f + t * 5.3f, mine + 9f);
-                    strong[n] = (0.75f + 2.9f * much) * lift * press * pulse * (0.86f + 0.20f * line + 0.08f * fine); grain[n] = (0.45f + 0.75f * line + 0.35f * fine) * (0.35f + 0.65f * Rise(0f, 0.38f, c));
+                    // The same damp and dry air as in the cloud near the speed of sound: patches, layers and small lumps drift back over the wing. Where it is dry
+                    // the layer thins out, tears open, or is gone for a moment. The harder the turn, the more of the dry air is still cooled enough.
+                    float w = way * x, side = w * air.Side.X + y * air.Side.Y + z * air.Side.Z, over = w * air.Over.X + y * air.Over.Y + z * air.Over.Z, high = w * air.Up.X + y * air.Up.Y + z * air.Up.Z, ahead = w * air.Ahead.X + y * air.Ahead.Y + z * air.Ahead.Z;
+                    float layer = Grain.At(side / 17f + own, high / 9f + air.Height % 880f / 55f, layerWay) - 0.5f, lump = Grain.At(side / 3.0f + own, over / 3.0f, lumpWay + ahead / 4.2f) - 0.5f, wisp = Grain.At(side / 1.1f, over / 1.1f + own, wispWay + ahead / 1.5f) - 0.5f;
+                    float damp = Math.Max(0f, Math.Min(1.1f, 0.70f + 0.17f * much + 0.70f * wet + 0.80f * layer + tear * (0.80f * lump + 0.62f * wisp)));
+                    strong[n] = (0.75f + 2.9f * much) * lift * press * pulse * damp * (0.86f + 0.20f * line + 0.08f * fine); grain[n] = (0.35f + 0.65f * Math.Min(1f, damp)) * (0.45f + 0.75f * line + 0.35f * fine) * (0.35f + 0.65f * Rise(0f, 0.38f, c));
                 }
             }
         }
@@ -115,7 +120,7 @@ namespace Debrief.Core
                         // The pressure comes back with the distance from the wing. Right on the skin the air is slowed down and warm.
                         float need = 1f; if (fine) need += 0.42f * (Grain.At(x * 0.95f + own, high * 1.5f - t * 0.8f, z * 0.42f + t * 1.7f) - 0.5f) + 0.30f * (Grain.At(x * 3.1f, high * 3.6f + own, z * 1.05f + t * 4.1f) - 0.5f);
                         float extra = power * (float)Math.Exp(-high / scale) - need;
-                        if (extra > 0f) { float p = grain[n] + (grain[n + 1] - grain[n]) * v, q = grain[m] + (grain[m + 1] - grain[m]) * v; sum += 2.7f * Math.Min(1f, extra * 1.35f) * (p + (q - p) * u) * Rise(0.01f, 0.10f, high) * (0.55f + 0.45f * sheet); }
+                        if (extra > 0f) { float p = grain[n] + (grain[n + 1] - grain[n]) * v, q = grain[m] + (grain[m + 1] - grain[m]) * v; sum += 1.75f * Math.Min(1f, extra * 1.35f) * (p + (q - p) * u) * Rise(0.01f, 0.10f, high) * (0.55f + 0.45f * sheet); }
                     }
                 }
             }
@@ -241,7 +246,7 @@ namespace Debrief.Core
                     // Droplets throw most light onward, so mist glows against the sun. Light that bounces around inside reaches deeper than straight light.
                     float glow = 0.47f * (0.62f + 0.38f * Math.Min(5f, 0.64f / (float)Math.Pow(1.36f - 1.2f * cos, 1.5f)));
                     // Seen from below, the wing hides what lies on it. Where exactly its skin is, is only known to a hand's breadth, so there nothing of the layer on top counts.
-                    var skin = eye + way * cut; bool under = cut < None && way.Y > 0f && Over(skin.X, skin.Y, skin.Z) < 0.45f;
+                    var skin = eye + way * cut; bool under = cut < None && way.Y > 0f && Over(skin.X, skin.Y, skin.Z) < 0.45f, hidden = Through(eye, way);
                     // A different start for every line, or all lines would have their steps at the same places.
                     float start = 52.9829189f * ((0.06711056f * x + 0.00583715f * y) % 1f); start -= (float)Math.Floor(start);
                     float ds = fine / len, step = coarse / len, s = a - start * step, r = 0f, gr = 0f, bl = 0f, left = 1f; int empty = 0; bool parted = false, dense = false; float fr = 0f, fg = 0f, fb = 0f, fl = 1f; int limit = 900; if ((b - a) / ds > 420f) { ds = (b - a) / 420f; step = ds * 3f; }
@@ -250,11 +255,11 @@ namespace Debrief.Core
                         float now = dense ? ds : step, to = s + now; if (!parted && to >= cut) to = cut; if (to > b) to = b; float mid = Math.Max(a, (s + to) * 0.5f), part = (to - Math.Max(s, a)) * len;
                         if (part > 0f)
                         {
-                            float px = eye.X + way.X * mid, py = eye.Y + way.Y * mid, pz = eye.Z + way.Z * mid, q = Thick(px, py, pz, true, under && !parted);
+                            float px = eye.X + way.X * mid, py = eye.Y + way.Y * mid, pz = eye.Z + way.Z * mid, q = Thick(px, py, pz, true, hidden || under && !parted);
                             if (q > 0f && !dense) { dense = true; empty = 0; s = Math.Max(s - step + ds, a - ds); if (parted && s < cut) s = cut; continue; }
                             if (q > 0f)
                             {
-                                empty = 0; Shaded(px, py, pz, out float ts, out float tu); float sun = glow * (0.58f * (float)Math.Exp(-0.9f * ts) + 0.28f * (float)Math.Exp(-0.30f * ts) + 0.14f * (float)Math.Exp(-0.09f * ts)), open = (float)Math.Exp(-0.55f * tu), sky = 0.34f + 0.44f * open, down = 0.34f * (1f - 0.6f * open), take = left * (1f - (float)Math.Exp(-q * part));
+                                empty = 0; Shaded(px, py, pz, out float ts, out float tu); float sun = glow * Lit(px, py, pz, g.ToSun) * (0.58f * (float)Math.Exp(-0.9f * ts) + 0.28f * (float)Math.Exp(-0.30f * ts) + 0.14f * (float)Math.Exp(-0.09f * ts)), open = (float)Math.Exp(-0.55f * tu), sky = 0.34f + 0.44f * open, down = 0.34f * (1f - 0.6f * open), take = left * (1f - (float)Math.Exp(-q * part));
                                 r += take * (g.Sun.X * sun + g.High.X * sky + g.Low.X * down); gr += take * (g.Sun.Y * sun + g.High.Y * sky + g.Low.Y * down); bl += take * (g.Sun.Z * sun + g.High.Z * sky + g.Low.Z * down); left -= take; if (left < 0.004f && !both[n]) break;
                             }
                             else if (dense && ++empty > 5) dense = false;
@@ -288,6 +293,25 @@ namespace Debrief.Core
             // Thin and even droplets near the sun split the light into faint colors.
             float play = 0.10f * Rise(0.80f, 0.97f, cos) * (1f - solid); if (play > 0.002f) { float w = solid * 5f + cos * 26f; r *= 1f + play * (float)Math.Sin(w); g *= 1f + play * (float)Math.Sin(w + 2.1f); b *= 1f + play * (float)Math.Sin(w + 4.2f); }
             paint[at] = Half(r); paint[at + 1] = Half(g); paint[at + 2] = Half(b); paint[at + 3] = Half(solid);
+        }
+        /// <summary>How much of a place on the wing's plane is wing, from 0 beside it to 1.</summary>
+        /// <param name="soft">Metres over which the edge fades.</param>
+        private float Wing(float x, float z, float soft)
+        {
+            float ax = Math.Abs(x); if (sheet <= 0f || ax >= x1) return 0f; float f = ax / x1 * (Wide - 1); int i = Math.Min(Wide - 2, (int)f); f -= i; float front = lead[i] + (lead[i + 1] - lead[i]) * f, back = trail[i] + (trail[i + 1] - trail[i]) * f;
+            return Rise(-soft, soft, Math.Min(front - z, z - back)) * Rise(0f, soft, x1 - 0.5f + soft - ax);
+        }
+        /// <summary>How much sun reaches a place in the layer on top of the wing. With the sun on the other side of the wing it lies in its shadow.</summary>
+        private float Lit(float x, float y, float z, Vec3 sun)
+        {
+            if (sheet <= 0f || sun.Y >= -0.01f) return 1f; float high = Over(x, y, z); if (high > 1e8f) return 1f; float far = Math.Max(0f, high) / -sun.Y, scale = tall[Math.Min(Wide - 1, (int)(Math.Abs(x) / x1 * (Wide - 1)))];
+            return 1f - 0.95f * Wing(x + sun.X * far, z + sun.Z * far, 0.12f + 0.06f * far) * (1f - Rise(2.2f, 5f, high / scale));
+        }
+        /// <summary>Whether a line of sight from below goes through the wing. What the aircraft's drawn parts leave open there, the wing's outline still closes.</summary>
+        private bool Through(Vec3 eye, Vec3 way)
+        {
+            if (sheet <= 0f || way.Y <= 1e-4f) return false; float level = floor[0]; for (int n = 0; n < 3; n++) { float d = (level - eye.Y) / way.Y; if (d <= 0f) return false; float x = eye.X + way.X * d, z = eye.Z + way.Z * d; if (n == 2) return Wing(x, z, 0.02f) > 0.5f; if (Math.Abs(x) >= x1) return false; level = floor[Math.Min(Wide - 1, (int)(Math.Abs(x) / x1 * (Wide - 1)))]; }
+            return false;
         }
         /// <summary>How far above the wing a place is, or a huge number when no wing is there.</summary>
         private float Over(float x, float y, float z) { float ax = Math.Abs(x); if (sheet <= 0f || ax >= x1) return 1e9f; float f = ax / x1 * (Wide - 1); int i = Math.Min(Wide - 2, (int)f); return y - (floor[i] + (floor[i + 1] - floor[i]) * (f - i)); }

@@ -29,7 +29,7 @@ namespace Debrief
         /// <summary>Whether Windows would not take the sound.</summary>
         public bool Silenced { get; private set; }
 
-        /// <param name="bits">Bits per second of the picture.</param>
+        /// <param name="width">0 for a file with nothing but sound.</param> <param name="bits">Bits per second of the picture.</param>
         public Mp4(string path, int width, int height, int fps, long bits, bool sound)
         {
             // Windows tells the kind of file by its ending, so that stays at the end while it is being written.
@@ -72,7 +72,7 @@ namespace Debrief
                 for (int i = 0; i < 8 && !started; i++)
                 {
                     // A film without sound is better than none. It says so in the end.
-                    if (i == 4) { if (!wanted) break; hasSound = false; }
+                    if (i == 4) { if (!wanted || width == 0) break; hasSound = false; }
                     try { Open(i % 2 == 1, i % 4 >= 2); Hardware = i % 2 == 1; Silenced = wanted && !hasSound; } catch (Exception e) when (!(e is DllNotFoundException)) { first = first ?? e; Story += "[" + i + "] " + e.Message + " "; Shut(); }
                 }
                 if (!started) throw first;
@@ -100,10 +100,13 @@ namespace Debrief
             {
                 Try(MFCreateAttributes(out how, 2), "the settings"); Number(how, Hard, hardware ? 1u : 0u); Number(how, Unhurried, 1u);
                 Try(MFCreateSinkWriterFromURL(part, IntPtr.Zero, how, out writer), "making the file");
+                if (width > 0)
+                {
                 Try(MFCreateMediaType(out to), "the video format"); Id(to, Major, VideoKind); Id(to, Sub, H264); Number(to, BitRate, (uint)Math.Min(bits, 400000000L)); if (!bare) Number(to, Profile, 100u); Shape(to, bare);
                 Try(Call<Add>(writer, 3)(writer, to, out video), "a picture of " + width + " x " + height);
                 Try(MFCreateMediaType(out from), "the picture format"); Id(from, Major, VideoKind); Id(from, Sub, Nv12); if (!bare) Number(from, Stride, (uint)width); Shape(from, bare);
                 Try(Call<Take>(writer, 4)(writer, video, from, IntPtr.Zero), "a picture of " + width + " x " + height + " at " + fps + " frames a second");
+                }
                 Free(ref to); Free(ref from);
                 if (hasSound)
                 {
@@ -131,7 +134,7 @@ namespace Debrief
             {
                 Try(MFCreateMemoryBuffer((uint)count, out buffer), "memory"); Try(Call<LockIt>(buffer, 3)(buffer, out var at, out _, out _), "memory"); Marshal.Copy(raw, 0, at, count); Try(Call<Plain>(buffer, 4)(buffer), "memory"); Try(Call<Int>(buffer, 6)(buffer, (uint)count), "memory");
                 Try(MFCreateSample(out sample), "memory"); Try(Call<Put>(sample, 42)(sample, buffer), "memory"); Try(Call<Long>(sample, 36)(sample, from), "the time"); Try(Call<Long>(sample, 38)(sample, to - from), "the time");
-                Try(Call<Hand>(writer, 6)(writer, stream, sample), stream == video ? "a picture" : "a piece of sound");
+                Try(Call<Hand>(writer, 6)(writer, stream, sample), width > 0 && stream == video ? "a picture" : "a piece of sound");
             }
             finally { Free(ref sample); Free(ref buffer); }
         }

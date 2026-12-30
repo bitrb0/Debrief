@@ -149,6 +149,8 @@ namespace Debrief.Core
         public const int Most = 24000;
         public Puff[] Of = new Puff[1024]; public int Count; private Puff[] next = new Puff[1024]; private float[] shade = new float[1024], far = new float[1024]; private int[] order = new int[1024];
         public Vec3[] Points = new Vec3[0]; public float[] U = new float[0], V = new float[0]; public Vec3[] Tint = new Vec3[0]; public float[] Solid = new float[0]; public int Squares { get; private set; }
+        /// <summary>Where the squares of every flame are, so that flames can move on without laying all the smoke anew.</summary>
+        public readonly List<(uint Seed, int From, int Many)> Fires = new List<(uint, int, int)>();
         /// <summary>How many puffs were split up by an aircraft in the last picture.</summary>
         public int Split { get; private set; }
 
@@ -254,7 +256,10 @@ namespace Debrief.Core
             {
                 for (int i = z * 128, end = Math.Min(Count, i + 128); i < end; i++) { var p = Of[i]; float x = Vec3.Dot(p.Pos, side), y = Vec3.Dot(p.Pos, other), d = Vec3.Dot(p.Pos, toSun), sum = 0f, earlier = -1f; anew[i] = true; if (!float.IsNaN(now)) { if (shadows.TryGetValue(p.Seed, out var was) && now >= was.T && now - was.T < 0.45f) { if (now - was.T < 0.024f) { shade[i] = was.Dark; anew[i] = false; continue; } earlier = was.Dark; } } for (int j = 0; j < m; j++) { float e = c[j] - d; if (e <= 0f) continue; float u = a[j] - x, v = b[j] - y, f = (u * u + v * v) * r[j]; if (f < 1f) { float near = e * e * r[j]; sum += q[j] * (1f - f) * (near < 1f ? near : 1f); } } shade[i] = 1f - (float)Math.Exp(-0.42f * sum); if (earlier >= 0f) shade[i] += (earlier - shade[i]) * 0.72f; }
             });
-            if (float.IsNaN(now)) return; if (shadows.Count > 80000) shadows.Clear(); for (int i = 0; i < Count; i++) if (anew[i]) shadows[Of[i].Seed] = (shade[i], now);
+            if (float.IsNaN(now)) return; 
+            // Only what is no longer there is forgotten. Forgetting everything meant working out all shadows anew again and again, just when there was most smoke.
+            if (shadows.Count > Math.Max(60000, 3 * Count)) { var gone = new List<uint>(); foreach (var k in shadows) if (now < k.Value.T || now - k.Value.T > 0.45f) gone.Add(k.Key); foreach (uint k in gone) shadows.Remove(k); }
+             for (int i = 0; i < Count; i++) if (anew[i]) shadows[Of[i].Seed] = (shade[i], now);
         }
 
         private int Flame(in Puff p, float dist, Vec3 right, Vec3 up, Vec3 fog, float haze, int squares)
@@ -276,28 +281,44 @@ namespace Debrief.Core
         public void Lay(Vec3 eye, float[] mean, Vec3 fog, float haze, Vec3 fire, Func<Vec3, float> floor)
         {
             if (order.Length < Count) { order = new int[Of.Length]; far = new float[Of.Length]; } for (int i = 0; i < Count; i++) { order[i] = i; far[i] = -Vec3.Distance(Of[i].Pos, eye); } Array.Sort(far, order, 0, Count);
-            int need = Count * 2 * 4; if (Points.Length < need) { Points = new Vec3[need]; U = new float[need]; V = new float[need]; Tint = new Vec3[need]; Solid = new float[need]; } int squares = 0;
+            int need = Count * 2 * 4; if (Points.Length < need) { Points = new Vec3[need]; U = new float[need]; V = new float[need]; Tint = new Vec3[need]; Solid = new float[need]; } int squares = 0; Fires.Clear();
+            // How many squares each puff needs is known at once. Then each has its own place, and all processor cores can lay them side by side. Only the few near the
+            // ground wait for the end, because the ground may only be asked for from here.
+            if (starts.Length < Count + 1) { starts = new int[Of.Length + 1]; } ground.Clear();
             for (int n = 0; n < Count; n++)
             {
-                var p = Of[order[n]]; if (p.Alpha < 0.004f || p.Size < 0.01f) continue; var to = p.Pos - eye; float dist = to.Length; if (dist < 0.3f) continue; to = to * (1f / dist); var right = Vec3.Cross(new Vec3(0, 1, 0), to); right = right.Length < 0.02f ? new Vec3(1, 0, 0) : right.Normalized; var up = Vec3.Cross(to, right);
-                if (p.Fire > 0f) { squares = Flame(p, dist, right, up, fog, haze, squares); continue; }
-                float half = p.Size * 0.62f, stage = Math.Min(1.999f, 2.1f * (float)Math.Pow(Math.Max(0f, Math.Min(1f, p.Age)), 0.85)), part = stage - (int)stage, near = Damp.Rise(0.15f, 1.1f, dist / Math.Max(0.3f, p.Size)), alpha = Math.Min(1f, p.Alpha) * near; int first = (int)stage, shape = (int)(p.Seed % Billow.Shapes); part = Damp.Rise(0.25f, 0.75f, part);
-                // A few steps of shadow are painted. How bright each puff is in the end lies in between, so that none jumps from one step to the next.
-                float dark = Math.Max(0f, Math.Min(Billow.Levels - 1.001f, shade[order[n]] * (Billow.Levels - 1))); int level = (int)(dark + 0.5f), under = (int)dark; float bright = Math.Max(1e-4f, mean[level]);
-                float gone = 1f - (float)Math.Exp(haze < 0f ? -(haze * dist) * (haze * dist) : -haze * dist); var color = p.Color * ((1f - gone) * (mean[under] + (mean[under + 1] - mean[under]) * (dark - under)) / bright) + fog * (gone / bright) + fire * (p.Glow / bright);
-                var longer = p.Long; float len = longer.Length; float lx = 0f, ly = 0f, much = 0f; if (len > 0f) { lx = Vec3.Dot(longer, right); ly = Vec3.Dot(longer, up); much = (float)Math.Sqrt(lx * lx + ly * ly); if (much > 1e-4f) { lx /= much; ly /= much; much = 0.5f * much / half; } else much = 0f; }
-                bool low = floor != null && floor(p.Pos) < p.Size * 1.2f;
-                for (int s = 0; s < 2; s++)
+                starts[n] = squares; ref readonly var p = ref Of[order[n]]; if (p.Alpha < 0.004f || p.Size < 0.01f || -far[n] < 0.3f) continue;
+                if (p.Fire > 0f) { int was = squares; float at = Math.Max(0f, Math.Min(Billow.Burns - 1.001f, p.Age * (Billow.Burns - 1))), half = Damp.Rise(0f, 1f, at - (int)at); squares += (1f - half < 0.01f ? 0 : 1) + (half < 0.01f ? 0 : 1); Fires.Add((p.Seed, was, squares - was)); continue; }
+                float stage = Math.Min(1.999f, 2.1f * (float)Math.Pow(Math.Max(0f, Math.Min(1f, p.Age)), 0.85)), part = Damp.Rise(0.25f, 0.75f, stage - (int)stage); squares += (1f - part < 0.01f ? 0 : 1) + (part < 0.01f ? 0 : 1); if (floor != null && floor(p.Pos) < p.Size * 1.2f) ground.Add(n);
+            }
+            starts[Count] = squares; int all = Count; Parallel.For(0, (all + 255) / 256, b => { for (int n = b * 256, end = Math.Min(all, n + 256); n < end; n++) if (starts[n + 1] > starts[n]) One(n, starts[n], eye, mean, fog, haze, fire, null); });
+            foreach (int n in ground) if (starts[n + 1] > starts[n]) One(n, starts[n], eye, mean, fog, haze, fire, floor);
+            Squares = squares;
+        }
+
+        private int[] starts = new int[1025]; private readonly List<int> ground = new List<int>();
+        /// <summary>Lays one puff.</summary>
+        /// <param name="floor">Only for a puff near the ground.</param>
+        private void One(int n, int squares, Vec3 eye, float[] mean, Vec3 fog, float haze, Vec3 fire, Func<Vec3, float> floor)
+        {
+            bool low = floor != null;
+            ref readonly var p = ref Of[order[n]]; var to = p.Pos - eye; float dist = to.Length; to = to * (1f / dist); var right = Vec3.Cross(new Vec3(0, 1, 0), to); right = right.Length < 0.02f ? new Vec3(1, 0, 0) : right.Normalized; var up = Vec3.Cross(to, right);
+            if (p.Fire > 0f) { Flame(p, dist, right, up, fog, haze, squares); return; }
+            float half = p.Size * 0.62f, stage = Math.Min(1.999f, 2.1f * (float)Math.Pow(Math.Max(0f, Math.Min(1f, p.Age)), 0.85)), part = stage - (int)stage, near = Damp.Rise(0.15f, 1.1f, dist / Math.Max(0.3f, p.Size)), alpha = Math.Min(1f, p.Alpha) * near; int first = (int)stage, shape = (int)(p.Seed % Billow.Shapes); part = Damp.Rise(0.25f, 0.75f, part);
+            // A few steps of shadow are painted. How bright each puff is in the end lies in between, so that none jumps from one step to the next.
+            float dark = Math.Max(0f, Math.Min(Billow.Levels - 1.001f, shade[order[n]] * (Billow.Levels - 1))); int level = (int)(dark + 0.5f), under = (int)dark; float bright = Math.Max(1e-4f, mean[level]);
+            float gone = 1f - (float)Math.Exp(haze < 0f ? -(haze * dist) * (haze * dist) : -haze * dist); var color = p.Color * ((1f - gone) * (mean[under] + (mean[under + 1] - mean[under]) * (dark - under)) / bright) + fog * (gone / bright) + fire * (p.Glow / bright);
+            var longer = p.Long; float len = longer.Length; float lx = 0f, ly = 0f, much = 0f; if (len > 0f) { lx = Vec3.Dot(longer, right); ly = Vec3.Dot(longer, up); much = (float)Math.Sqrt(lx * lx + ly * ly); if (much > 1e-4f) { lx /= much; ly /= much; much = 0.5f * much / half; } else much = 0f; }
+            
+            for (int s = 0; s < 2; s++)
+            {
+                float weight = s == 0 ? 1f - part : part; if (weight < 0.01f) continue; int cell = level * Billow.Shapes * Billow.Stages + (first + s) * Billow.Shapes + shape, o = squares++ * 4; if (first + s >= Billow.Stages) cell -= Billow.Shapes; float a = 1f - (float)Math.Pow(1f - Math.Min(0.995f, alpha), weight);
+                for (int k = 0; k < 4; k++)
                 {
-                    float weight = s == 0 ? 1f - part : part; if (weight < 0.01f) continue; int cell = level * Billow.Shapes * Billow.Stages + (first + s) * Billow.Shapes + shape, o = squares++ * 4; if (first + s >= Billow.Stages) cell -= Billow.Shapes; float a = 1f - (float)Math.Pow(1f - Math.Min(0.995f, alpha), weight);
-                    for (int k = 0; k < 4; k++)
-                    {
-                        float x = (k & 1) * 2 - 1, y = (k >> 1) * 2 - 1, d = x * lx + y * ly; float X = x + lx * d * much, Y = y + ly * d * much; var at = p.Pos + right * (X * half) + up * (Y * half); Points[o + k] = at; U[o + k] = (cell % Billow.Across + 0.5f + x * 0.497f) / Billow.Across; V[o + k] = (cell / Billow.Across + 0.5f + y * 0.497f) / Billow.Down; Tint[o + k] = color; Solid[o + k] = a;
-                        if (floor != null && low) { float h = floor(at); if (h < half * 0.5f) { Solid[o + k] = a * Damp.Rise(-half * 0.9f, half * 0.5f, h); } }
-                    }
+                    float x = (k & 1) * 2 - 1, y = (k >> 1) * 2 - 1, d = x * lx + y * ly; float X = x + lx * d * much, Y = y + ly * d * much; var at = p.Pos + right * (X * half) + up * (Y * half); Points[o + k] = at; U[o + k] = (cell % Billow.Across + 0.5f + x * 0.497f) / Billow.Across; V[o + k] = (cell / Billow.Across + 0.5f + y * 0.497f) / Billow.Down; Tint[o + k] = color; Solid[o + k] = a;
+                    if (floor != null && low) { float h = floor(at); if (h < half * 0.5f) { Solid[o + k] = a * Damp.Rise(-half * 0.9f, half * 0.5f, h); } }
                 }
             }
-            Squares = squares;
         }
     }
 }

@@ -47,9 +47,39 @@ namespace Debrief
         private readonly bool smoky = Settings.RenderSmoke.Value, fiery = Settings.RenderFlames.Value; /// <summary>For the test: the most flames in one picture.</summary>
         public int MostFlames; private int burning; private float hot = 1f;
 
+        /// <summary>For comparing: works everything out anew in every pass, as up to 0.15.2.</summary>
+        public static bool Always; public int Passes; public double Total;
+        private const float Holds = 0.0019f; private float laid = float.NaN, lensWas; private Vector3 eyeWas, wayWas; private readonly List<ParticleSystem> lit = new List<ParticleSystem>(); private readonly Dictionary<uint, Vec3> homes = new Dictionary<uint, Vec3>(), moved = new Dictionary<uint, Vec3>();
+
+        /// <summary>
+        /// Up to 32 passes make one picture, all within a few thousandths of a second. Smoke hangs in the air and does not change in that time, so it is
+        /// worked out a few times for every picture and stays where it is in between. What moves in between is the camera, and flames, which fly with what burns.
+        /// </summary>
         public void Show(Stir air, float t, Vector3 origin, Camera camera)
         {
-            var watch = System.Diagnostics.Stopwatch.StartNew(); smoke.Clear(); flames.Clear(); burning = 0; { var lamp = RenderSettings.sun; hot = Mathf.Max(0.55f, lamp != null && lamp.isActiveAndEnabled ? (lamp.color.linear * lamp.intensity).maxColorComponent : 0f); } rays = 0; var eye = camera.transform.position; float lens = Mathf.Tan(camera.fieldOfView * 0.5f * Mathf.Deg2Rad) / 0.577f; var use = new List<(float Far, ParticleSystem System, ParticleSystemRenderer Picture)>(); int systems = 0;
+            var watch = System.Diagnostics.Stopwatch.StartNew(); Passes++; var place = camera.transform; var eye = place.position - origin; float lens = camera.fieldOfView;
+            bool same = !Always && t >= laid && t - laid < Holds && (eye - eyeWas).sqrMagnitude < 9f && Vector3.Angle(place.forward, wayWas) < 2f && Mathf.Abs(lens - lensWas) < 0.03f * lens;
+            if (same) { if (shell.activeSelf) Onward(origin); } else { laid = t; eyeWas = eye; wayWas = place.forward; lensWas = lens; Renew(air, t, origin, camera); }
+            Total += watch.Elapsed.TotalMilliseconds;
+        }
+
+        /// <summary>The smoke stays, and only the flames move on.</summary>
+        private void Onward(Vector3 origin)
+        {
+            shell.transform.SetPositionAndRotation(origin, Quaternion.identity); if (lit.Count == 0) return; moved.Clear(); bool any = false;
+            foreach (var p in lit)
+            {
+                if (p == null) continue; int n = Read(p); var (turn, _) = Room3(p); uint salt = (uint)p.randomSeed * 31u + 11u;
+                for (int i = 0; i < n; i++) { uint seed = some[i].randomSeed * 2654435761u ^ salt; if (!homes.TryGetValue(seed, out var home)) continue; var off = U.V(turn.MultiplyPoint3x4(some[i].position) - origin) - home; float far = off.Length; if (far > 60f) continue; moved[seed] = off; any |= far > 0.01f; }
+            }
+            if (!any) return;
+            foreach (var (seed, from, many) in smoke.Fires) if (moved.TryGetValue(seed, out var off)) for (int i = from * 4, end = (from + many) * 4; i < end; i++) points[i] = U.V(smoke.Points[i] + off);
+            mesh.SetVertices(points, 0, smoke.Squares * 4, MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices);
+        }
+
+        private void Renew(Stir air, float t, Vector3 origin, Camera camera)
+        {
+            lit.Clear(); homes.Clear(); var watch = System.Diagnostics.Stopwatch.StartNew(); smoke.Clear(); flames.Clear(); burning = 0; { var lamp = RenderSettings.sun; hot = Mathf.Max(0.55f, lamp != null && lamp.isActiveAndEnabled ? (lamp.color.linear * lamp.intensity).maxColorComponent : 0f); } rays = 0; var eye = camera.transform.position; float lens = Mathf.Tan(camera.fieldOfView * 0.5f * Mathf.Deg2Rad) / 0.577f; var use = new List<(float Far, ParticleSystem System, ParticleSystemRenderer Picture)>(); int systems = 0;
             foreach (var p in UnityEngine.Object.FindObjectsByType<ParticleSystem>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
             {
                 if (p.particleCount == 0) continue; var r = p.GetComponent<ParticleSystemRenderer>(); if (r == null || !r.enabled || (camera.cullingMask & 1 << r.gameObject.layer) == 0 || r.forceRenderingOff && !hidden.Contains(r)) continue; bool flame = IsFlame(r) && r.renderMode != ParticleSystemRenderMode.Mesh; if (!flame && !(smoky && IsSmoke(r))) continue;
@@ -82,7 +112,7 @@ namespace Debrief
         private void Upload(Vector3 origin)
         {
             int n = smoke.Squares * 4; if (points.Length < n) { int room = Mathf.NextPowerOfTwo(n); points = new Vector3[room]; colors = new Color[room]; places = new Vector2[room]; faces = new int[room / 4 * 6]; for (int i = 0, v = 0, f = 0; i < room / 4; i++, v += 4) { faces[f++] = v; faces[f++] = v + 2; faces[f++] = v + 1; faces[f++] = v + 1; faces[f++] = v + 2; faces[f++] = v + 3; } }
-            for (int i = 0; i < n; i++) { var p = smoke.Points[i]; points[i] = new Vector3(p.X, p.Y, p.Z); var c = smoke.Tint[i]; colors[i] = new Color(c.X, c.Y, c.Z, smoke.Solid[i]); places[i] = new Vector2(smoke.U[i], smoke.V[i]); }
+            System.Threading.Tasks.Parallel.For(0, (n + 8191) / 8192, part => { for (int i = part * 8192, end = Math.Min(n, i + 8192); i < end; i++) { var p = smoke.Points[i]; points[i] = new Vector3(p.X, p.Y, p.Z); var c = smoke.Tint[i]; colors[i] = new Color(c.X, c.Y, c.Z, smoke.Solid[i]); places[i] = new Vector2(smoke.U[i], smoke.V[i]); } });
             mesh.Clear(); mesh.SetVertices(points, 0, n); mesh.SetColors(colors, 0, n); mesh.SetUVs(0, places, 0, n); mesh.SetTriangles(faces, 0, n / 4 * 6, 0, false); mesh.bounds = new Bounds(Vector3.zero, Vector3.one * 400000f); shell.transform.SetPositionAndRotation(origin, Quaternion.identity);
         }
 
@@ -115,13 +145,14 @@ namespace Debrief
         private void Light(ParticleSystem p, ParticleSystemRenderer r, float t, Vector3 origin)
         {
             int n = Read(p); var (turn, scale) = Room3(p); var m = r.sharedMaterial; float own = m.HasProperty("_BaseColor") ? m.GetColor("_BaseColor").a : 1f; uint salt = (uint)p.randomSeed * 31u + 11u; bool ball = !p.main.loop;   // one blow, not a fire that goes on burning
+            lit.Add(p);
             for (int i = 0; i < n; i++)
             {
                 ref var q = ref some[i]; Color c = q.GetCurrentColor(p); float size = q.GetCurrentSize(p) * scale; if (c.a < 0.004f || size < 0.02f) continue; float lives = Mathf.Max(0.05f, q.startLifetime), age = Mathf.Clamp(lives - q.remainingLifetime, 0f, lives), part = age / lives; uint seed = q.randomSeed * 2654435761u ^ salt; var at = U.V(turn.MultiplyPoint3x4(q.position) - origin); var flies = turn.MultiplyVector(q.velocity + q.animatedVelocity);
                 // Heat pulls a flame upwards. What flies fast is drawn out along its way instead.
                 var way = Vector3.up * (size * 0.35f) + Vector3.ClampMagnitude(flies * 0.10f, size * 0.9f); float flicker = 0.86f + 0.28f * Core.Grain.At(t * 5f + (seed & 255), (seed >> 8 & 255) * 0.37f, 1.3f); c = c.linear;
                 // The game paints a flame darker and darker until it is soot. Here it cools down as well.
-                float glow = hot * flicker * (0.62f + 0.38f * Mathf.Clamp01(Mathf.Max(c.r, Mathf.Max(c.g, c.b)))) * 1.9f; smoke.Add(new Puff { Pos = at, Size = size * 1.12f, Alpha = Mathf.Clamp(c.a * own * 1.15f, 0f, 0.97f), Age = part, Lives = lives, Left = t - age, Seed = seed, Fire = glow, Ball = ball, Long = U.V(way), Color = new Vec3(1f, 1f, 1f) }); burning++;
+                homes[seed] = at; float glow = hot * flicker * (0.62f + 0.38f * Mathf.Clamp01(Mathf.Max(c.r, Mathf.Max(c.g, c.b)))) * 1.9f; smoke.Add(new Puff { Pos = at, Size = size * 1.12f, Alpha = Mathf.Clamp(c.a * own * 1.15f, 0f, 0.97f), Age = part, Lives = lives, Left = t - age, Seed = seed, Fire = glow, Ball = ball, Long = U.V(way), Color = new Vec3(1f, 1f, 1f) }); burning++;
             }
         }
 

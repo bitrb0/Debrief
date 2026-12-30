@@ -388,6 +388,8 @@ namespace Debrief
             var r = new Rect(W / 2 - 480, viewH / 2 - 340, 960, 680);
             Panel(r, true);
             GUI.Label(new Rect(r.x + 24, r.y + 18, 500, 34), "Debrief", Skin.Big);
+            // Always the version that is running, from the plugin itself.
+            Write(new Rect(r.xMax - 174, r.yMax - 23, 160, 18), "Debrief " + Plugin.Version, new GUIStyle(small) { alignment = TextAnchor.MiddleRight }, Skin.Muted);
             if (Rendering) { DrawRenderSetup(r); return; }
             int turned = Tabs(new Rect(r.x + 150, r.y + 14, 420, 38), page, "Replays  (" + files.Count + ")", "Cinematics  (" + edits.Count + ")"); if (turned != page) { page = turned; message = ""; doomed = null; doomedEdit = null; renaming = null; editRenaming = null; }
             if (SignButton(new Rect(r.xMax - 56, r.y + 18, 32, 32), "cross")) { picker = false; GameBridge.RefreshCursor(); return; }

@@ -82,7 +82,7 @@ namespace Debrief
 
         public static void End()
         {
-            if (smog != null) { if (smog.Times > 0) Plugin.Log.LogInfo("Smoke of this video: " + Smoked + ", " + (smog.Took / smog.Times).ToString("0") + " ms each time, of which reading " + (smog.Reading / smog.Times).ToString("0") + ", wakes " + (smog.Winding / smog.Times).ToString("0") + ", shadows " + (smog.Shading / smog.Times).ToString("0") + "."); smog.Destroy(); smog = null; }
+            if (smog != null) { if (smog.Times > 0) Plugin.Log.LogInfo("Smoke of this video: " + Smoked + ", " + (smog.Took / smog.Times).ToString("0") + " ms each time, of which reading " + (smog.Reading / smog.Times).ToString("0") + ", wakes " + (smog.Winding / smog.Times).ToString("0") + ", shadows " + (smog.Shading / smog.Times).ToString("0") + "."); Plugin.Log.LogInfo("Smoke in each pass: " + (smog.Total / Math.Max(1, smog.Passes)).ToString("0.0") + " ms, " + smog.Passes + " passes, worked out " + smog.Times + " times."); Told += (Told == "" ? "" : "; ") + "smoke " + (smog.Total / Math.Max(1, smog.Passes)).ToString("0.0") + " ms in each pass, worked out " + smog.Times + " times in " + smog.Passes + " passes"; smog.Destroy(); smog = null; }
             On = false; Stirs = null; foreach (var c in clouds) c.Destroy(); clouds.Clear(); if (look != null) UnityEngine.Object.Destroy(look); look = null; Depth.Destroy(); puppets = null; outlines.Clear(); tries.Clear();
         }
 

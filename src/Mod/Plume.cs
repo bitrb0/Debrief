@@ -61,7 +61,11 @@ namespace Debrief
         /// <param name="attached">True for flames that stay with the aircraft, false for smoke that stays behind in the air.</param>
         /// <param name="carried">Smoke that leaves with the speed of the missile and is then slowed by the air.</param>
         public Plume(ParticleSystem source, Transform nozzle, Transform body, Transform air, Track track, float rate, bool attached, bool carried, Func<float, float, Puff> emit, bool swept = false, float gap = 0f)
-            : this(source, nozzle, body, air, track.At, track.Start, Mathf.Min(track.LastSample, track.End), track.Index, rate, attached, carried, emit, 0f, swept, gap) { }
+            : this(source, nozzle, body, air, track.At, track.Start, Mathf.Min(track.LastSample, track.End), track.Index, rate, attached, carried, emit, 0f, swept, gap) { flown = track.Kind == Core.UnitKind.Missile && !attached && !carried; }
+        /// <summary>Smoke of a missile's motor, which has to lie along the way that it flew.</summary>
+        private readonly bool flown;
+        /// <summary>For comparing in the test: blows that smoke along the body, as up to 0.15.2.</summary>
+        public static bool Bodily;
 
         /// <param name="path">Where the thing that smokes is at any moment.</param>
         /// <param name="lasts">The longest a puff lives, when that is longer than the effect itself says.</param>
@@ -168,6 +172,14 @@ namespace Debrief
                     // so a puff that kept its speed would be a thin line for as long as it lives.
                     const float stop = 0.2f; float slows = Mathf.Exp(-age / stop);
                     vel = puff.Out * (fast * slows); pos = puff.Pos + puff.Out * (fast * stop * (1f - slows));
+                    // A missile in a hard turn does not point the way it flies. Blown along its body, this smoke became a second trail beside the first one. So it goes back
+                    // along the flight path instead, to where the trail itself is: that is still carried along for a moment by the speed of the missile.
+                    float quick = puff.Vel.magnitude; if (flown && quick > 20f && !Bodily)
+                    {
+                        const float drift = 0.15f; float ahead = drift * (1f - Mathf.Exp(-age / drift)), back = fast * stop * (1f - slows) / quick, then = Mathf.Max(from, left - back - ahead); var p = path(then); var line = U.V(p.Pos) + U.Q(p.Rot) * Off(then) + U.V(p.Vel) * ahead;
+                        // What it was blown out before the missile had moved that far goes straight back from the start.
+                        line += puff.Out * ((then - (left - back - ahead)) * quick); pos = Vector3.Lerp(pos, line, Mathf.InverseLerp(20f, 80f, quick));
+                    }
                 }
                 float mixed = 0f; if (!attached && Filming.Stirs != null && !(isSmoke && Filming.Smokes)) { pos += U.V(Filming.Stirs.Moved(U.V(pos), left, t, out mixed)); }
                 float shade = chance2 * (colors.Length - 1); int hue = Mathf.Min((int)shade, colors.Length - 2);

@@ -58,7 +58,7 @@ namespace Debrief
         private readonly Dictionary<Track, bool> outrun = new Dictionary<Track, bool>();   // whether a unit is ahead of its own sound
         private readonly AudioClip boom = GameBridge.SonicBoom; private AudioSource thunder;
         private readonly float[] filterBefore;
-        private Vector3 lastEar;
+        private Vector3 lastEar, earWas;
         private readonly Puppets puppets; private readonly Recording rec; private readonly Effects effects;
         private readonly UnityEngine.Audio.AudioMixerGroup mixer;
         private float last = float.NaN;
@@ -188,9 +188,10 @@ namespace Debrief
             inside = seat; Hear(seat != null ? 1 : nose ? 2 : 0);
             float volume = muted ? 0f : Settings.Volume.Value, dt = t - last;
             bool quiet = volume < 0.01f || pace <= 0f || pace > 4.1f, jumped = !(dt >= 0f && dt < 0.5f);
-            Vector3 earSpeed = dt > 1e-4f && !jumped ? (ear - origin - lastEar) / dt : Vector3.zero; lastEar = ear - origin;
+            // Two pictures can fall on the same moment. Nothing has stopped then, and speeds are what they were.
+            bool still = dt >= 0f && dt <= 1e-4f && pace > 0f; Vector3 earSpeed = still ? earWas : dt > 1e-4f && !jumped ? (ear - origin - lastEar) / dt : Vector3.zero; if (!still) lastEar = ear - origin; earWas = earSpeed;
             // A cut to another camera is no movement either, and nobody hears the boom of something they were not watching.
-            if (earSpeed.magnitude > 3000f) { cutAt = Pulse.Now; earSpeed = Vector3.zero; outrun.Clear(); }
+            if (earSpeed.magnitude > 3000f) { cutAt = Pulse.Now; earSpeed = earWas = Vector3.zero; outrun.Clear(); }
             if (jumped) { heard.Clear(); outrun.Clear(); cutAt = Pulse.Now; }
             foreach (var v in voices) v.Used = false; Hold(pace, dt, jumped);
             if (!quiet)
@@ -209,7 +210,7 @@ namespace Debrief
                 for (int i = 0; i < near.Count && i < Units; i++) Play(near[i].Value, near[i].Key, t, dt, jumped, pace, volume, origin, ear, earSpeed);
                 for (int i = 0; i < humming.Count && i < Others; i++) Play(humming[i].Value, humming[i].Key, t, dt, jumped, pace, volume, origin, ear, earSpeed);
                 Cost.Was("engines"); Choose(t, dt, jumped, volume); Cost.Was("choice");
-                range.Clear(); foreach (var r in ranges) range[r.Key] = r.Value;
+                if (!still) { range.Clear(); foreach (var r in ranges) range[r.Key] = r.Value; }
                 if (!jumped) Bang(t, pace, volume, origin, ear); Cost.Was("bangs");
             }
             else { range.Clear(); near.Clear(); }
@@ -328,7 +329,7 @@ namespace Debrief
             ranges[k] = distance;
             // Sound from something coming closer is higher. A camera cut is not movement.
             float closing = !jumped && dt > 1e-4f && range.TryGetValue(k, out float before) ? (before - distance) / dt : 0f;
-            if (Mathf.Abs(closing) > 1200f) closing = 0f;
+            if (Mathf.Abs(closing) > 1200f) closing = 0f; if (!jumped && dt >= 0f && dt <= 1e-4f && nearing.TryGetValue(k, out float same)) closing = same;
             var p = k.At(t); Vector3 at = U.V(p.Pos) + origin;
             // Measured from one picture to the next it trembles, and so would the pitch of every engine.
             if (nearing.TryGetValue(k, out float had) && !jumped && Mathf.Abs(closing - had) < 150f) closing = Mathf.Lerp(had, closing, 1f - Mathf.Exp(-Pulse.Delta * 9f)); nearing[k] = closing;

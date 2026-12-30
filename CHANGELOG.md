@@ -6,7 +6,8 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 
 | Version | Date (US Eastern) | Recording format | Main change | Result in the game |
 | --- | --- | --- | --- | --- |
-| 0.15.2 | 30 Dec 2026 | 12 | The editor stays at the end of a new shot, speed scale for the free camera, scorched ground at crashes | Short automatic game tests: no errors, full HUD and breathing in a Nose camera video, scorched ground at a crash. Only the time estimate for very short videos was wrong |
+| 0.15.3 | 30 Dec 2026 | 12 | Long videos are saved in pieces and can go on after a crash, much less work for smoke, wing vapor that breaks up and is shaded | See the test report of this version |
+| 0.15.2 | 30 Dec 2026 | 12 | The editor stays at the end of a new shot, speed scale for the free camera, scorched ground at crashes | Automatic tests without errors. The first long video crashed inside the game engine after 7 hours; all of its pictures could be rescued. Missiles in hard turns had two smoke trails, and vapor over the wings was too bright in shadow |
 | 0.15.1 | 29 Dec 2026 | 12 | The Q-4D opens its wings | Played with in multiplayer, no errors. Renaming in the editor and the place of the scrub bar needed a fix |
 | 0.15.0 | 29 Dec 2026 | 12 | A new editor above the main timeline: record while switching cameras, film strip, first draft | Not tested in the game yet |
 | 0.14.2 | 29 Dec 2026 | 12 | No dark line around aircraft that roll in their own vapor | Automated test only: 205 checks passed, 14 failed. A thin dark line was still there, and a crash camera lost the wreck |
@@ -49,6 +50,15 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 **Sharing recordings:** a version opens its own recording format and all older ones, but not newer ones. Everyone watching a recording should have the version that made it, or a later one.
 
 ## Versions
+
+### 0.15.3
+- Smoke in videos: worked out a few times for every picture and no longer for each of up to 32 passes. In between only flames move on. The way smoke is made and looks is the same.
+- Smoke in videos: shadows are remembered properly when there is a lot of smoke.
+- Long videos are saved every 10 minutes ("SaveEvery" in the settings file). After a crash or Stop, the Render window of the same cinematic offers to continue. The pieces are joined without encoding them again.
+- Missiles have one smoke trail in hard turns. The smoke of the motor used to be blown along the body of the missile and not along its path.
+- Vapor over the wings: a little thinner, in the shadow of the wing when the sun is behind it, never visible through the wing from below, and with the damp and dry patches, flicker and breakup of the Mach cones.
+- Sound of videos: time moved in small jerks while the sound was recorded, which made the pitch of things flying past tremble.
+- The main menu shows the running version in its corner.
 
 ### 0.15.2
 Recordings and cinematics keep their format.
