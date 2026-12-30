@@ -7,7 +7,7 @@
     <Nullable>disable</Nullable>
     <AssemblyName>Debrief</AssemblyName>
     <RootNamespace>Debrief</RootNamespace>
-    <Version>0.15.1</Version>
+    <Version>0.15.2</Version>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <DebugType>embedded</DebugType>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>

@@ -154,7 +154,7 @@ namespace Debrief
             if (taking == null)
             {
                 var next = new Rect(x, top, NextWide - 10f, FilmHigh); Spots["Next shot"] = new Rect(r.x + next.x, r.y + next.y, next.width, next.height);
-                if (GUI.Button(next, "", Skin.Button)) { GUIUtility.keyboardControl = 0; GUI.EndGroup(); ToRecording(); if (rolling) return; picked = n - 1; Tip("Find the next moment, then press Record or Add this moment."); return; }
+                if (GUI.Button(next, "", Skin.Button)) { GUIUtility.keyboardControl = 0; GUI.EndGroup(); ToRecording(); if (rolling) return; picked = n - 1; if (n > 0) Jump(edit.Shots[n - 1].To); playing = false; Tip("This is where your last shot ends. Go on from here or find another moment, then press Record or Add this moment."); return; }
                 Sign(new Rect(next.x + 22f, next.y, 24f, next.height), "plus", 18, accent); Write(new Rect(next.x + 52f, next.y + FilmHigh / 2f - 12f, 100f, 24f), "Next shot", text, Color.white);
             }
             if (hauling && Painting) Fill(new Rect(overX - 2f, 4f, 4f, FilmHigh + 14f), Skin.Accent);

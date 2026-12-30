@@ -25,7 +25,7 @@ namespace Debrief
         private bool MouseOnPanel { get { var m = Mouse; foreach (var r in covered) if (r.Contains(m)) return true; return false; } }
 
         /// <summary>Whether the controls and the cursor show. In a clean picture both are only there while they are used.</summary>
-        private bool Stirred => panels && (!Film || Typing || setup || lookOpen || map || following || scrubbing || stripping || ends != 0 || hauled >= 0 || editing && !(rolling && playing) || Finished) || Active && !begun || Pulse.Now - mouseMovedAt < 2.5f;
+        private bool Stirred => panels && (!Film || Typing || setup || lookOpen || map || following || scrubbing || stripping || ends != 0 || hauled >= 0 || editing && !(rolling && playing) || Finished) || Active && !begun || Pulse.Now - mouseMovedAt < 2.5f || PaceFresh;
 
         private void OnGUI()
         {
@@ -41,7 +41,7 @@ namespace Debrief
             coveredNext.Clear(); var skin = GUI.skin; GUI.skin = Skin.Own;
             try
             {
-                if (Active && run != null) { Glaze(); DrawRun(); return; }
+                if (Active && run != null) { if (run.Step == Phase.Sound && run.Glass) DrawHud(); Glaze(); DrawRun(); return; }
                 if (Active && !picker && !photographing) DrawHud();
                 if (menu) DrawMenuButton(); else if (Covered) DrawCover();
                 else if (picker) DrawPicker();
@@ -67,6 +67,7 @@ namespace Debrief
                         Shape(note, Skin.Panel); GUI.Label(note, message, Skin.Middle);
                     }
                 }
+                if (Active && !picker && !Covered && !Rendering && !photographing && PaceFresh) DrawPaceNote();
                 if (Active && !panels && !Covered && Pulse.Now - hidAt < 3f) { var note = new Rect(W / 2 - 190, viewH - 70, 380, 34); Shape(note, Skin.Panel); GUI.Label(note, "The buttons are hidden. H brings them back.", Skin.Middle); }
             }
             catch (ExitGUIException) { throw; }
@@ -197,7 +198,7 @@ namespace Debrief
         /// <summary>A slim slider between the picture and the numbers. Up is closer.</summary>
         private void DrawZoom()
         {
-            if (map || setup) return;
+            if (map || setup) return; if (rig.Flown) { DrawPace(); return; }
             var r = new Rect(Film ? W - 56 : 1492, viewH / 2 - 180, 40, 360);
             if (!Film && Settings.FoldZoom.Value) { r = new Rect(r.x, viewH / 2 - 20, 40, 40); Panel(r); if (Press(r, "", Skin.None)) Settings.FoldZoom.Value = false; Sign(r, "plus", 14, accent); return; }
             Panel(r); if (!Film) { var ear = new Rect(r.x, r.yMax + 4, 40, 28); Panel(ear); if (FoldButton(ear, Settings.FoldZoom)) return; }
@@ -211,6 +212,28 @@ namespace Debrief
             Fill(new Rect(track.center.x - 7, a - 1, 14, 2), Skin.Muted);
             float to = GUI.VerticalSlider(track, now, near, far, Skin.None, Skin.Thumb);
             if (Mathf.Abs(to - now) > 0.002f) rig.Zoom = Mathf.Pow(2f, Mathf.Abs(to) < 0.15f ? 0f : to);
+        }
+
+        // ---- how fast the free camera flies ----
+
+        /// <summary>The wheel has just changed the speed.</summary>
+        private bool PaceFresh => rig.Flown && !rolling && Pulse.Now - rig.PacedAt < 2f;
+        private string PaceText => rig.Pace < 10f ? rig.Pace.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " m/s" : rig.Pace < 1000f ? rig.Pace.ToString("0") + " m/s" : (rig.Pace / 1000f).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " km/s";
+        /// <summary>Stands where the zoom is for the other cameras: slow at the bottom and fast at the top. It can be dragged.</summary>
+        private void DrawPace()
+        {
+            var r = new Rect(Film ? W - 56 : 1492, viewH / 2 - 180, 40, 360); Panel(r); var (slow, fast) = rig.PaceEnds; float low = Mathf.Log(slow, 2f), high = Mathf.Log(fast, 2f), now = Mathf.Log(rig.Pace, 2f);
+            if (SignButton(new Rect(r.x + 5, r.y + 5, 30, 30), "plus")) rig.Pace *= 1.25f; if (SignButton(new Rect(r.x + 5, r.yMax - 35, 30, 30), "minus")) rig.Pace /= 1.25f;
+            var track = new Rect(r.x + 12, r.y + 44, 16, r.height - 88); float b = Mathf.Lerp(track.yMax - 8, track.y + 8, Mathf.InverseLerp(low, high, now));
+            Shape(new Rect(track.center.x - 2, track.y, 4, track.height), Skin.Track, Skin.Edge); if (track.yMax - b > 6) Shape(new Rect(track.center.x - 2, b, 4, track.yMax - b), Skin.Track, accent);
+            float to = GUI.VerticalSlider(track, now, high, low, Skin.None, Skin.Thumb); if (Mathf.Abs(to - now) > 0.002f) rig.Pace = Mathf.Pow(2f, to);
+            var tag = new Rect(r.x - 104, r.y + 160, 98, 40); Panel(tag); Write(new Rect(tag.x, tag.y, tag.width, 39), PaceText, Skin.Middle, Color.white);
+        }
+        /// <summary>In the middle of the picture while the wheel turns, because there the eyes are.</summary>
+        private void DrawPaceNote()
+        {
+            var r = new Rect(W / 2 - 150, viewH / 2 + 70, 300, 58); Shape(r, Skin.Panel); var (slow, fast) = rig.PaceEnds; float part = Mathf.InverseLerp(Mathf.Log(slow, 2f), Mathf.Log(fast, 2f), Mathf.Log(rig.Pace, 2f));
+            Write(new Rect(r.x, r.y + 6, r.width, 26), "Camera speed   " + PaceText, Skin.Middle, Color.white); var bar = new Rect(r.x + 20, r.y + 40, r.width - 40, 6); Shape(bar, Skin.Track, Skin.Edge); if (part > 0.02f) Shape(new Rect(bar.x, bar.y, bar.width * part, bar.height), Skin.Track, accent);
         }
 
         // ---- folding panels away, in Tactical ----

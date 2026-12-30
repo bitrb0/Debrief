@@ -14,7 +14,7 @@ namespace Debrief
         /// <summary>Keeps whatever the player is in the middle of. Nothing has to be confirmed.</summary>
         private void Settle() { if (seeking == 1) KeepView(); else if (seeking == 2) KeepMove(false); }
         private void ToRecording() { Settle(); sheet = Sheet.None; if (!rolling) return; Leaves(); message = ""; }
-        private void ToFilm() { StopTaking(); sheet = Sheet.None; if (edit.Shots.Count == 0) { Tip("Your film is still empty. Record a shot first."); return; } Pick(Mathf.Clamp(picked, 0, edit.Shots.Count - 1)); }
+        private void ToFilm() { bool took = taking != null; StopTaking(); if (took && InFilm) return; sheet = Sheet.None; if (edit.Shots.Count == 0) { Tip("Your film is still empty. Record a shot first."); return; } Pick(Mathf.Clamp(picked, 0, edit.Shots.Count - 1)); }
         private void Open(Sheet what)
         {
             if (sheet == what) { Settle(); sheet = Sheet.None; return; }
@@ -47,7 +47,8 @@ namespace Debrief
         private void StopTaking()
         {
             if (taking == null) return; playing = false; EndTaking(time); if (tookShots == 0) { Tip("That was too short for a shot. Let it run for a moment."); return; }
-            picked = takingAt - 1; Changed(); Pick(picked); Tip(tookShots == 1 ? "Shot " + takingAt + " is in your film." : tookShots + " shots are in your film."); if (undo.Count > 0) redo.Clear();
+            // The picture stays on the last moment of it, so that the next shot can go on from there.
+            picked = takingAt - 1; Changed(); Pick(picked, 1f); Tip(tookShots == 1 ? "Shot " + takingAt + " is in your film." : tookShots + " shots are in your film."); if (undo.Count > 0) redo.Clear();
         }
         /// <summary>Every frame while a shot is recorded. Another camera, another aircraft or a jump in time ends one shot and begins the next.</summary>
         private void Take()

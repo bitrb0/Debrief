@@ -23,7 +23,7 @@ namespace Debrief
         {
             public Phase Step; public string File = "", Trouble = "", Note = ""; public int W, H, Fps, Passes; public double Length; public long Pictures; public Shutter Shutter; public Grade Grade; public bool Sound, Glass, Fades, FromMenu;
             public SoundTape Tape; public Microphone Ear; public AudioListener Ears; public Camera Desk; public Mp4 Mp4; public Lab Lab; public Darkroom Room; public RenderTexture Raw, Film, Small, Pane; public Camera Main, Second; public RenderTexture MainWas, SecondWas;
-            public long Picture; public int Pass, Asked, Got, Ready; public double Shown; public bool Armed, ArmedGlass, Turned; public float Began, StepBegan, FirstAt; public int Warm;
+            public long Picture, Panes; public int Pass, Asked, Got, Ready; public double Shown; public bool Armed, ArmedGlass, Turned; public float Began, StepBegan, FirstAt; public int Warm;
             public int Sync, Rate; public bool Background; public readonly List<(Texture Of, float Was)> Sharp = new List<(Texture, float)>(); public readonly List<Behaviour> Quiet = new List<Behaviour>(); public readonly List<AudioSource> Bypassed = new List<AudioSource>(); public object Smooth; public float Exposure, Speed; public float LoudWas;
         }
         private Run run; private bool renderWaiting, renderMenu; private EditFile renderOf;
@@ -145,7 +145,7 @@ namespace Debrief
         /// <summary>Called at the start of every frame. Sets the second of the film that this frame shows.</summary>
         private void Develop()
         {
-            var j = run; QualitySettings.vSyncCount = 0; Application.targetFrameRate = -1; j.Armed = j.ArmedGlass = false; reverse = false; director = false; rolling = true; only = -1; if (edit == null) throw new Exception("the cinematic is gone");
+            var j = run; QualitySettings.vSyncCount = 0; Application.targetFrameRate = -1; j.Armed = j.ArmedGlass = Seeker.Due = false; reverse = false; director = false; rolling = true; only = -1; if (edit == null) throw new Exception("the cinematic is gone");
             if (j.Step == Phase.Pictures || j.Step == Phase.Closing) { if (j.Lab.Error != null) { End("The video could not be made: " + j.Lab.Error.Split('\n')[0], j.Lab.Error); return; } }
             switch (j.Step)
             {
@@ -169,7 +169,7 @@ namespace Debrief
                         // When the pictures come faster than they can be put together, this frame only waits.
                         if (j.Picture >= j.Pictures || j.Lab.Waiting > 14 || j.Asked - j.Got > 6) { Pulse.Step(0f); if (j.Picture >= j.Pictures && j.Lab.Over) { j.Mp4.Finish(); To(Phase.Closing); } return; }
                         Pulse.Step(j.Warm == 0 ? 0f : (float)Math.Max(0.0, at - j.Shown)); j.Shown = at; roll = (float)at; CameraRig.Exposing = j.Picture; j.Warm++; if (j.Warm <= 4) return; if (j.Warm == 5) j.FirstAt = Time.realtimeSinceStartup;
-                        j.Armed = true; j.ArmedGlass = j.Glass && j.Pass == 0; return;
+                        j.Armed = true; j.ArmedGlass = j.Glass && j.Pass == 0; Seeker.Due = j.Pass == 0; return;
                     }
                 case Phase.Closing:
                     playing = false; Pulse.Step(0f); if (!j.Mp4.Done) { if (Time.realtimeSinceStartup - j.StepBegan > 120f) End("Windows did not finish the video file.", "no answer from the encoder for two minutes"); return; }
@@ -177,7 +177,7 @@ namespace Debrief
                     { double took = Time.realtimeSinceStartup - j.FirstAt, each = took / Math.Max(1.0, j.Pictures * (double)j.Passes); double extra = 0.03 * (j.H / 1080.0) * (j.H / 1080.0); float fresh = Mathf.Clamp((float)(took / (j.Pictures * (double)j.Passes) - 0.004 * (j.H / 1080.0) * (j.H / 1080.0) - extra / j.Passes), 0.004f, 2f), old = Settings.RenderPass.Value;
                     // One film is quicker than another, so the next guess leans on both.
                     Settings.RenderPass.Value = old > 0f ? Mathf.Sqrt(fresh * old) : fresh;
-                    Plugin.Log.LogInfo("Video finished: " + j.File + ", " + j.Pictures + " pictures, " + (each * 1000.0).ToString("0.0") + " ms for each pass, " + (Time.realtimeSinceStartup - j.Began).ToString("0") + " s in all, encoder " + (j.Mp4.Hardware ? "graphics card" : "processor") + ". " + j.Mp4.Story); }
+                    Plugin.Log.LogInfo("Video finished: " + j.File + ", " + j.Pictures + " pictures, " + (each * 1000.0).ToString("0.0") + " ms for each pass, " + (Time.realtimeSinceStartup - j.Began).ToString("0") + " s in all, instruments in " + j.Panes + " pictures, encoder " + (j.Mp4.Hardware ? "graphics card" : "processor") + ". " + j.Mp4.Story); }
                     if (j.Mp4.Silenced) j.Note = "It has no sound, because Windows would not take it."; End(null, null); return;
             }
         }
@@ -251,11 +251,13 @@ namespace Debrief
             try
             {
                 if (j.Step == Phase.Test && !j.Turned) { j.Turned = true; Trial(j); return; }
-                if (!j.ArmedGlass || !Settings.Hud.Value && !Lost(out _) || !InCockpit && !GunCamera && !Lost(out _)) return;
-                foreach (bool white in new[] { false, true }) { RenderTexture.active = j.Pane; GL.Clear(true, true, white ? Color.white : Color.black); DrawHud(); long no = j.Lab.Number(); var lab = j.Lab; bool w = white; RenderTexture.active = was; var copy = RenderTexture.GetTemporary(j.Pane.descriptor); Graphics.CopyTexture(j.Pane, copy); Fetch(j, copy, b => { lab.Glass(no, b, w); }); borrowed.Add((copy, Time.frameCount)); }
+                if (!j.ArmedGlass || !InCockpit && rig.Kind != CameraKind.Nose) return; j.Panes++;
+                foreach (bool white in new[] { false, true }) { RenderTexture.active = j.Pane; GL.Clear(true, true, white ? Color.white : Color.black); same = white; DrawHud(); same = false; long no = j.Lab.Number(); var lab = j.Lab; bool w = white; RenderTexture.active = was; var copy = RenderTexture.GetTemporary(j.Pane.descriptor); Graphics.CopyTexture(j.Pane, copy); Fetch(j, copy, b => { lab.Glass(no, b, w); }); borrowed.Add((copy, Time.frameCount)); }
             }
-            finally { RenderTexture.active = was; for (int i = borrowed.Count - 1; i >= 0; i--) if (Time.frameCount - borrowed[i].Since > 8) { RenderTexture.ReleaseTemporary(borrowed[i].Of); borrowed.RemoveAt(i); } }
+            finally { same = false; RenderTexture.active = was; for (int i = borrowed.Count - 1; i >= 0; i--) if (Time.frameCount - borrowed[i].Since > 8) { RenderTexture.ReleaseTemporary(borrowed[i].Of); borrowed.RemoveAt(i); } }
         }
+        /// <summary>The second of the two drawings, which has to show exactly what the first one did.</summary>
+        private bool same;
         private readonly List<(RenderTexture Of, int Since)> borrowed = new List<(RenderTexture, int)>();
         /// <summary>Lines are drawn upside down compared with letters when the target is not the screen. Found out by trying.</summary>
         private bool inkFlips;

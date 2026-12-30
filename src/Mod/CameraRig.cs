@@ -131,6 +131,14 @@ namespace Debrief
         /// <summary>The free camera at one place, looking at another.</summary>
         public void Stand(Vector3 place, Vector3 look) { Position = place; Rotation = Quaternion.LookRotation(look - place); StartFree(); freeLens = 50f; }
 
+        /// <summary>The player flies the camera with the keys, so it has a speed.</summary>
+        public bool Flown => strike == null && (Kind == CameraKind.Free || Kind == CameraKind.Mount && float.IsNaN(ShotFrom));
+        /// <summary>Metres per second.</summary>
+        public float Pace { get => Kind == CameraKind.Mount ? mountPace : speed; set { var (slow, fast) = PaceEnds; value = Mathf.Clamp(value, slow, fast); if (Kind == CameraKind.Mount) mountPace = value; else speed = value; PacedAt = Pulse.Now; } }
+        public (float Slow, float Fast) PaceEnds => Kind == CameraKind.Mount ? (0.1f, 100f) : (2f, 5000f);
+        /// <summary>When it was changed last.</summary>
+        public float PacedAt { get; private set; } = -99f;
+
         /// <summary>Mouse and keys. Runs on real time, so it works while the replay is paused.</summary>
         public void Input(float dt, bool mouseFree, bool looking)
         {
@@ -143,7 +151,7 @@ namespace Debrief
             if (Kind == CameraKind.Mount)
             {
                 mountTurn = Quaternion.AngleAxis(dx, Vector3.up) * mountTurn * Quaternion.AngleAxis(-dy, Vector3.right); mountTurn.Normalize();
-                if (UnityEngine.Input.GetKey(KeyCode.LeftControl)) mountLens = Mathf.Clamp(mountLens * Mathf.Pow(0.9f, wheel), 5f, 100f); else mountPace = Mathf.Clamp(mountPace * Mathf.Pow(1.25f, wheel), 0.1f, 100f);
+                if (UnityEngine.Input.GetKey(KeyCode.LeftControl)) mountLens = Mathf.Clamp(mountLens * Mathf.Pow(0.9f, wheel), 5f, 100f); else if (wheel != 0f) Pace *= Mathf.Pow(1.25f, wheel);
                 var step = new Vector3(Axis(KeyCode.D, KeyCode.A), Axis(KeyCode.E, KeyCode.Q), Axis(KeyCode.W, KeyCode.S));
                 mountAt = Vector3.ClampMagnitude(mountAt + mountTurn * step * mountPace * (UnityEngine.Input.GetKey(KeyCode.LeftShift) ? 4f : 1f) * dt, 600f); return;
             }
@@ -158,7 +166,7 @@ namespace Debrief
             }
             freeYaw += dx; freePitch = Mathf.Clamp(freePitch - dy, -89f, 89f);
             if (UnityEngine.Input.GetKey(KeyCode.LeftControl)) freeLens = Mathf.Clamp(freeLens * Mathf.Pow(0.9f, wheel), 5f, 90f);
-            else speed = Mathf.Clamp(speed * Mathf.Pow(1.25f, wheel), 2f, 5000f);
+            else if (wheel != 0f) Pace *= Mathf.Pow(1.25f, wheel);
             var move = new Vector3(Axis(KeyCode.D, KeyCode.A), Axis(KeyCode.E, KeyCode.Q), Axis(KeyCode.W, KeyCode.S));
             Rotation = Quaternion.Euler(freePitch, freeYaw, 0);
             Position += Rotation * move * speed * (UnityEngine.Input.GetKey(KeyCode.LeftShift) ? 4f : 1f) * dt;

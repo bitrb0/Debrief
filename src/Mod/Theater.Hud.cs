@@ -239,6 +239,7 @@ namespace Debrief
         private int looks; private readonly List<Vector2> named = new List<Vector2>();
         private bool Tracked(Track k, Track u)
         {
+            if (same) return tracked.TryGetValue(u, out var first) && first.By == k && first.Seen;
             if (tracked.TryGetValue(u, out var was) && was.By == k && Mathf.Abs(time - was.At) < 0.8f || looks++ > 6) return was.By == k && was.Seen;
             var origin = GameBridge.Origin; Vector3 there = U.V(u.At(time).Pos) + Vector3.up * 2f;
             bool Clear(Track from) { var here = U.V(from.At(time).Pos) + Vector3.up * 2f; return !Physics.Linecast(here + origin, there + origin, GameBridge.GroundLayers, QueryTriggerInteraction.Ignore); }

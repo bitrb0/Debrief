@@ -223,7 +223,7 @@ namespace Debrief
         private void AddShot()
         {
             Settle(); var s = Now(); if (!director) { s.To = Mathf.Min(rec.Duration, time + 8f); if (s.To - s.From < 1f) s.From = Mathf.Max(0f, s.To - 8f); s.PlanFrom = s.From; s.PlanTo = s.To; } if (rolling && rolled >= 0) s = edit.Shots[rolled].Copy();
-            Before(); int at = picked >= 0 && picked < edit.Shots.Count ? picked + 1 : edit.Shots.Count; edit.Shots.Insert(at, s); Pick(at); Changed(); Tip("Added as shot " + (at + 1) + ", " + Exact(s.Length) + " long. Drag its colored ends to change that.");
+            Before(); int at = picked >= 0 && picked < edit.Shots.Count ? picked + 1 : edit.Shots.Count; edit.Shots.Insert(at, s); Pick(at, 1f); Changed(); Tip("Added as shot " + (at + 1) + ", " + Exact(s.Length) + " long. Drag its colored ends to change that.");
         }
         private void Changed() { dirty = true; editHelp = false; rolled = -1; if (rolling && only < 0) roll = Mathf.Min(roll, edit.Length); }
         /// <summary>Shows one shot, from its beginning or from a place in it between 0 and 1.</summary>
@@ -279,7 +279,7 @@ namespace Debrief
         private void NameEdit(bool keep)
         {
             editNaming = false; GUIUtility.keyboardControl = 0; string name = editName.Trim(); if (!keep || name == "" || name == edit.Name) return;
-            string to = FreeEdit(name); try { dirty = true; edit.Name = Path.GetFileNameWithoutExtension(to); if (File.Exists(editPath)) File.Move(editPath, to); editPath = to; KeepEdit(true); } catch (Exception e) { message = "Could not rename it: " + e.Message; }
+            string to = FreeEdit(name); try { dirty = true; edit.Name = Path.GetFileNameWithoutExtension(to); if (File.Exists(editPath)) File.Move(editPath, to); editPath = to; KeepEdit(true); ListEdits(); } catch (Exception e) { message = "Could not rename it: " + e.Message; }
         }
 
         // ---- the strip above the bar ----

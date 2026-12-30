@@ -12,8 +12,8 @@ namespace Debrief
     /// </summary>
     internal sealed class Scars
     {
-        /// <summary>As the game: the newest ones, or the ground would be covered in the end.</summary>
-        private const int Most = 40;
+        /// <summary>The newest ones. The game keeps fewer, but there nobody comes back to a crash later. One crash alone leaves up to twenty.</summary>
+        private const int Most = 150;
         private sealed class Mark { public float T, Fades, Size, Burns, Across; public Vector3 At; public bool Flat, Burnt, Tried; public Material Look; public GameObject Decal; public Component Projector; }
 
         private readonly List<Mark> marks = new List<Mark>(); private readonly List<Mark> burns = new List<Mark>(); private readonly Transform world;
@@ -31,7 +31,8 @@ namespace Debrief
         public void Begin()
         {
             marks.Sort((a, b) => a.T.CompareTo(b.T));
-            // Only where there is ground close enough below, as in the game.
+            // Only where there is ground close enough below, as in the game. What blew up in the air must not use up the room.
+            marks.RemoveAll(m => !Under(m, out _));
             foreach (var m in marks) if (m.Burnt && Under(m, out _)) burns.Add(m); burns.Sort((a, b) => (a.T + a.Fades).CompareTo(b.T + b.Fades));
             // The match behind the replay may have burnt ground of its own.
             if (GameBridge.HasGround) { before = GameBridge.KeepGround(); GameBridge.FreshGround(); }

@@ -88,6 +88,7 @@ namespace Debrief
                     if (!Choose(b)) continue; b.Lasts = Explosion.LastsOf(b.Effect); if (b.Yield >= 2e5f) big++; if (!b.Dud) Scars.Add(b.Effect, b.T, b.Spot);
                 }
                 catch (System.Exception e) { Plugin.Log.LogWarning("One explosion was not looked at: " + e.Message); }
+            foreach (var (g, when, place) in fires.Bursts()) if (place.y > -0.5f) try { Scars.Add(g, when, place); } catch (System.Exception e) { if (scarred++ < 3) Plugin.Log.LogWarning("A burst was not looked at: " + e.Message); }   // tanks that go up in a crash scorch the ground as well
             try { Scars.Begin(); } catch (System.Exception e) { Plugin.Log.LogWarning("No burnt land: " + e); }
             try { Ruins = new Ruins(rec, puppets, world, new List<(float, Vector3, float)>(Nuclear())); } catch (System.Exception e) { Plugin.Log.LogWarning("Buildings stay up: " + e); }
             if (big > 0) Plugin.Log.LogInfo("Nuclear explosions: " + big + ".");

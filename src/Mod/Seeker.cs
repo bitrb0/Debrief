@@ -81,6 +81,8 @@ namespace Debrief
         public static Action<bool> Veil;
 
         /// <summary>Nobody looks at its picture now.</summary>
+        /// <summary>In a video its picture is needed once for every picture of the film, and not for every pass.</summary>
+        public static bool Due;
         public void Rest() { target = null; if (body != null && body.activeSelf) body.SetActive(false); if (letters != null && letters.activeSelf) letters.SetActive(false); }
 
         // Haze stops visible light, not heat.
@@ -100,7 +102,7 @@ namespace Debrief
             heat = !float.IsNaN(s.Hour) && (s.Hour < 6f || s.Hour > 18f) || far > 10000f;
             if (volume != null) { volume.enabled = true; float day = Mathf.InverseLerp(0.02f, 0.4f, s.Light); Look.Override(colors, "saturation", -100f, heat); Look.Override(colors, "postExposure", heat ? Mathf.Lerp(3f, -0.5f, day) : Mathf.Lerp(0.5f, -1f, day)); Look.Override(colors, "contrast", heat ? 1f : 5f); }
             // Every second picture is enough for a screen of this size, and costs half as much.
-            bool draws = frame++ % 2 == 0 || other || jumped; cam.enabled = over.enabled = draws; if (!draws) return;
+            bool draws = (Pulse.Rendering ? Due : frame++ % 2 == 0) || other || jumped; cam.enabled = over.enabled = draws; if (!draws) return;
             if (box != null)
             {
                 var on = cam.WorldToViewportPoint(s.At); var sheet = (RectTransform)letters.transform; box.transform.localPosition = new Vector3(on.x * sheet.rect.width, on.y * sheet.rect.height, 0f);

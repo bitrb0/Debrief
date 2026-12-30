@@ -6,7 +6,8 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 
 | Version | Date (US Eastern) | Recording format | Main change | Result in the game |
 | --- | --- | --- | --- | --- |
-| 0.15.1 | 29 Dec 2026 | 12 | The Q-4D opens its wings | Not tested in the game yet |
+| 0.15.2 | 30 Dec 2026 | 12 | The editor stays at the end of a new shot, speed scale for the free camera, scorched ground at crashes | Short automatic game tests: no errors, full HUD and breathing in a Nose camera video, scorched ground at a crash. Only the time estimate for very short videos was wrong |
+| 0.15.1 | 29 Dec 2026 | 12 | The Q-4D opens its wings | Played with in multiplayer, no errors. Renaming in the editor and the place of the scrub bar needed a fix |
 | 0.15.0 | 29 Dec 2026 | 12 | A new editor above the main timeline: record while switching cameras, film strip, first draft | Not tested in the game yet |
 | 0.14.2 | 29 Dec 2026 | 12 | No dark line around aircraft that roll in their own vapor | Automated test only: 205 checks passed, 14 failed. A thin dark line was still there, and a crash camera lost the wreck |
 | 0.14.1 | 29 Dec 2026 | 12 | New Mach cones in videos: smooth clouds that belong to the air, flicker and break up | Seen in test videos only: a dark line around rolling aircraft. The rest is tested together with 0.14.2 |
@@ -48,6 +49,16 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 **Sharing recordings:** a version opens its own recording format and all older ones, but not newer ones. Everyone watching a recording should have the version that made it, or a later one.
 
 ## Versions
+
+### 0.15.2
+Recordings and cinematics keep their format.
+
+- **Fixed:** after a shot is recorded or added in the editor, the scrub bar stays on its last moment. It used to go back to the beginning, so the next shot did not continue the action.
+- **Fixed:** a cinematic that gets a new name in the editor stands in the list under that name at once.
+- **Added:** a speed scale for the free camera, at the right where the zoom is for other cameras. The speed also shows in the middle of the picture while the wheel turns.
+- **Added:** burst fuel tanks scorch the ground in replays, as they do in the game. A crash leaves its dark strip behind, and it goes away again when you rewind.
+- **Changed:** while a video records its sound, the instruments of the Nose camera are on the screen. They were in the finished video before, but missing in this first run.
+- **Changed:** in videos the target camera is drawn once for every picture instead of many times.
 
 ### 0.15.1
 A small fix. Recordings and cinematics keep their format, and old recordings show it too.
