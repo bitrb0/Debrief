@@ -365,11 +365,11 @@ namespace Debrief
         /// <summary>The best moments in order of time, each with a camera of its own, a calm shot at the beginning and at the end, and a breath in between.</summary>
         private void Draft()
         {
-            Settle(); var made = Drafted(Big(), cuts, rec.Duration, (k, t) => k.AliveAt(t)); if (made.Count == 0) { Tip("Too little happens in this recording for a draft. Record a shot yourself."); return; }
+            Settle(); var made = Drafted(Big(), cuts, rec.Duration, (k, t) => k.AliveAt(t), lives); if (made.Count == 0) { Tip("Too little happens in this recording for a draft. Record a shot yourself."); return; }
             Before(); edit.Shots.Clear(); foreach (var (c, slow) in made) { var s = Of(c); if (!float.IsNaN(slow) && slow > s.From + 0.3f && slow < s.To - 0.3f) s.SlowAround(slow, 0.35f); edit.Shots.Add(s); unproven.Add(s); }
-            Changed(); sheet = Sheet.None; Pick(0); Tip("This is a first draft with " + edit.Shots.Count + " shots. Press the play button to watch it, and change what you like.");
+            Changed(); sheet = Sheet.None; Pick(0); Tip("This is a first draft about your aircraft with " + edit.Shots.Count + " shots. Press the play button to watch it, and change what you like.");
         }
-        private static List<(Cut Cut, float Slow)> Drafted(List<BigEvent> events, List<Cut> plan, float ends, Func<Track, float, bool> lives) => Core.Draft.Of(events, plan, ends, lives);
+        private static List<(Cut Cut, float Slow)> Drafted(List<BigEvent> events, List<Cut> plan, float ends, Func<Track, float, bool> alive, List<Track> own) => Core.Draft.Of(events, plan, ends, alive, own);
 
         // ---- the film itself ----
 

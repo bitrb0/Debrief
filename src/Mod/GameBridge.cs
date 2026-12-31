@@ -63,7 +63,7 @@ namespace Debrief
             Need("VaporEmitter", "particles", "alphaThresholdVelocity", "localSpace", "transonic", "contrail", "emitFrequency", "emitTransforms");
             if (missile != null) foreach (var n in new[] { "motors", "foldingFins", "warhead", "flightSound", "basePitch", "pitchRange", "maxPitchSpeed" }) Note("Missile." + n, Member(missile, n) != null);
             Need("ControlInputs", "pitch", "roll", "yaw", "throttle", "brake", "customAxis1");
-            Need("WeaponManager", "hardpointSets", "targetList"); Need("HardpointSet", "hardpoints", "dimensions"); mountedMissile = Need("MountedMissile", "bayDoors", "doorOpenDuration", "railDelay", "railLength", "railSpeed"); Need("BayDoor", "hingeAngle", "openSpeed", "closeSpeed", "openTimer"); Need("CargoRamp", "rampState", "rampPart", "hingeAnchor", "struts", "rampLightingRenderers"); hardpoint = Need("Hardpoint", "bayDoors", "doorOpenDuration", "mount", "spawnedPrefab", "transform"); Note("Hardpoint.ShowPylon", MethodOf("Hardpoint", "ShowPylon") != null); weapon = Need("Weapon");
+            Need("WeaponManager", "hardpointSets", "targetList"); Need("HardpointSet", "hardpoints", "dimensions"); mountedMissile = Need("MountedMissile", "bayDoors", "doorOpenDuration", "railDelay", "railLength", "railSpeed", "railDirection", "rotaryTransform", "rotaryDegrees", "rotarySpeed", "rotaryDelay", "info"); Need("BayDoor", "hingeAngle", "openSpeed", "closeSpeed", "openTimer"); Need("CargoRamp", "rampState", "rampPart", "hingeAnchor", "struts", "rampLightingRenderers"); hardpoint = Need("Hardpoint", "bayDoors", "doorOpenDuration", "mount", "spawnedPrefab", "transform"); Note("Hardpoint.ShowPylon", MethodOf("Hardpoint", "ShowPylon") != null); weapon = Need("Weapon");
             mount = Need("WeaponMount", "jsonKey", "prefab", "Cargo"); encyclopedia = Need("Encyclopedia", "WeaponLookup"); assets = Need("GameAssets", "i", "tracer", "sonicBoom", "splash_large", "rotorStrike_water"); Need("WaterManager"); Note("WaterManager.GetPositionOnWater", MethodOf("WaterManager", "GetPositionOnWater") != null); Note("WaterManager.GetWaterBlocks", MethodOf("WaterManager", "GetWaterBlocks") != null); Need("RandomSound", "source", "clips", "oneShotClips");
             bullets = Need("BulletSim", "bullets", "owner"); Note("BulletSim.AddBullet", MethodOf("BulletSim", "AddBullet") != null); probes = Need("ReflectionProbeManager", "i", "UpdateReflectionProbe");
             Need("MountedJATO", "fired", "burnTime", "ignitionDelay", "particleSystems", "audioSource"); Note("MountedJATO.Fire", MethodOf("MountedJATO", "Fire") != null); Need("IRFlare", "burnTime", "drag", "flareParticles", "smokeParticles", "emitFrequency", "minSpeed", "flareLight"); Note("IRFlare.LaunchFlare", MethodOf("IRFlare", "LaunchFlare") != null); Need("FlareEjector", "flarePrefab");
@@ -988,6 +988,15 @@ namespace Debrief
             }
         }
 
+        /// <summary>Everything that hangs under an aircraft, with a name for the place and the pattern it was made from.</summary>
+        public static IEnumerable<(string Place, Transform Hung, Transform Pattern)> HangingOf(Component u)
+        {
+            foreach (var (set, spot, h) in Hardpoints(u))
+                if (Read(h, "spawnedPrefab") is GameObject hanging && hanging != null) yield return (set + "." + spot, hanging.transform, Read(Read(Read(h, "mount"), "WeaponMount"), "prefab") is GameObject g && g != null ? g.transform : null);
+        }
+        /// <summary>Whether a script is one of the game or of Unity. All others come from mods.</summary>
+        public static bool FromGame(Type t) { var a = t.Assembly; if (unit != null && a == unit.Assembly) return true; string n = a.GetName().Name; return n.StartsWith("Unity", StringComparison.Ordinal) || n.StartsWith("Mirage", StringComparison.Ordinal) || n == "mscorlib" || n == "netstandard"; }
+
         /// <summary>What hangs under an aircraft, and the weapons themselves in a fixed order.</summary>
         public static string LoadoutOf(Component u, List<GameObject> weapons)
         {
@@ -1036,10 +1045,11 @@ namespace Debrief
         /// <summary>The frame and the parachutes with which the game drops a vehicle or a container.</summary>
         public static GameObject AirdropOf(GameObject model) { foreach (var n in new[] { "GroundVehicle", "Container" }) foreach (var c in Find(model, n)) if (Read(c, "parachuteSystem") is GameObject g && g != null) return g; return null; }
         /// <summary>The middle of the floor of the cargo hold, as the aircraft sees it.</summary>
-        public static Vector3? HoldOf(GameObject model)
+        /// <param name="size">How wide, high and long it is.</param>
+        public static Vector3? HoldOf(GameObject model, out Vector3 size)
         {
-            var u = UnitOf(model); if (u == null) return null; float best = 1f; Vector3? found = null;
-            foreach (var set in List(Read(u, "weaponManager"), "hardpointSets")) { var room = Vector(set, "dimensions"); if (room.x * room.y * room.z <= best) continue; foreach (var h in List(set, "hardpoints")) if (Place(h, "transform") is Transform t) { best = room.x * room.y * room.z; found = model.transform.InverseTransformPoint(t.position); break; } }
+            size = Vector3.zero; var u = UnitOf(model); if (u == null) return null; float best = 1f; Vector3? found = null;
+            foreach (var set in List(Read(u, "weaponManager"), "hardpointSets")) { var room = Vector(set, "dimensions"); if (room.x * room.y * room.z <= best) continue; foreach (var h in List(set, "hardpoints")) if (Place(h, "transform") is Transform t) { best = room.x * room.y * room.z; size = room; found = model.transform.InverseTransformPoint(t.position); break; } }
             return found;
         }
 
@@ -1064,8 +1074,36 @@ namespace Debrief
             var known = Read(encyclopedia, null, "WeaponLookup") as IDictionary; foreach (var (set, spot, h) in Hardpoints(u)) if (wanted.TryGetValue((set, spot), out var key) && known != null && known.Contains(key) && Read(known[key], "prefab") is GameObject prefab && prefab != null) weapons.AddRange(WeaponsIn(prefab)); return weapons;
         }
 
+        /// <summary>Where each of these weapons hangs and how it leaves, in the same order. A weapon that never becomes a missile has no name for its shot.</summary>
+        public static List<Slot> SlotsOf(GameObject model, string loadout)
+        {
+            var all = new List<Slot>(); var u = unit != null ? model.GetComponent(unit) : null; if (u == null || hardpoint == null) return all; var wanted = new Dictionary<(int, int), string>(); var home = model.transform;
+            foreach (var line in loadout.Split('\n')) { var f = line.Split('\t'); if (f.Length == 3 && int.TryParse(f[0], out int a) && int.TryParse(f[1], out int b)) wanted[(a, b)] = f[2]; }
+            var known = Read(encyclopedia, null, "WeaponLookup") as IDictionary;
+            foreach (var (set, spot, h) in Hardpoints(u))
+            {
+                if (!wanted.TryGetValue((set, spot), out var key) || known == null || !known.Contains(key) || !(Read(known[key], "prefab") is GameObject prefab) || prefab == null) continue; var at = Place(h, "transform"); var root = prefab.transform;
+                var hung = (at != null ? home.worldToLocalMatrix * at.localToWorldMatrix : Matrix4x4.identity) * Matrix4x4.TRS(root.localPosition, root.localRotation, root.localScale) * root.worldToLocalMatrix;
+                foreach (var w in WeaponsIn(prefab))
+                {
+                    var s = new Slot(); if (at != null && mountedMissile != null && w.GetComponent(mountedMissile) is Component m && m != null)
+                    {
+                        var full = hung * w.transform.localToWorldMatrix; s.At = U.V(full.MultiplyPoint3x4(Vector3.zero)); s.Way = U.V(full.MultiplyVector(Rail(m)).normalized); s.Length = Mathf.Max(0f, Value(m, "railLength")); s.Speed = Value(m, "railSpeed"); s.Delay = Value(m, "railDelay");
+                        s.Shot = Read(Read(m, "info"), "weaponPrefab") is GameObject shot && shot != null && UnitOf(shot) is Component flies && flies != null ? ModelKey(DefinitionOf(flies)) : "";
+                    }
+                    all.Add(s);
+                }
+            }
+            return all;
+        }
+        /// <summary>The way on which a weapon leaves its rail, as the weapon sees it.</summary>
+        public static Vector3 Rail(Component m) { switch (Text(Read(m, "railDirection"))) { case "Down": return Vector3.down; case "Up": return Vector3.up; case "Left": return Vector3.left; case "Right": return Vector3.right; case "Backward": return Vector3.back; default: return Vector3.forward; } }
+        /// <summary>The part of a launcher that turns the next weapon to the door, or nothing.</summary>
+        public static Component MissileOn(GameObject weapon) => mountedMissile != null && weapon != null ? weapon.GetComponent(mountedMissile) : null;
+
         /// <summary>Hangs recorded weapons under a copy of an aircraft. Returns them in the same order as LoadoutOf.</summary>
-        public static List<GameObject> Arm(GameObject model, string loadout)
+        /// <param name="hung">Gets everything that was hung on, by the name of its place.</param>
+        public static List<GameObject> Arm(GameObject model, string loadout, Dictionary<string, Transform> hung = null)
         {
             var weapons = new List<GameObject>();
             var u = unit != null ? model.GetComponent(unit) : null;
@@ -1081,7 +1119,7 @@ namespace Debrief
                 {
                     if (IsGone(kind)) { show?.Invoke(h, new object[] { false }); continue; }
                     if (Read(kind, "prefab") is GameObject prefab && prefab != null && Place(h, "transform") is Transform at)
-                        weapons.AddRange(WeaponsIn(UnityEngine.Object.Instantiate(prefab, at)));
+                        { var made = UnityEngine.Object.Instantiate(prefab, at); if (hung != null) hung[set + "." + spot] = made.transform; weapons.AddRange(WeaponsIn(made)); }
                     // Which pylon goes with a weapon is the game's own decision, so let it make that for the copy.
                     if (!(Read(kind, "Cargo") is bool c && c) && Member(hardpoint, "mount") is FieldInfo m) m.SetValue(h, Activator.CreateInstance(m.FieldType, kind));
                     show?.Invoke(h, new object[] { true });

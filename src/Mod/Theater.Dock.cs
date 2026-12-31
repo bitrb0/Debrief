@@ -120,7 +120,7 @@ namespace Debrief
             }
             if (Card(0, "record", Skin.Red, "Record a shot", "Press it, watch, and press it again. Change cameras while it runs.")) StartTaking();
             else if (Card(1, "star", accent, "Pick a moment", found == "" ? "Nobody is hit in this recording." : found + ".", found == "")) Open(Sheet.Moments);
-            else if (Card(2, "film", accent, "Make a first draft for me", "The director cuts the best moments together. You change what you like.")) Draft();
+            else if (Card(2, "film", accent, "Make a first draft for me", "The best moments of your aircraft, cut together. You change what you like.")) Draft();
         }
 
         // ---- the strip of film ----
@@ -147,7 +147,7 @@ namespace Debrief
                 if (i == n) break; var s = edit.Shots[i]; float w = WideOf(s, scale); var box = new Rect(x, top, w - 6f, FilmHigh); bool lit = i == picked && InFilm; x += w;
                 if (!found && mouse.x < box.center.x) { found = true; over = i; overX = box.x - 3f; } if (!found) overX = box.xMax + 3f;
                 if (box.xMax < -20f || box.x > r.width + 20f) continue; if (Painting) Spots["Shot " + (i + 1)] = new Rect(r.x + box.x, r.y + box.y, box.width, box.height);
-                Shape(new Rect(box.x - 2f, box.y - 2f, box.width + 4f, box.height + 4f), Skin.Tile, lit ? Skin.Accent : Skin.Edge); Fill(box, Skin.Well); Photograph(s, box, hauling && hauled == i ? 0.35f : 1f);
+                Shape(new Rect(box.x - 2f, box.y - 2f, box.width + 4f, box.height + 4f), Skin.Tile, lit ? Skin.Accent : Skin.Edge); Fill(box, Skin.Well); Frames(s, box, hauling && hauled == i ? 0.35f : 1f);
                 Tag(new Rect(box.x + 5f, box.y + 5f, i > 8 ? 30f : 24f, 20f), (i + 1 + (taking != null && i >= takingAt ? 1 : 0)).ToString(), Shade); string last = s.Length.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " s", cam = CameraName(s) + (s.Goal != null ? "  \u2197" : "");
                 float lw = small.CalcSize(new GUIContent(last)).x + 10f, cw = small.CalcSize(new GUIContent(cam)).x + 12f; Tag(new Rect(box.xMax - lw - 5f, box.yMax - 24f, lw, 19f), last, Shade); if (cw + lw + 16f < box.width) Tag(new Rect(box.x + 5f, box.yMax - 24f, cw, 19f), cam, Shade);
                 if (rolling && i == rolled) { float at = box.x + box.width * Mathf.Clamp01((roll - edit.Start(i)) / Mathf.Max(0.01f, s.Length)); needleAt = at; }

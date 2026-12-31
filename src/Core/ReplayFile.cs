@@ -10,13 +10,13 @@ namespace Debrief.Core
     //   "DBRF", format version (int32), header block, then any number of data blocks.
     //   Block = compressed length (int32), checksum of the compressed bytes (uint32), compressed bytes.
     // Each block stands alone, so a crash can only lose the last couple of seconds.
-    internal enum Op : byte { Track = 1, Sample = 2, Destroyed = 3, Removed = 4, Links = 5, Clock = 6, End = 7, Identity = 8, LocalPlayer = 9, Controls = 10, Loadout = 11, Spent = 12, Tracer = 13, Piece = 14, PieceState = 15, PieceSample = 16, Burning = 17, Aim = 18, Step = 19, PieceStep = 20, Sky = 21, Flare = 22, Turret = 23, Status = 24, Detonation = 25, Razed = 26, Lock = 27, Beam = 28, Picks = 29, Doors = 30 }
+    internal enum Op : byte { Track = 1, Sample = 2, Destroyed = 3, Removed = 4, Links = 5, Clock = 6, End = 7, Identity = 8, LocalPlayer = 9, Controls = 10, Loadout = 11, Spent = 12, Tracer = 13, Piece = 14, PieceState = 15, PieceSample = 16, Burning = 17, Aim = 18, Step = 19, PieceStep = 20, Sky = 21, Flare = 22, Turret = 23, Status = 24, Detonation = 25, Razed = 26, Lock = 27, Beam = 28, Picks = 29, Doors = 30, Part = 31, PartPose = 32 }
     // From format 11 on, Step and PieceStep only stand in the main part of a block. Who moved and how is in its columns.
 
     public static class ReplayFile
     {
         public const string Extension = ".debrief";
-        public const int FormatVersion = 12;
+        public const int FormatVersion = 13;
         internal static readonly byte[] Magic = { (byte)'D', (byte)'B', (byte)'R', (byte)'F' };
         private const int MaxBlock = 64 * 1024 * 1024;
 
@@ -155,6 +155,12 @@ namespace Debrief.Core
                     case Op.Loadout: Get(rec, r.ReadInt32()).Loadout = r.ReadString(); break;
                     case Op.Spent: { var k = Get(rec, r.ReadInt32()); k.Spent.Add(new KeyValuePair<float, byte[]>(clock, r.ReadBytes(r.ReadByte()))); break; }
                     case Op.Doors: { var k = Get(rec, r.ReadInt32()); k.Doors.Add(new KeyValuePair<float, byte[]>(clock, r.ReadBytes(r.ReadByte()))); break; }
+                    case Op.Part: { var k = Get(rec, r.ReadInt32()); k.Parts.Add(new PartTrack { Name = r.ReadString() }); break; }
+                    case Op.PartPose:
+                    {
+                        var k = Get(rec, r.ReadInt32()); int n = r.ReadByte(); if (n >= k.Parts.Count) throw new InvalidDataException("A moving part that was never named."); var pose = new PartPose { T = clock, Shown = r.ReadByte() != 0 };
+                        pose.Rot = UnpackRotation(r.ReadByte(), r.ReadInt16(), r.ReadInt16(), r.ReadInt16()); pose.Pos = ReadVec(r); k.Parts[n].Poses.Add(pose); break;
+                    }
                     case Op.Tracer:
                         rec.Tracers.Add(new Tracer { Shooter = r.ReadInt32(), Start = r.ReadSingle(), Seconds = r.ReadSingle(), Size = r.ReadSingle(), R = r.ReadSingle(), G = r.ReadSingle(), B = r.ReadSingle(),
                             From = ReadVec(r), Velocity = ReadVec(r), To = ReadVec(r) });
@@ -398,6 +404,13 @@ namespace Debrief.Core
             var s = states[track]; if (bits.Length > 255 || s.Doors == null && Array.TrueForAll(bits, b => b == 0)) return;
             if (s.Doors != null && s.Doors.Length == bits.Length) { bool same = true; for (int i = 0; i < bits.Length; i++) same &= bits[i] == s.Doors[i]; if (same) return; }
             s.Doors = bits; w.Write((byte)Op.Doors); w.Write(track); w.Write((byte)bits.Length); w.Write(bits);
+        }
+
+        /// <summary>Names a moving part that comes from a mod. They are numbered in the order in which they are named, up to 255 for a unit.</summary>
+        public void AddPart(int track, string name) { w.Write((byte)Op.Part); w.Write(track); w.Write(name); }
+        public void SetPart(int track, int number, Vec3 pos, Quat turn, bool shown)
+        {
+            ReplayFile.PackRotation(turn, out byte which, out short a, out short b, out short c); w.Write((byte)Op.PartPose); w.Write(track); w.Write((byte)number); w.Write((byte)(shown ? 1 : 0)); w.Write(which); w.Write(a); w.Write(b); w.Write(c); w.Write(pos.X); w.Write(pos.Y); w.Write(pos.Z);
         }
 
         /// <summary>The angles of one of its turrets, in degrees. Small movements are left out.</summary>

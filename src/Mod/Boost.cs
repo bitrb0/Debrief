@@ -13,8 +13,21 @@ namespace Debrief
         private volatile bool stale;
         public float Gain { get => gain; set { gain = value; stale = true; bool on = value > 1.01f; if (enabled != on) enabled = on; } }
 
+        /// <summary>A small change while it plays.</summary>
+        public void Ease(float to) { gain = to; bool on = to > 1.01f; if (enabled != on) enabled = on; }
+
         // Unity calls this by name on the thread that mixes the sound, so there is nothing in here but arithmetic.
         private void OnAudioFilterRead(float[] data, int channels) { float g = gain; if (stale) { stale = false; limiter.Reset(); } if (g > 1.01f) limiter.Work(data, channels, g); }
+    }
+
+    /// <summary>Puts a source into the open air at its distance: dull, and with an echo.</summary>
+    internal sealed class Faraway : MonoBehaviour
+    {
+        private Outdoors air; private volatile float distance; private volatile bool stale;
+        public float Distance { set { distance = value; bool on = value > 150f; if (enabled != on) enabled = on; } }
+        private void Awake() { air = new Outdoors(AudioSettings.outputSampleRate); }
+        public void Clear() { stale = true; Distance = 0f; }
+        private void OnAudioFilterRead(float[] data, int channels) { if (stale) { stale = false; air.Reset(); } float d = distance; if (air != null && d > 150f) air.Work(data, channels, d); }
     }
 
     /// <summary>The last stop before the loudspeaker. Many loud sounds at once add up to more than it can play, and here they are fitted in.</summary>

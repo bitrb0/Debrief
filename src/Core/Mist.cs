@@ -255,9 +255,11 @@ namespace Debrief.Core
                     float glow = 0.47f * (0.62f + 0.38f * Math.Min(5f, 0.64f / (float)Math.Pow(1.36f - 1.2f * cos, 1.5f)));
                     // Seen from below, the wing hides what lies on it. Where exactly its skin is, is only known to a hand's breadth, so there nothing of the layer on top counts.
                     var skin = eye + way * cut; bool below = cut < None && way.Y > 0f && Over(skin.X, skin.Y, skin.Z) < 0.45f, hidden = Through(eye, way); if (cut < None && (sheet > 0f || rope > 0f)) below |= Belly(face[n], way.Y / len, Over(skin.X, skin.Y, skin.Z));
+                    // Right beside the aircraft nothing hides the mist, so it must reach all the way to the outline. It goes behind the aircraft, or it would spill onto the belly.
+                    bool beside = known && solid[n] >= None && (below || hidden); if (beside) { below = hidden = false; if (cut < None) cut = 0f; }
                     // A different start for every line, or all lines would have their steps at the same places.
                     float start = 52.9829189f * ((0.06711056f * x + 0.00583715f * y) % 1f); start -= (float)Math.Floor(start);
-                    float ds = fine / len, step = coarse / len, s = a - start * step, r = 0f, gr = 0f, bl = 0f, left = 1f; int empty = 0; bool parted = false, dense = false; float fr = 0f, fg = 0f, fb = 0f, fl = 1f; int limit = 900; if ((b - a) / ds > 420f) { ds = (b - a) / 420f; step = ds * 3f; }
+                    float ds = fine / len, step = coarse / len, s = a - start * step, r = 0f, gr = 0f, bl = 0f, left = 1f; int empty = 0; bool parted = cut <= 0f, dense = false; float fr = 0f, fg = 0f, fb = 0f, fl = 1f; int limit = 900; if ((b - a) / ds > 420f) { ds = (b - a) / 420f; step = ds * 3f; }
                     while (s < b && limit-- > 0)
                     {
                         float now = dense ? ds : step, to = s + now; if (!parted && to >= cut) to = cut; if (to > b) to = b; float mid = Math.Max(a, (s + to) * 0.5f), part = (to - Math.Max(s, a)) * len;

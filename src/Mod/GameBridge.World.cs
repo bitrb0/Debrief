@@ -27,6 +27,31 @@ namespace Debrief
         /// <summary>How long the game leaves an effect standing, or 0 when it does not say.</summary>
         public static float Deletion(GameObject effect) { foreach (var d in Find(effect, "TimedDeletion")) return Value(d, "deleteDelay"); return 0f; }
         public static GameObject ScorchMark => Read(Read(assets, null, "i"), "scorchMarkDecal") as GameObject is GameObject g && g != null ? g : null;
+        /// <summary>Every button of the menu that can be seen now, no matter which mod put it there. In the measures of our own screen, from the top down.</summary>
+        public static void MenuButtons(List<Rect> into, float scale, float height)
+        {
+            into.Clear(); var kind = TypeOf("UnityEngine.UI.Selectable") ?? Type.GetType("UnityEngine.UI.Selectable, UnityEngine.UI"); if (kind == null) return; var corners = new Vector3[4];
+            foreach (var o in Object.FindObjectsOfType(kind))
+            {
+                if (!(o is Behaviour b) || !b.isActiveAndEnabled || !(b.transform is RectTransform r)) continue; var on = b.GetComponentInParent<Canvas>(); if (on == null || !on.isActiveAndEnabled) continue; on = on.rootCanvas; var cam = on.renderMode == RenderMode.ScreenSpaceOverlay ? null : on.worldCamera;
+                r.GetWorldCorners(corners); float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue; foreach (var c in corners) { var p = cam != null ? (Vector2)cam.WorldToScreenPoint(c) : (Vector2)c; x0 = Mathf.Min(x0, p.x); x1 = Mathf.Max(x1, p.x); y0 = Mathf.Min(y0, p.y); y1 = Mathf.Max(y1, p.y); }
+                // Something that fills the whole screen only catches clicks.
+                if (x1 - x0 < 4f || y1 - y0 < 4f || (x1 - x0) * scale > 1500f && (y1 - y0) * scale > height * 0.6f) continue; into.Add(Rect.MinMaxRect(x0 * scale, height - y1 * scale, x1 * scale, height - y0 * scale));
+            }
+        }
+        /// <summary>
+        /// The game stops drawing marks on the ground at a distance that suits a cockpit. A camera with a long lens, or one high above, saw clean ground there.
+        /// </summary>
+        /// <returns>What puts it back.</returns>
+        public static Action DecalsReach(float far)
+        {
+            var was = new List<(Object Of, object Set, float Reach)>(); void Again(Object of) => Write(of.GetType(), of, "m_RecreateSystems", true);
+            var kind = TypeOf("UnityEngine.Rendering.Universal.DecalRendererFeature") ?? Type.GetType("UnityEngine.Rendering.Universal.DecalRendererFeature, Unity.RenderPipelines.Universal.Runtime"); if (kind == null) return () => { };
+            foreach (var f in Resources.FindObjectsOfTypeAll(kind))
+                if (f != null && Read(f, "m_Settings") is object draws && Read(draws, "maxDrawDistance") is float old && old < far) { was.Add((f, draws, old)); Write(draws.GetType(), draws, "maxDrawDistance", far); Again(f); }
+            if (was.Count > 0) Plugin.Log.LogInfo("Marks on the ground are drawn up to " + far / 1000f + " km away, in the game " + was[0].Reach / 1000f + " km.");
+            return () => { foreach (var (of, draws, old) in was) if (of != null) { Write(draws.GetType(), draws, "maxDrawDistance", old); Again(of); } };
+        }
         public static bool IsDecal(Component c) => c != null && c.GetType().Name == "DecalProjector";
         public static Component DecalIn(GameObject g) { foreach (var c in g.GetComponentsInChildren<MonoBehaviour>(true)) if (IsDecal(c)) return c; return null; }
 

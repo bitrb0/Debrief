@@ -16,14 +16,14 @@ namespace Debrief
     /// </summary>
     internal sealed partial class Theater
     {
-        private enum Phase { Ready, Sound, Test, Pictures, Closing, Done, Failed }
+        private enum Phase { Ready, Sound, Prepare, Test, Pictures, Closing, Done, Failed }
 
         /// <summary>One film being rendered.</summary>
         private sealed class Run
         {
             public Phase Step; public string File = "", Trouble = "", Note = ""; public int W, H, Fps, Passes; public double Length, Start; public Forecast Guess; public double SecondFrom, Since; public int Learned; public long Pictures; public Shutter Shutter; public Grade Grade; public bool Sound, Glass, Fades, FromMenu;
             public SoundTape Tape; public Microphone Ear; public AudioListener Ears; public Camera Desk; public Pieces Pieces; public long From; public Lab Lab; public Darkroom Room; public RenderTexture Raw, Film, Small, Pane; public Camera Main, Second; public RenderTexture MainWas, SecondWas;
-            public long Picture, Panes; public int Pass, Asked, Got, Ready; public double Shown, Clock; public bool Armed, ArmedGlass, Turned; public float Began, StepBegan, FirstAt; public int Warm;
+            public long Picture, Panes; public int Pass, Asked, Got, Ready; public double Shown, Clock; public bool Armed, ArmedGlass, Turned; public float Began, StepBegan, FirstAt; public int Warm, Told; public bool Seen;
             public int Sync, Rate; public bool Background; public readonly List<(Texture Of, float Was)> Sharp = new List<(Texture, float)>(); public readonly List<Behaviour> Quiet = new List<Behaviour>(); public readonly List<AudioSource> Bypassed = new List<AudioSource>(); public object Smooth; public float Exposure, Speed; public float LoudWas;
         }
         private Run run; private Pieces.Rest rest, goesOn; private string restFor; private bool restDoomed; private bool renderWaiting, renderMenu; private EditFile renderOf;
@@ -42,7 +42,7 @@ namespace Debrief
 
         private void ChooseRender(EditFile f)
         {
-            KeepEdit(true); renderOf = f; Rendering = true; browsing = false; message = ""; restFor = null; goesOn = null; partial = false; partFrom = 0f; partTo = f != null ? f.Edit.Length : edit.Length; partGrab = 0; renderName = f != null ? f.Edit.Name : edit.Name; renderFolder = Settings.RenderFolder.Value; if (renderFolder == "") renderFolder = DefaultFolder; if (playing) playing = false;
+            KeepEdit(true); renderOf = f; Rendering = true; browsing = false; message = ""; restFor = null; goesOn = null; partial = false; partFrom = 0f; partTo = f != null ? f.Edit.Length : edit.Length; partGrab = 0; partSeen = float.NaN; if (f == null && Active && !rolling && edit.Shots.Count > 0) Pick(0); renderName = f != null ? f.Edit.Name : edit.Name; renderFolder = Settings.RenderFolder.Value; if (renderFolder == "") renderFolder = DefaultFolder; if (playing) playing = false;
         }
         private static string DefaultFolder => Path.Combine(Plugin.Folder, "Videos");
         private Edit Reel => renderOf != null ? renderOf.Edit : edit;
@@ -59,9 +59,23 @@ namespace Debrief
             bool here = rolling && renderOf == null && edit != null; if (here) Fill(new Rect(X(Mathf.Min(roll, all)) - 1, line.y - 4, 2, line.height + 8), Color.white);
             foreach (float t in new[] { a, b }) Shape(new Rect(X(t) - 6, line.y - 5, 12, line.height + 10), Skin.Thumb.normal.background != null ? Skin.Thumb : Skin.Track, Color.white);
             var ev = Event.current; if (ev.type == EventType.MouseDown && ev.button == 0 && r.Contains(ev.mousePosition)) { float at = ev.mousePosition.x; partGrab = Mathf.Abs(at - X(a)) < Mathf.Abs(at - X(b)) || Mathf.Abs(a - b) < 0.01f && at < X(a) ? 1 : 2; ev.Use(); }
+            // Under each handle the time it stands at, and above the mouse what the film shows there.
+            string sa = Exact(a), sb = Exact(b); float wa = small.CalcSize(new GUIContent(sa)).x, wb = small.CalcSize(new GUIContent(sb)).x, xa = Mathf.Clamp(X(a) - wa / 2, r.x, r.xMax - wa - wb - 14), xb = Mathf.Clamp(X(b) - wb / 2, xa + wa + 14, r.xMax - wb); Write(new Rect(xa, line.yMax + 6, wa + 4, 20), sa, small, Color.white); Write(new Rect(xb, line.yMax + 6, wb + 4, 20), sb, small, Color.white);
+            partSeen = partGrab == 1 ? a : partGrab == 2 ? b : new Rect(r.x, r.y - 4, r.width, 30).Contains(ev.mousePosition) ? Mathf.Clamp01((ev.mousePosition.x - line.x) / line.width) * all : float.NaN; partSpot = new Vector2(float.IsNaN(partSeen) ? 0f : X(partSeen), line.y - 12);
             if (partGrab == 0) return; if (!Input.GetMouseButton(0)) { partGrab = 0; return; }
             float to = Mathf.Clamp01((Mouse.x - line.x) / line.width) * all, near = 6f * all / line.width, best = near; float caught = to; void Catch(float t) { if (Mathf.Abs(t - to) < best) { best = Mathf.Abs(t - to); caught = t; } } for (int i = 0; i <= e.Shots.Count; i++) Catch(i == e.Shots.Count ? all : e.Start(i)); if (here) Catch(roll);
             if (partGrab == 1) partFrom = Mathf.Clamp(caught, 0f, Mathf.Max(0f, b - PartLeast)); else partTo = Mathf.Clamp(caught, Mathf.Min(all, a + PartLeast), all);
+        }
+
+        private float partSeen = float.NaN; private Vector2 partSpot;
+        /// <summary>Whether the film stands ready behind the window, so that small pictures can be taken from it.</summary>
+        private bool Previews => Rendering && partial && renderOf == null && Active && rolling && edit != null && edit.Shots.Count > 0;
+        /// <summary>A small picture of the film at the place that is being chosen, with its time and the number of the shot.</summary>
+        private void DrawGlimpse(Rect within, Edit e)
+        {
+            if (!partial || float.IsNaN(partSeen) || e.Shots.Count == 0) return; int i = 0; while (i + 1 < e.Shots.Count && e.Start(i + 1) <= partSeen + 0.001f) i++; if (partGrab == 2 && i > 0 && partSeen - e.Start(i) < 0.01f) i--; bool seen = Previews; float w = seen ? 256f : 150f, h = seen ? 144f : 0f;
+            var box = new Rect(Mathf.Clamp(partSpot.x - w / 2, within.x + 8, within.xMax - w - 8), partSpot.y - h - 32, w, h + 28); Shape(new Rect(box.x - 3, box.y - 3, box.width + 6, box.height + 6), Skin.Tile, Skin.Accent); Fill(box, Skin.Base); if (seen) Photograph(e.Shots[i], new Rect(box.x, box.y, w, h), 1f, Mathf.Clamp(Mathf.Round((partSeen - e.Start(i)) * 5f) / 5f, 0f, Mathf.Max(0f, e.Shots[i].Length - 0.02f)));
+            Write(new Rect(box.x, box.y + h + 3, w, 22), Exact(partSeen) + "   shot " + (i + 1), Skin.SmallMiddle, Color.white);
         }
 
         /// <summary>What a cinematic costs to render, as far as it can be known beforehand. Without its recording nobody knows how much smokes.</summary>
@@ -102,7 +116,7 @@ namespace Debrief
             Head("File"); Write(new Rect(x, y + 5, 60, 24), "Name", text, Color.white); GUI.SetNextControlName("Debrief video"); renderName = GUI.TextField(new Rect(x + 66, y, wide - 66 - 44, 32), renderName, 60, Skin.Field); Write(new Rect(x + wide - 38, y + 5, 40, 24), ".mp4", text, Skin.Muted); y += 38;
             Write(new Rect(x, y + 5, 60, 24), "Folder", text, Color.white); renderFolder = GUI.TextField(new Rect(x + 66, y, wide - 66 - 96, 32), renderFolder, 240, Skin.Field); if (Button(new Rect(x + wide - 90, y, 90, 32), "Choose")) { Browse(Directory.Exists(renderFolder) ? renderFolder : DefaultFolder); return; } y += 38;
             if (Button(new Rect(x + 66, y, 180, 30), "My Videos folder")) renderFolder = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos); if (Button(new Rect(x + 252, y, wide - 252, 30), "Debrief folder")) renderFolder = DefaultFolder; y += 42;
-            Write(new Rect(x, y + 6, 66, 24), "Render", text, Color.white); int part = Tabs(new Rect(x + 66, y, wide - 66, 34), partial ? 1 : 0, "The whole film", "Only a part"); if (part != (partial ? 1 : 0)) { partial = part == 1; partGrab = 0; } y += 38; if (partial) DrawPart(new Rect(x, y, wide, 28), e); y += partial ? 34 : 6;
+            Write(new Rect(x, y + 6, 66, 24), "Render", text, Color.white); int part = Tabs(new Rect(x + 66, y, wide - 66, 34), partial ? 1 : 0, "The whole film", "Only a part"); if (part != (partial ? 1 : 0)) { partial = part == 1; partGrab = 0; } y += 38; if (partial) DrawPart(new Rect(x, y, wide, 28), e); else partSeen = float.NaN; y += partial ? 48 : 6;
 
             int high = Settings.RenderHeight.Value, wideOut = high * 16 / 9, passes = PassesFor(Settings.RenderQuality.Value, high), fps = Settings.RenderFps.Value; double from = FilmFrom(e), to = FilmTo(e), takes = Estimate(e, from, to, high, fps, passes, Settings.RenderSound.Value), size = BitsFor(wideOut, high, fps) * (to - from) / 8e6;
             var box = new Rect(x, y, wide, 92); Shape(box, Skin.Tile, Skin.Card); Write(new Rect(x + 14, y + 10, wide - 20, 28), "Takes about " + Lasts(takes), title, Color.white); Write(new Rect(x + 14, y + 40, wide - 20, 20), (partial ? Exact((float)from) + " to " + Exact((float)to) + ", " : "for ") + Exact((float)(to - from)) + " of video, " + wideOut + " x " + high + ", up to " + size.ToString("#,0") + " MB", small, Skin.Muted);
@@ -118,7 +132,8 @@ namespace Debrief
             var line = new Rect(r.x + 24, r.yMax - 58, r.width - 48, 36); if (Button(new Rect(line.x, line.y, 150, 36), "Reset the look")) foreach (var s in new[] { Settings.RenderShutter, Settings.RenderFocus, Settings.RenderGlow, Settings.RenderGrain, Settings.RenderCorners, Settings.RenderExposure, Settings.RenderContrast, Settings.RenderColor, Settings.RenderWarmth }) s.Value = (float)s.DefaultValue;
             Write(new Rect(line.x + 166, line.y + 2, 380, 36), message != "" ? message : "The game is busy until the video is done. You can stop it at any time.", Skin.WrapSmall, message != "" ? Skin.Amber : Skin.Muted);
             if (Button(new Rect(line.xMax - 300, line.y, 110, 36), "Cancel")) { Rendering = false; message = ""; return; }
-            if (Press(new Rect(line.xMax - 182, line.y, 182, 36), "Start rendering", Skin.Primary)) StartRender();
+            if (Press(new Rect(line.xMax - 182, line.y, 182, 36), "Start rendering", Skin.Primary)) { StartRender(); return; }
+            DrawGlimpse(r, renderOf != null ? renderOf.Edit : edit);
         }
 
         private void Browse(string at)
@@ -195,7 +210,7 @@ namespace Debrief
                         // The places for the cameras on the ground first, because looking for them takes many frames.
                         roll = (float)j.Start; playing = false; bool busy = false;
                         for (; j.Ready < edit.Shots.Count; j.Ready++) { var s = edit.Shots[j.Ready]; if (edit.Start(j.Ready) > j.Start + j.Length + 0.1 || edit.Start(j.Ready) + s.Length < j.Start - 1.2) continue; var c = CutOf(s); if (!ScoutShot(s, c) || c.Camera == CameraKind.Impact && !rig.Scout(StrikeOf(c.Shot))) { busy = j.Warm++ < 3000; if (busy) break; } }
-                        if (busy || Time.realtimeSinceStartup - j.StepBegan < 1f) return; if (j.Sound && !(j.From > 0 && Pieces.HasSound(j.File))) { StartTape(); To(Phase.Sound); } else StartPictures(); return;
+                        if (busy || Time.realtimeSinceStartup - j.StepBegan < 1f) return; if (j.Sound && !(j.From > 0 && Pieces.HasSound(j.File))) { StartTape(); To(Phase.Sound); } else To(Phase.Prepare); return;
                     }
                 case Phase.Sound:
                     {
@@ -204,8 +219,10 @@ namespace Debrief
                         { double tape = j.Tape.Seconds, off = tape - j.Clock; j.Clock = Math.Abs(off) > 0.25 ? tape : j.Clock + Time.unscaledDeltaTime * Math.Max(0.5, Math.Min(1.5, 1.0 + off * 4.0)); }
                         roll = Mathf.Min((float)(j.Start + j.Clock), edit.Length); float taken = Time.realtimeSinceStartup - j.StepBegan; bool dead = taken > 4f && j.Tape.Seconds < 0.5;
                         if (dead) { Plugin.Log.LogWarning("Nothing of the sound arrives, so the video has none."); j.Note = "It has no sound, because the game did not pass any on."; j.Sound = false; } if (!dead && j.Tape.Seconds < j.Length + 0.2) return;
-                        Plugin.Log.LogInfo("Sound recorded: " + j.Tape.Seconds.ToString("0.0") + " s in " + taken.ToString("0.0") + " s, loudest " + j.Tape.Peak.ToString("0.00") + "."); if (!dead && j.Tape.Peak < 0.0005f) j.Note = "Its sound is silent."; StopTape(); StartPictures(); return;
+                        Plugin.Log.LogInfo("Sound recorded: " + j.Tape.Seconds.ToString("0.0") + " s in " + taken.ToString("0.0") + " s, loudest " + j.Tape.Peak.ToString("0.00") + "."); if (!dead && j.Tape.Peak < 0.0005f) j.Note = "Its sound is silent."; StopTape(); To(Phase.Prepare); return;
                     }
+                // Getting everything ready stops the game for a while. First the screen has to say so, or it would only be black.
+                case Phase.Prepare: playing = false; roll = (float)j.Start; if (j.Told < 2 && Time.realtimeSinceStartup - j.StepBegan < 3f) return; { var clock = System.Diagnostics.Stopwatch.StartNew(); StartPictures(); Plugin.Log.LogInfo("Got ready for the pictures in " + clock.ElapsedMilliseconds + " ms, " + (Application.isFocused ? "in front." : "in the background.")); } return;
                 case Phase.Test: playing = false; roll = (float)j.Start; if (Time.realtimeSinceStartup - j.StepBegan > 5f) { Plugin.Log.LogWarning("The instruments could not be tried out, so the video has none."); j.Glass = false; j.Note = "It has no instruments, because the game did not draw them."; To(Phase.Pictures); } return;
                 case Phase.Pictures:
                     {
@@ -284,7 +301,7 @@ namespace Debrief
             while (run == j && (j.Step == Phase.Pictures || j.Step == Phase.Test))
             {
                 yield return end; if (run != j || !j.Armed || j.Step != Phase.Pictures) continue; var lab = j.Lab; long no = lab.Number(), picture = j.Picture; int pass = j.Pass; float bright = 1f; if (j.Fades) { double t = picture / (double)j.Fps, left = (j.Pictures - 1 - picture) / (double)j.Fps; bright = Mathf.SmoothStep(0f, 1f, (float)Math.Min(1.0, Math.Min(t, left) / 0.7)); }
-                Graphics.Blit(j.Raw, j.Film); if (pass == 0) Graphics.Blit(j.Raw, j.Small);
+                Graphics.Blit(j.Raw, j.Film); if (pass == 0) { Graphics.Blit(j.Raw, j.Small); j.Seen = true; }
                 Fetch(j, j.Film, b => lab.Pass(no, b, picture, pass, bright)); if (++j.Pass >= j.Passes) { j.Pass = 0; j.Picture++; }
             }
         }
@@ -365,7 +382,10 @@ namespace Debrief
         /// <summary>How far it is, or how it ended. Covers the whole screen, because the camera does not draw there meanwhile.</summary>
         private void DrawRun()
         {
-            var j = run; if (Busy && j.Raw != null && (j.Step == Phase.Pictures || j.Step == Phase.Closing || j.Step == Phase.Test)) { if (Painting) Preview(j.Small); }
+            var j = run; if (Busy && j.Raw != null && (j.Step == Phase.Pictures || j.Step == Phase.Closing || j.Step == Phase.Test)) { if (Painting && j.Seen) Preview(j.Small); }
+            // Until the first picture is there, the last one from before stays, a little darker.
+            bool blind = Busy && (j.Step == Phase.Prepare || !j.Seen && (j.Step == Phase.Pictures || j.Step == Phase.Test));
+            if (blind && Painting) { if (j.Step == Phase.Prepare && j.Told == 0) Expose(ref cover); j.Told++; if (cover != null) GUI.DrawTexture(new Rect(0, 0, W, viewH), cover); Fill(new Rect(0, 0, W, viewH), new Color(0f, 0f, 0f, 0.45f)); }
             var r = Busy ? new Rect(W / 2 - 330, viewH - 172, 660, 144) : new Rect(W / 2 - 360, viewH / 2 - 90, 720, 176); Panel(r, true); float x = r.x + 20, w = r.width - 40;
             if (!Busy)
             {
@@ -376,9 +396,9 @@ namespace Debrief
                 if (Button(new Rect(r.xMax - 20 - 170, y, 170, 36), j.FromMenu ? "Back to the menu" : "Back to the editor")) { run = null; if (j.FromMenu) { Leave(); GUIUtility.ExitGUI(); } else if (!editing) ToggleEditor(); }
                 return;
             }
-            double part = 0, left = -1; string what = "Getting ready"; float gone = Time.realtimeSinceStartup - j.StepBegan;
+            double part = 0, left = -1; string what = blind ? "Getting ready for the pictures. The game may stand still for a moment." : "Getting ready"; float gone = Time.realtimeSinceStartup - j.StepBegan;
             if (j.Step == Phase.Sound) { part = j.Tape.Seconds / Math.Max(0.1, j.Length); what = "Recording the sound at normal speed, without playing it"; left = Math.Max(0, j.Length - j.Tape.Seconds) + Takes(j.Guess, j.Start + j.From / (double)j.Fps, j.Start + j.Length, j.H, j.Fps, j.Passes); }
-            else if (j.Step == Phase.Pictures) { double done = (j.Picture + j.Pass / (double)j.Passes) / j.Pictures; part = done; what = "Picture " + Math.Min(j.Pictures, j.Picture + 1).ToString("#,0") + " of " + j.Pictures.ToString("#,0"); left = Takes(j.Guess, j.Start + done * j.Length, j.Start + j.Length, j.H, j.Fps, j.Passes); }
+            else if (j.Step == Phase.Pictures && !blind) { double done = (j.Picture + j.Pass / (double)j.Passes) / j.Pictures; part = done; what = "Picture " + Math.Min(j.Pictures, j.Picture + 1).ToString("#,0") + " of " + j.Pictures.ToString("#,0"); left = Takes(j.Guess, j.Start + done * j.Length, j.Start + j.Length, j.H, j.Fps, j.Passes); }
             else if (j.Step == Phase.Closing) { part = j.Pieces.Joined; what = "Putting the file together"; }
             Write(new Rect(x, r.y + 14, w, 26), "Rendering " + Path.GetFileNameWithoutExtension(j.File), title, Color.white); Write(new Rect(x, r.y + 42, w - 220, 22), what, text, Skin.Muted); if (left >= 0) Write(new Rect(x + w - 260, r.y + 42, 260, 22), "about " + Lasts(left) + " left", right, Color.white);
             var bar = new Rect(x, r.y + 74, w - 130, 8); Shape(bar, Skin.Track, Skin.Edge); if (part > 0.01) Shape(new Rect(bar.x, bar.y, bar.width * Mathf.Clamp01((float)part), bar.height), Skin.Track, accent); if (Button(new Rect(x + w - 110, r.y + 66, 110, 36), "Stop")) End("Stopped", null);

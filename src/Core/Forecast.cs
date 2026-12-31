@@ -46,6 +46,7 @@ namespace Debrief.Core
             {
                 var (shot, into) = edit.At((float)((i + 0.5) * each)); if (shot < 0) continue; var s = edit.Shots[shot]; float t = s.Time(into), sum = Always; if (s.Unit < 0 || s.Unit >= rec.Tracks.Count) continue; var at = rec.Tracks[s.Unit].At(t).Pos;
                 foreach (var f in rec.Flares) if (f.T <= t && f.T > t - Lingers && Vec3.Distance(f.From, at) < Reach) sum += 1f;
+                int fires = 0; foreach (var f in rec.Fires) if (f.T <= t && f.T > t - 120f && f.Unit >= 0 && f.Unit < rec.Tracks.Count && ++fires <= 40) { if (Vec3.Distance(rec.Tracks[f.Unit].At(t).Pos, at) < Reach) sum += 1.5f; else fires--; }
                 foreach (var m in missiles) { if (t < m.Start || t > m.Start + 60f) continue; bool flies = m.AliveAt(t); if (Vec3.Distance(m.At(t).Pos, at) < Reach) sum += flies ? 5f : 2f; }
                 all[i] = sum;
             }

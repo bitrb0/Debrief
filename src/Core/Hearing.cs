@@ -10,6 +10,10 @@ namespace Debrief.Core
         public static float Engine(float distance) => Left(distance, 1500f, 1500f);
         /// <summary>Explosions that are not nuclear: untouched up to 3 km, about 40% at 6 km.</summary>
         public static float Blast(float distance) => Left(distance, 3000f, 2500f);
+        /// <summary>Guns: as they are up to 300 m, half at 1.5 km, a fifth at 2.7 km. Sound that is drawn out by echoes also loses its punch, see <see cref="Punch"/>.</summary>
+        public static float Gun(float distance) => Left(distance, 300f, 1200f);
+        /// <summary>How much of the extra force of a gun close by is left, 0 to 1. It would press a far gun as flat and loud as a near one.</summary>
+        public static float Punch(float distance) { float x = System.Math.Max(0f, distance - 120f) / 500f; return 1f / (1f + x * x); }
         private static float Left(float distance, float from, float half) { if (!(distance > from)) return 1f; float x = (distance - from) / half; return 1f / (1f + x * x); }
     }
 }

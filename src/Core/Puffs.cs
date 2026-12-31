@@ -62,13 +62,25 @@ namespace Debrief.Core
             });
         }
 
+        /// <summary>Lays a picture out at twice the size. Every four points together are the one they came from, so from afar nothing changes, and from near it stays as soft.</summary>
+        private void Spread(float[] from, int tile, int wide, int x0, int y0)
+        {
+            for (int y = 0; y < tile; y++) for (int x = 0; x < tile; x++) for (int c = 0; c < 4; c++)
+            {
+                int at = (y * tile + x) * 4 + c; float v = from[at], gx = (from[x + 1 < tile ? at + 4 : at] - from[x > 0 ? at - 4 : at]) * 0.125f, gy = (from[y + 1 < tile ? at + tile * 4 : at] - from[y > 0 ? at - tile * 4 : at]) * 0.125f;
+                // Never below nothing, and never more than solid.
+                float room = c == 3 ? Math.Min(v, 1f - v) : v, much = Math.Abs(gx) + Math.Abs(gy); if (much > room) { float k = Math.Max(0f, room) / much; gx *= k; gy *= k; }
+                for (int j = 0; j < 2; j++) for (int i = 0; i < 2; i++) Paint[((y0 + y * 2 + j) * wide + x0 + x * 2 + i) * 4 + c] = Mist.Half(v + (i == 0 ? -gx : gx) + (j == 0 ? -gy : gy));
+            }
+        }
+
         /// <summary>
         /// Paints the flames, once. Fire is a crumpled sheet of glowing soot around gas that is not burning yet: bright folds with dark holes between them,
         /// drawn upwards by its own heat, yellow where it is hottest and red where it goes out.
         /// </summary>
         private void Kindle(int tile)
         {
-            int wide = tile * Across; Parallel.For(0, Shapes * Burns, k =>
+            int wide = tile * Across; bool finest = tile >= 256; Parallel.For(0, Shapes * Burns, k =>
             {
                 int shape = k % Shapes, stage = k / Shapes, cell = Lit + k, x0 = cell % Across * tile, y0 = cell / Across * tile; float old = stage / (Burns - 1f), ox = shape * 5.3f + 0.7f, oy = shape * 9.1f - stage * 0.55f, oz = shape * 2.9f + stage * 0.35f; const int steps = 22;
                 for (int y = 0; y < tile; y++) for (int x = 0; x < tile; x++)
@@ -78,7 +90,7 @@ namespace Debrief.Core
                     {
                         float z = ((i + 0.5f) / steps * 2f - 1f) * 0.95f, sway = 0.55f * (0.35f + 0.65f * Math.Max(0f, v + 1f) * 0.5f), px = u + sway * (Grain.At(u * 1.1f + ox, v * 0.8f + oy, z + oz) - 0.5f), pz = z + sway * (Grain.At(u * 1.1f + oz, v * 0.8f + ox, z + oy) - 0.5f), top = Math.Max(0f, v), narrow = 1f + 0.75f * top * top, r = (float)Math.Sqrt((px * px + pz * pz) * narrow * narrow + v * v * 0.92f); if (r > 1.1f) continue;
                         float a = Grain.At(px * 1.7f + ox, v * 0.95f + oy, pz * 1.7f + oz), b = Grain.At(px * 3.7f + oz, v * 2.0f + oy * 1.7f, pz * 3.7f + ox), c = Grain.At(px * 8f + oy, v * 4.4f + ox, pz * 8f + oz), fold = 1f - Math.Abs(2f * a - 1f) * (1.55f + 0.5f * old), fine = 1f - Math.Abs(2f * b - 1f) * 1.7f, edge = 0.92f - 0.10f * old - r + 0.40f * (a - 0.5f) + 0.22f * (b - 0.5f) + 0.08f * (c - 0.5f); if (edge <= 0f) continue;
-                        float sheet = Damp.Rise(0.34f + 0.20f * old, 0.98f, 0.62f * fold + 0.38f * fine + 0.10f * (c - 0.5f)) * Damp.Rise(0f, 0.30f, edge); if (sheet < 0.01f) continue;
+                        float thread = finest ? 0.16f * (Grain.At(px * 17f + ox, v * 9f + oz, pz * 17f + oy) - 0.5f) : 0f, sheet = Damp.Rise(0.34f + 0.20f * old, 0.98f, 0.62f * fold + 0.38f * fine + 0.10f * (c - 0.5f) + thread) * Damp.Rise(0f, 0.30f, edge); if (sheet < 0.01f) continue;
                         // How hot: hottest low down and deep inside, cooler where it thins out and as it gets older.
                         float heat = Math.Max(0f, Math.Min(1f, (0.10f + 0.80f * sheet + 0.42f * edge - 0.26f * (v + 0.4f) + 0.5f * (b - 0.5f)) * (1f - 0.38f * old))), stop = through * (1f - (float)Math.Exp(-sheet * (5.2f - 2.6f * old) * 2f * 0.95f / steps * 2.4f)); through -= stop;
                         red += stop * (0.07f + 1.75f * heat * heat); green += stop * (0.008f + 1.02f * heat * heat * heat * heat); blue += stop * (0.003f + 0.34f * (float)Math.Pow(heat, 9)); }
@@ -93,7 +105,7 @@ namespace Debrief.Core
         /// </summary>
         private void Blast(int tile)
         {
-            int wide = tile * Across; Parallel.For(0, Shapes * Burns, k =>
+            int wide = tile * Across; bool finest = tile >= 256; Parallel.For(0, Shapes * Burns, k =>
             {
                 int shape = k % Shapes, stage = k / Shapes, cell = Lit + Shapes * Burns + k, x0 = cell % Across * tile, y0 = cell / Across * tile; float old = stage / (Burns - 1f), ox = shape * 6.1f + 2.3f, oy = shape * 3.7f + stage * 0.16f, oz = shape * 8.3f; const int steps = 26;
                 for (int y = 0; y < tile; y++) for (int x = 0; x < tile; x++)
@@ -106,7 +118,7 @@ namespace Debrief.Core
                         float edge = 0.60f + 0.34f * (big - 0.5f) + 0.34f * (a - 0.4f) + 0.17f * (b - 0.4f) + 0.07f * (c - 0.5f) - r; if (edge <= 0f) continue;
                         float full = Damp.Rise(0f, 0.10f + 0.16f * old, edge), stop = through * (1f - (float)Math.Exp(-full * (13f - 6f * old) * 1.6f / steps)); through -= stop;
                         // The lumps stand out and cool first. Deep in the folds it is still bright.
-                        float crust = Damp.Rise(0.62f - 0.34f * old, 1.05f - 0.30f * old, 0.60f * a + 0.34f * b + 0.28f * c + 0.16f * big), heat = Math.Max(0f, Math.Min(1f, (0.62f + 1.3f * edge + 0.55f * (0.5f - b) + 0.35f * (0.5f - c)) * (1f - 0.94f * crust) * (1f - 0.40f * old)));
+                        float grit = finest ? 0.14f * (Grain.At(u * 14f + oz, v * 14f + ox, z * 14f + oy) - 0.5f) : 0f, crust = Damp.Rise(0.62f - 0.34f * old, 1.05f - 0.30f * old, 0.60f * a + 0.34f * b + 0.28f * c + 0.16f * big + grit), heat = Math.Max(0f, Math.Min(1f, (0.62f + 1.3f * edge + 0.55f * (0.5f - b) + 0.35f * (0.5f - c)) * (1f - 0.94f * crust) * (1f - 0.40f * old)));
                         red += stop * (0.030f + 1.70f * heat * heat); green += stop * (0.020f + 0.98f * heat * heat * heat * heat); blue += stop * (0.015f + 0.34f * (float)Math.Pow(heat, 9)); }
                     float cover = 1f - through, rim = Damp.Rise(1.10f, 0.97f, Math.Max(Math.Abs(u), Math.Abs(v))); int to = ((y0 + y) * wide + x0 + x) * 4; float one = cover > 0.002f ? 1f / cover : 0f; Paint[to] = Mist.Half(cover > 0.002f ? red * one : 0.4f); Paint[to + 1] = Mist.Half(cover > 0.002f ? green * one : 0.08f); Paint[to + 2] = Mist.Half(cover > 0.002f ? blue * one : 0.01f); Paint[to + 3] = Mist.Half(cover * rim);
                 }
@@ -115,9 +127,10 @@ namespace Debrief.Core
 
         /// <summary>Draws all puffs into one picture, each in several degrees of shadow from other smoke.</summary>
         /// <param name="ahead">From the camera to the smoke.</param>
-        public void Draw(Vec3 ahead, Vec3 toSun, Vec3 shine, Vec3 high, Vec3 low, int tile)
+        /// <param name="fine">2 when flames are in the picture: they get twice as many points each way, and the smoke stays as it is.</param>
+        public void Draw(Vec3 ahead, Vec3 toSun, Vec3 shine, Vec3 high, Vec3 low, int tile, int fine = 1)
         {
-            Shine(toSun); var right = Vec3.Cross(new Vec3(0, 1, 0), ahead); right = right.Length < 0.05f ? new Vec3(1, 0, 0) : right.Normalized; var up = Vec3.Cross(ahead, right); int wide = tile * Across; if (Tile != tile) { Tile = tile; Paint = new ushort[wide * tile * Down * 4]; Kindle(tile); Blast(tile); }
+            Shine(toSun); var right = Vec3.Cross(new Vec3(0, 1, 0), ahead); right = right.Length < 0.05f ? new Vec3(1, 0, 0) : right.Normalized; var up = Vec3.Cross(ahead, right); int big = tile * fine, wide = big * Across; if (Tile != big) { Tile = big; Paint = new ushort[wide * big * Down * 4]; Kindle(big); Blast(big); }
             // Smoke lets most light through forwards, so it glows around the sun.
             float cos = Vec3.Dot(ahead, toSun), glow = 0.80f + 0.20f * Math.Min(5f, 0.64f / (float)Math.Pow(1.36f - 1.2f * cos, 1.5f)); var mean = new double[Levels]; var sum = new double[Levels]; var guard = new object();
             Parallel.For(0, Shapes * Stages, k =>
@@ -132,12 +145,13 @@ namespace Debrief.Core
                 float As = (float)(ms / Math.Max(1e-6, mc)), Ao = (float)(mo / Math.Max(1e-6, mc));
                 for (int l = 0; l < Levels; l++)
                 {
-                    float dark = l / (Levels - 1f), f = glow * (float)Math.Exp(-3.6f * dark * dark - 0.5f * dark), g = 1f - 0.45f * dark; int cell = l * Shapes * Stages + k, x0 = cell % Across * tile, y0 = cell / Across * tile; double seen = 0;
+                    float dark = l / (Levels - 1f), f = glow * (float)Math.Exp(-3.6f * dark * dark - 0.5f * dark), g = 1f - 0.45f * dark; int cell = l * Shapes * Stages + k, x0 = cell % Across * big, y0 = cell / Across * big; double seen = 0; var soft = fine > 1 ? new float[tile * tile * 4] : null;
                     for (int y = 0; y < tile; y++) for (int x = 0; x < tile; x++)
                     {
                         int at = y * tile + x, to = ((y0 + y) * wide + x0 + x) * 4; float a = c[at], S = (a > 0.002f ? s[at] : As) * f, O = (a > 0.002f ? o[at] : Ao) * g, w = Math.Max(0f, Math.Min(1f, (O - 0.35f) / 0.65f)); float r = shine.X * S + (low.X + (high.X - low.X) * w) * O, gr = shine.Y * S + (low.Y + (high.Y - low.Y) * w) * O, b = shine.Z * S + (low.Z + (high.Z - low.Z) * w) * O;
-                        Paint[to] = Mist.Half(r); Paint[to + 1] = Mist.Half(gr); Paint[to + 2] = Mist.Half(b); Paint[to + 3] = Mist.Half(a); seen += a * (r + gr + b) / 3f;
+                        seen += a * (r + gr + b) / 3f; if (soft != null) { at *= 4; soft[at] = r; soft[at + 1] = gr; soft[at + 2] = b; soft[at + 3] = a; } else { Paint[to] = Mist.Half(r); Paint[to + 1] = Mist.Half(gr); Paint[to + 2] = Mist.Half(b); Paint[to + 3] = Mist.Half(a); }
                     }
+                    if (soft != null) Spread(soft, tile, wide, x0, y0);
                     lock (guard) { mean[l] += seen; sum[l] += mc; }
                 }
             });
@@ -221,11 +235,18 @@ namespace Debrief.Core
                 var m = made[b] = new Mine();
                 for (int i = b * 64, end = Math.Min(Count, i + 64); i < end; i++)
                 {
-                    var p = Of[i]; if (p.Still) { m.Put(p); continue; } int n = air.Passes(p.Pos, p.Size * 0.5f, p.Left, t, near); if (n == 0) { m.Put(p); continue; }
+                    var p = Of[i]; int n = air.Passes(p.Pos, p.Size * 0.5f, p.Left, t, near); if (n == 0) { m.Put(p); continue; }
+                    // The smoke of tires lies on the runway, where the ground holds the wake back. The aircraft that made it only curls it a little.
+                    if (p.Still) for (int k = 0; k < n; k++) { near[k].Sink = 0f; if (near[k].Own) near[k].Spin *= 0.3f; }
                     float half = 0f, first = float.MaxValue; bool own = true; for (int k = 0; k < n; k++) { half = Math.Max(half, near[k].Half); first = Math.Min(first, near[k].When); own &= near[k].Own; }
-                    float since = t - Math.Max(first, p.Left), fine = Math.Max(0.075f * half, 0.14f * p.Size); float pieces = own ? 1f : Math.Max(5f, Math.Min(46f, (float)Math.Pow(p.Size / fine, 1.8) * 1.6f) * (0.25f + 0.75f * roomy)); if (p.Fire > 0f) pieces = 1f; int parts = (int)Math.Ceiling(pieces);
+                    // A cloud much larger than the aircraft falls into more and smaller pieces, or a hole of the size of the aircraft could not show in it.
+                    float big = Damp.Rise(2.5f, 6f, p.Size / half), since = t - Math.Max(first, p.Left), fine = Math.Max(0.075f * half, (0.14f - 0.05f * big) * p.Size); float pieces = own ? 1f : Math.Max(5f, Math.Min(46f + 74f * big, (float)Math.Pow(p.Size / fine, 1.8) * 1.6f) * (0.25f + 0.75f * roomy)); if (p.Fire > 0f) pieces = 1f; int parts = (int)Math.Ceiling(pieces);
                     // Smoke that the wake only shoves aside a little stays as it is.
-                    var gone = Carried(m, Mix(p.Seed + 71u), p.Pos, p.Left, t, near, n, out float torn); float hit = Damp.Rise(0.06f, 0.42f, Vec3.Distance(gone, p.Pos) / p.Size + 0.30f * torn); if (hit > 0f) m.Split++;
+                    var gone = Carried(m, Mix(p.Seed + 71u), p.Pos, p.Left, t, near, n, out float torn); float hit = Damp.Rise(0.06f, 0.42f, Vec3.Distance(gone, p.Pos) / p.Size + 0.30f * torn);
+                    // The middle of a large cloud may lie far from where the aircraft went through. What counts is the part of it that was hit.
+                    if (big > 0f && !own) for (int k = 0; k < n && hit < 1f; k++) { var to = near[k].Middle - p.Pos; float off = to.Length, inside = 0.42f * p.Size; if (off > inside + 0.8f * half) continue; var at = off > inside ? p.Pos + to * (inside / off) : near[k].Middle; at += near[k].Right * (0.5f * half); var there = Carried(m, Mix(p.Seed + 97u + (uint)k), at, p.Left, t, near, n, out float mixed); hit = Math.Max(hit, big * Damp.Rise(0.05f, 0.35f, Vec3.Distance(there, at) / (2f * half) + 0.2f * mixed)); }
+                    if (hit > 0f) m.Split++;
+                    if (p.Still && gone.Y != p.Pos.Y) gone = new Vec3(gone.X, Math.Max(p.Pos.Y - 0.1f, p.Pos.Y + (gone.Y - p.Pos.Y) * 0.6f), gone.Z);
                     if (parts < 2 || hit <= 0f) { p.Pos = gone; m.Put(p); continue; }
                     if (hit < 1f) { var old = p; old.Pos = gone; old.Alpha *= 1f - hit; m.Put(old); }
                     float small = Math.Max(fine, p.Size / (float)Math.Pow(pieces, 0.45)), over = p.Size * p.Size / (pieces * small * small), thin = 1f - (float)Math.Pow(1f - Math.Min(0.97f, p.Alpha), Math.Min(1f, over * 1.25f));

@@ -11,9 +11,18 @@ namespace Debrief.Core
     public static class Draft
     {
         public const int Most = 6;
-        /// <returns>The shots, and for hits the moment around which it should be slow.</returns>
-        public static List<(Cut Cut, float Slow)> Of(List<BigEvent> events, List<Cut> plan, float ends, Func<Track, float, bool> lives)
+        /// <summary>The director looks at everybody in turn. Where he does not look at the player, the film gets calm shots of its own.</summary>
+        private static List<Cut> Calmly(List<Cut> plan, ICollection<Track> own, float ends, Func<Track, float, bool> lives)
         {
+            var kinds = new[] { CameraKind.Flyby, CameraKind.Chase, CameraKind.Wing, CameraKind.TV }; int n = 0; const float Each = 8f;
+            foreach (var k in own) for (float t = Math.Max(0f, k.Start); t + 3f < Math.Min(ends, k.LastSample); t += Each) { float to = Math.Min(Math.Min(ends, k.LastSample), t + Each); if (!lives(k, to) || plan.Any(c => c.Subject == k && Math.Min(c.End, to) - Math.Max(c.Start, t) > 3f)) continue; plan.Add(new Cut { Start = t, End = to, Camera = kinds[n++ % kinds.Length], Subject = k }); }
+            plan.Sort((a, b) => a.Start.CompareTo(b.Start)); return plan;
+        }
+        /// <returns>The shots, and for hits the moment around which it should be slow.</returns>
+        /// <param name="own">The aircraft of the player, one for each life. The film then tells only what they had a part in, and the calm shots show them. Nothing: the whole battle.</param>
+        public static List<(Cut Cut, float Slow)> Of(List<BigEvent> events, List<Cut> plan, float ends, Func<Track, float, bool> lives, ICollection<Track> own = null)
+        {
+            if (own != null && own.Count > 0) { events = events.Where(e => e.Cast.Any(own.Contains) || e.Shot != null && own.Contains(e.Shot.Shooter)).ToList(); plan = Calmly(plan.Where(c => own.Contains(c.Subject)).ToList(), own, ends, lives); }
             int Weight(BigEvent e) => e.Kind == Moment.Blast ? 6 : e.Kind == Moment.Hit ? e.Subject != null && e.Subject.IsFlyer ? 5 : 2 : e.Kind == Moment.Crash ? 4 : 3;
             var best = new List<BigEvent>(); foreach (var e in events.OrderByDescending(Weight).ThenBy(e => e.T)) { if (best.Count >= Most) break; if (best.Any(o => Math.Abs(o.T - e.T) < 5f)) continue; best.Add(e); }
             best.Sort((a, b) => a.T.CompareTo(b.T)); var film = new List<(Cut Cut, float Slow)>();

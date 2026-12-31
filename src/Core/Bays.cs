@@ -22,7 +22,7 @@ namespace Debrief.Core
             {
                 if (u == k || u.IsFlyer || u.Kind == UnitKind.Missile || u.ModelKey.StartsWith("Pilot", StringComparison.OrdinalIgnoreCase) || u.Samples.Count == 0) continue;
                 float t = u.Start; if (t < k.Start + 1f || t < 1f || t >= k.DestroyedAt || t > k.LastSample + 0.5f) continue;
-                if (Vec3.Distance(u.Samples[0].Pos, k.At(t).Pos) < 35f) all.Add(t);
+                if (Vec3.Distance(u.Samples[0].Pos, k.At(t).Pos) < 45f) all.Add(t);
             }
             all.Sort(); return all;
         }
@@ -48,14 +48,15 @@ namespace Debrief.Core
         /// The ramp opens first and the cargo rolls out after that. The game leaves it open in the air until the pilot goes to nearly full power,
         /// because it cannot know whether more is to follow.
         /// </summary>
-        public static List<(float From, float To)> Ramp(Track k, List<float> drops, float opens, float stays)
+        /// <param name="ahead">So many seconds before the cargo is gone the ramp must be wide open.</param>
+        public static List<(float From, float To)> Ramp(Track k, List<float> drops, float opens, float stays, float ahead = 2f)
         {
             var all = new List<(float, float)>();
             foreach (float t in drops)
             {
                 float to = t + stays, last = Math.Min(k.LastSample, k.DestroyedAt);
                 while (to < last && k.At(to).Vel.Length > 40f && k.ControlsAt(to, out var c) && c.Throttle < 0.9f) to += 0.25f;
-                all.Add((t - 2f - opens, to));
+                all.Add((t - ahead - opens, to));
             }
             return Joined(all);
         }

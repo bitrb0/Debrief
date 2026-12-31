@@ -78,7 +78,7 @@ namespace Debrief
             else
             {
                 Write(new Rect(x, y, w - 34, 24), (mountNow != null ? mountNow.Name : "New camera") + " on " + (rig.Subject != null ? rig.Subject.Label : "nothing"), text, Color.white); y += 26;
-                Write(new Rect(x, y, w, 40), "W A S D and Q E move it, the right mouse button turns it.\nThe wheel sets how fast it moves, Ctrl + wheel zooms.", Skin.WrapSmall, Skin.Muted); y += 46;
+                Write(new Rect(x, y, w, 40), "W A S D and Q E move it, the right mouse button turns it.\nThe wheel zooms. With the right button held it sets the speed.", Skin.WrapSmall, Skin.Muted); y += 46;
                 if (mountNew)
                 {
                     Field(new Rect(x, y, w - 170, 34)); if (Press(new Rect(x + w - 164, y, 80, 34), "Save", Skin.Primary)) { EndNaming(true); return; }

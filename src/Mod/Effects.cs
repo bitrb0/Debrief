@@ -173,7 +173,7 @@ namespace Debrief
                 float far = cam != null ? Vector3.Distance(cam.transform.position, buffer[0]) * 0.0012f * U.Closer : 0f;
                 line.startWidth = Mathf.Max(missile ? 0.8f : wreck ? 3f : 0.25f, Mathf.Min(far, 12f)); line.endWidth = missile ? line.startWidth * 4f : line.startWidth;
             }
-            Cost.Was("trails"); watch.Restart(); open.Clear(); try { Scars.Show(t); } catch (System.Exception e) { if (scarred++ < 3) Plugin.Log.LogWarning("Scorch marks: " + e); }
+            Cost.Was("trails"); watch.Restart(); open.Clear(); try { Scars.Show(t, (cam != null ? cam.transform.position : origin) - origin); } catch (System.Exception e) { if (scarred++ < 3) Plugin.Log.LogWarning("Scorch marks: " + e); }
             try { Ruins?.Show(t, eye); } catch (System.Exception e) { if (scarred++ < 3) Plugin.Log.LogWarning("Ruins: " + e); }
             Cost.Was("land and ruins");
             // Only a gun camera sees far kills as flashes. In a clear picture they look drawn on, however far away they are.

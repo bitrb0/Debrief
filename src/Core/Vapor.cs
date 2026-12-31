@@ -110,19 +110,22 @@ namespace Debrief.Core
 
         /// <summary>The lines behind the tips.</summary>
         /// <param name="tip">Where the tip of the left (-1) or right (1) wing was so many seconds ago, on the map.</param>
+        /// <param name="much">How strong the line was when the wing passed there, so many seconds ago, 0 to 1. A line starts at the tip and grows with the flight, and what was made stays behind.</param>
         /// <param name="eye">The camera, on the map.</param>
-        public void Trail(Damp d, float t, int seed, Vec3 eye, Func<int, float, Vec3> tip) => Tips(d.Tip, t, seed, eye, tip);
+        public void Trail(Func<float, float> much, float t, int seed, Vec3 eye, Func<int, float, Vec3> tip) => Tips(much, t, seed, eye, tip);
+        /// <summary>How long the strongest line hangs in the air, in seconds.</summary>
+        public const float Hangs = 2.6f; private readonly float[] force = new float[Along];
 
         /// <summary>The thin lines behind the tips. They stay in the air where they were made, and curl up as they get old.</summary>
-        private void Tips(float much, float t, int seed, Vec3 eye, Func<int, float, Vec3> tip)
+        private void Tips(Func<float, float> was, float t, int seed, Vec3 eye, Func<int, float, Vec3> tip)
         {
-            int n = 0; if (much < 0.01f || tip == null) { Array.Clear(Solid, 0, Solid.Length); return; } float lasts = 0.25f + 1.5f * much;
+            int n = 0; float most = 0f; if (was != null && tip != null) for (int i = 0; i < Along; i++) { float s = i / (Along - 1f); most = Math.Max(most, force[i] = was(s * s * Hangs)); } if (most < 0.01f) { Array.Clear(Solid, 0, Solid.Length); return; }
             for (int k = 0; k < 4; k++)
             {
                 int side = k % 2 == 0 ? -1 : 1; bool core = k >= 2; 
                 for (int i = 0; i < Along; i++)
                 {
-                    float s = i / (Along - 1f), age = s * s * lasts, left = t - age, own = seed * 2.3f + side * 11f; var at = tip(side, age); var ahead = tip(side, Math.Max(0f, age - 0.01f)) - tip(side, age + 0.01f); ahead = ahead.Length > 0.01f ? ahead.Normalized : new Vec3(0, 0, 1);
+                    float along = i / (Along - 1f), age = along * along * Hangs, much = force[i], lasts = 0.4f + (Hangs - 0.4f) * much, s = (float)Math.Sqrt(Math.Min(1f, age / lasts)), left = t - age, own = seed * 2.3f + side * 11f; var at = tip(side, age); var ahead = tip(side, Math.Max(0f, age - 0.01f)) - tip(side, age + 0.01f); ahead = ahead.Length > 0.01f ? ahead.Normalized : new Vec3(0, 0, 1);
                     Vec3 x = Vec3.Cross(new Vec3(0, 1, 0), ahead); x = x.Length > 0.01f ? x.Normalized : new Vec3(1, 0, 0); var y = Vec3.Cross(ahead, x); float mark = (float)((left * (double)Flow) % 65536.0), wild = Damp.Rise(0.05f, 0.9f, s), curl = 0.6f * wild;
                     at += x * (curl * ((Noise(mark * 0.16f, own, 1f) - 0.5f) * 2.4f + 0.45f * (float)Math.Cos(mark * 0.8f + age * 9f))) + y * (curl * ((Noise(mark * 0.16f, own, 7f) - 0.5f) * 2.4f + 0.45f * (float)Math.Sin(mark * 0.8f + age * 9f)));
                     float r = (0.05f + 0.24f * (float)Math.Sqrt(s) * (0.6f + 0.8f * Noise(mark * 0.5f, own, 5f))) * (core ? 0.5f : 1f), solid = Math.Min(1f, much * 1.5f) * Damp.Rise(0f, 0.02f, s) * (float)Math.Pow(1f - s, 1.3f) * (core ? 0.6f : 0.34f) * (0.5f + 0.9f * Noise(mark * 0.35f, own, 3f));

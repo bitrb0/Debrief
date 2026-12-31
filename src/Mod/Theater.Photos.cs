@@ -14,7 +14,7 @@ namespace Debrief
     internal sealed partial class Theater
     {
         private const int PhotoWide = 320, PhotoHigh = 180, Settles = 5;
-        private sealed class Photo { public string Key; public EditShot Shot; public float Into; public Action<RenderTexture> Done; public bool Crew; }
+        private sealed class Photo { public string Key; public EditShot Shot; public float Into; public Action<RenderTexture> Done; public bool Crew; public float Asked; }
         private sealed class Last { public string Key; }
         private readonly Dictionary<string, RenderTexture> photos = new Dictionary<string, RenderTexture>(); private readonly List<string> photoAge = new List<string>(); private ConditionalWeakTable<EditShot, Last> latest = new ConditionalWeakTable<EditShot, Last>();
         private readonly Dictionary<CameraKind, RenderTexture> Views = new Dictionary<CameraKind, RenderTexture>(); private readonly RenderTexture[] Sides = new RenderTexture[2];
@@ -29,11 +29,18 @@ namespace Debrief
         private static float Middle(EditShot s) => s.Length * 0.4f;
 
         /// <summary>Draws the picture of a shot, and asks for one when there is none yet.</summary>
-        private void Photograph(EditShot s, Rect box, float alpha)
+        private void Photograph(EditShot s, Rect box, float alpha) => Photograph(s, box, alpha, Middle(s));
+        /// <summary>A long shot shows several pictures side by side, each from its own moment.</summary>
+        private void Frames(EditShot s, Rect box, float alpha)
         {
-            if (!Painting) return; float into = Middle(s); string key = KeyOf(s, s.Time(into)); if (photos.TryGetValue(key, out var p) && p != null && p.IsCreated()) { latest.GetOrCreateValue(s).Key = key; Print(box, p, alpha); return; }
+            if (!Painting) return; int n = Mathf.Clamp(Mathf.RoundToInt(box.width / (box.height * 16f / 9f)), 1, Mathf.Clamp(Mathf.FloorToInt(s.Length / 0.6f), 1, 14)); if (n == 1) { Photograph(s, box, alpha); return; } float w = box.width / n;
+            for (int i = 0; i < n; i++) { Photograph(s, new Rect(box.x + i * w, box.y, w, box.height), alpha, s.Length * (i + 0.5f) / n); if (i > 0) Fill(new Rect(box.x + i * w - 0.5f, box.y, 1f, box.height), Skin.Base); }
+        }
+        private void Photograph(EditShot s, Rect box, float alpha, float into)
+        {
+            if (!Painting) return; string key = KeyOf(s, s.Time(into)); if (photos.TryGetValue(key, out var p) && p != null && p.IsCreated()) { latest.GetOrCreateValue(s).Key = key; Print(box, p, alpha); return; }
             if (latest.TryGetValue(s, out var old) && old.Key != null && photos.TryGetValue(old.Key, out p) && p != null && p.IsCreated()) Print(box, p, alpha); else Sign(box, "film", 26, Skin.Muted);
-            if (!photoTrouble && !wanted.Any(w => w.Key == key)) wanted.Add(new Photo { Key = key, Shot = s, Into = into });
+            if (photoTrouble) return; var asked = wanted.Find(w => w.Key == key); if (asked == null) wanted.Add(asked = new Photo { Key = key, Shot = s, Into = into }); asked.Asked = Pulse.Now;
         }
         /// <summary>Fills the box with the middle of the picture, never squeezed.</summary>
         private static void Print(Rect r, Texture p, float alpha)
@@ -45,7 +52,7 @@ namespace Debrief
         private void Keep(string key, RenderTexture p)
         {
             if (photos.TryGetValue(key, out var old)) Drop(old); else photoAge.Add(key); photos[key] = p;
-            while (photoAge.Count > 150) { string first = photoAge[0]; photoAge.RemoveAt(0); if (photos.TryGetValue(first, out var p2)) { Drop(p2); photos.Remove(first); } }
+            while (photoAge.Count > 320) { string first = photoAge[0]; photoAge.RemoveAt(0); if (photos.TryGetValue(first, out var p2)) { Drop(p2); photos.Remove(first); } }
         }
         private static void Drop(RenderTexture p) { if (p == null) return; p.Release(); Destroy(p); }
         private void DropPhotos()
@@ -94,7 +101,7 @@ namespace Debrief
         /// <summary>A key of the keyboard. Input.anyKey also counts the buttons of a joystick, and some throttles hold one all the time.</summary>
         private static bool KeyHeld { get { if (!Input.anyKey) return false; foreach (var k in keyboard) if (Input.GetKey(k)) return true; return false; } }
         /// <summary>Whether nobody is doing anything, so that the film can jump about behind the cover.</summary>
-        private bool Calm => editing && edit != null && Film && !playing && begun && taking == null && run == null && !Rendering && !dragging && !scrubbing && ends == 0 && hauled < 0 && !filming && paceHeld < 0 && !Input.GetMouseButton(0) && !KeyHeld && (rolling || seeking == 2 && draft != null);
+        private bool Calm => editing && edit != null && Film && !playing && begun && taking == null && run == null && (!Rendering || Previews) && !dragging && !scrubbing && ends == 0 && hauled < 0 && !filming && paceHeld < 0 && (!Input.GetMouseButton(0) || partGrab != 0 && Previews) && !KeyHeld && (rolling || seeking == 2 && draft != null);
 
         /// <summary>First thing when the screen is drawn: the picture is finished then, and no button is on it.</summary>
         private void Develops()
@@ -117,7 +124,7 @@ namespace Debrief
                 else if (coverLeft > 0) coverLeft--;
                 else
                 {
-                    wanted.RemoveAll(w => w.Done == null && !edit.Shots.Contains(w.Shot) || w.Done == null && w.Key != KeyOf(w.Shot, w.Shot.Time(Middle(w.Shot)))); if (!Calm) { calmSince = Pulse.Now; }
+                    wanted.RemoveAll(w => w.Done == null && !edit.Shots.Contains(w.Shot) || w.Done == null && (w.Key != KeyOf(w.Shot, w.Shot.Time(w.Into)) || Pulse.Now - w.Asked > 1.5f)); if (!Calm) { calmSince = Pulse.Now; }
                     else if (wanted.Count > 0 && Pulse.Now - calmSince > 0.15f && wanted.Any(w => seeking != 2 || w.Done != null))
                     {
                         Expose(ref cover); photographing = true; var q = rig.Rotation; var place = rig.Kind == CameraKind.Mount ? See() ?? default : new View { At = U.V(rig.Position), Turn = new Quat(q.x, q.y, q.z, q.w), Lens = rig.Lens }; stoodBefore = (time, rig.Subject, place, seeking == 2); Next();
@@ -127,7 +134,8 @@ namespace Debrief
             }
             catch (Exception e) { photoTrouble = true; Resume(); coverLeft = 0; wanted.Clear(); Plugin.Log.LogWarning("The editor goes on without pictures: " + e); }
         }
-        private void Next() { now = wanted.FirstOrDefault(w => seeking != 2 || w.Done != null); if (now == null) { Resume(); return; } now.Crew = now.Shot.Camera == CameraKind.TV; frame = 0; posed = null; }
+        private void Next() { // What was asked for by hand first, then one picture for every shot, then the others.
+            now = wanted.Where(w => seeking != 2 || w.Done != null).OrderBy(w => w.Done != null || Rendering ? 0 : latest.TryGetValue(w.Shot, out var l) && l.Key != null ? 2 : 1).ThenByDescending(w => Rendering ? w.Asked : 0f).FirstOrDefault(); if (now == null) { Resume(); return; } now.Crew = now.Shot.Camera == CameraKind.TV; frame = 0; posed = null; }
         /// <summary>The film goes back to where the player left it, at once, so that a key or a press always finds it there.</summary>
         private void Resume()
         {

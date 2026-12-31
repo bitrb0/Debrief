@@ -10,7 +10,7 @@ namespace Debrief
     /// <summary>Watches the match and writes down where everything is. It only reads from the game, so it works as host or client.</summary>
     internal sealed class Recorder : MonoBehaviour
     {
-        private sealed class Seen { public Component Unit; public int Track; public UnitKind Kind; public bool Fast, Flies, Down, PutAway; public float Shaken = -99f; public uint Id; public Component[] Turrets, Lasers = new Component[0]; public bool[] Lit; public string Side, Player, Loadout = ""; public readonly List<GameObject> Weapons = new List<GameObject>(); public Behaviour[] Doors = new Behaviour[0]; }
+        private sealed class Seen { public Component Unit; public int Track; public UnitKind Kind; public bool Fast, Flies, Down, PutAway; public float Shaken = -99f; public uint Id; public Component[] Turrets, Lasers = new Component[0]; public bool[] Lit; public string Side, Player, Loadout = ""; public readonly List<GameObject> Weapons = new List<GameObject>(); public Behaviour[] Doors = new Behaviour[0]; public float Since; public Watcher Watcher; public bool Watched; }
 
         private readonly Dictionary<int, Seen> units = new Dictionary<int, Seen>();
         private readonly Dictionary<uint, int> trackById = new Dictionary<uint, int>();
@@ -159,7 +159,7 @@ namespace Debrief
                 int key = u.GetInstanceID();
                 if (!units.ContainsKey(key) && !GameBridge.IsDisabled(u)) Add(u, key);
             }
-            gone.Clear();
+            gone.Clear(); bool looked = false;
             foreach (var kv in units)
             {
                 var s = kv.Value; var u = s.Unit;
@@ -197,6 +197,14 @@ namespace Debrief
                 }
                 if (slow && !down && s.Turrets.Length > 0)
                     for (int i = 0; i < s.Turrets.Length; i++) if (s.Turrets[i] != null) writer.SetTurret(s.Track, i, GameBridge.Value(s.Turrets[i], "traverseAngle"), GameBridge.Value(s.Turrets[i], "elevationAngle"));
+                if (!down && (s.Flies || s.Kind == UnitKind.Missile))
+                    try
+                    {
+                        // The weapons hang on a moment after the aircraft appears. One new aircraft in a snapshot, because looking through it takes a while.
+                        if (!s.Watched && !looked && (s.Kind == UnitKind.Missile || s.Loadout != "" || clock - s.Since > 4f)) { s.Watched = looked = true; s.Watcher = Watcher.Of(u, s.Kind == UnitKind.Missile); }
+                        s.Watcher?.Look(writer, s.Track, clock, slow);
+                    }
+                    catch (Exception e) { s.Watcher = null; if (watchErrors++ < 3) Plugin.Log.LogWarning("Moving parts of " + GameBridge.NameOf(u) + " are not recorded: " + e); }
                 Sample(s, origin);
                 if (down) writer.MarkDestroyed(s.Track);   // only the first call counts
             }
@@ -215,7 +223,7 @@ namespace Debrief
             }
         }
 
-        private int watched;
+        private int watched, watchErrors;
         private void FindLasers(Seen s)
         {
             s.Lasers = GameBridge.LasersOf(s.Unit).ToArray(); s.Lit = new bool[s.Lasers.Length];
@@ -352,7 +360,7 @@ namespace Debrief
         private void Add(Component u, int key)
         {
             var def = GameBridge.DefinitionOf(u);
-            var s = new Seen { Unit = u, Kind = GameBridge.KindOf(u), Id = GameBridge.GameId(u), Side = GameBridge.SideOf(u) };
+            var s = new Seen { Since = clock, Unit = u, Kind = GameBridge.KindOf(u), Id = GameBridge.GameId(u), Side = GameBridge.SideOf(u) };
             s.Flies = s.Kind == UnitKind.Aircraft || s.Kind == UnitKind.Helicopter;
             s.Fast = s.Flies || s.Kind == UnitKind.Missile || GameBridge.IsPilot(u.gameObject);
             s.Player = s.Flies ? GameBridge.PlayerOf(u) : "";

@@ -33,7 +33,7 @@ namespace Debrief.Core
             return Share * speed * (1f + 0.25f * lift * press + pocket) * passed;
         }
         /// <summary>The share of the air's speed that shapes at the skin have.</summary>
-        public const float Share = 0.151f;
+        public const float Share = 0.189f;
         /// <summary>Straight and level at about the speed of sound.</summary>
         public static Slipstream Level(float time) => new Slipstream { Ahead = new Vec3(0, 0, 1), Side = new Vec3(1, 0, 0), Over = new Vec3(0, 1, 0), Up = new Vec3(0, 1, 0), Way = time * 335.0, Flow = time * (double)Drift(335f, 1f, 500f, 16f), Height = 500f };
     }

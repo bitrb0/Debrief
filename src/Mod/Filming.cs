@@ -112,7 +112,7 @@ namespace Debrief
                 if (!Settings.RenderVapor.Value && !Settings.RenderCone.Value) return; var eye = camera.transform.position; var near = new List<(float Far, Track Who, Damp Air, Rig Rig, GameObject Body)>();
                 foreach (var k in rec.Tracks)
                 {
-                    if (k.Kind != UnitKind.Aircraft || !k.ExistsAt(t) || t >= k.DestroyedAt) continue; float far = U.Looks(U.V(k.At(t).Pos) + origin - eye); if (far > 2.5e7f) continue; var rig = puppets.RigOf(k); if (rig == null || !rig.HasVapor) continue; var d = At(k, t); if (d.Sheet < 0.01f && d.Rope < 0.01f && d.Tip < 0.01f && d.Cone < 0.01f) continue;
+                    if (k.Kind != UnitKind.Aircraft || !k.ExistsAt(t) || t >= k.DestroyedAt) continue; float far = U.Looks(U.V(k.At(t).Pos) + origin - eye); if (far > 2.5e7f) continue; var rig = puppets.RigOf(k); if (rig == null || !rig.HasVapor) continue; var d = At(k, t); if (d.Sheet < 0.01f && d.Rope < 0.01f && d.Tip < 0.01f && d.Cone < 0.01f && !Lingers(k, t)) continue;
                     var body = puppets.BodyOf(k); if (body != null && body.activeInHierarchy) near.Add((far, k, d, rig, body));
                 }
                 near.Sort((a, b) => a.Far.CompareTo(b.Far)); if (near.Count > Most) near.RemoveRange(Most, near.Count - Most); Shown = ""; float most = Strongest;
@@ -124,6 +124,9 @@ namespace Debrief
             }
             catch (Exception e) { failed = true; foreach (var c in clouds) c.Hide(); Plugin.Log.LogError("The vapor of videos is off: " + e); }
         }
+
+        /// <summary>Whether a line behind the wing tips still hangs in the air, though none is made any more.</summary>
+        private static bool Lingers(Track k, float t) { for (float ago = 0.2f; ago < Vapor.Hangs && t - ago > k.Start; ago += 0.2f) if (At(k, t - ago).Tip > 0.03f) return true; return false; }
 
         /// <summary>How damp the air around an aircraft is now. Vapor needs a moment to come and to go.</summary>
         public static Damp At(Track k, float t)
@@ -165,7 +168,7 @@ namespace Debrief
             }
             c.BodyShell.transform.SetPositionAndRotation(at + origin, turn); bool there = c.Mist.Any && c.Seen && !Blank; if (c.BodyShell.activeSelf != there) c.BodyShell.SetActive(there);
             int last = o.X.Length - 1; var edge = new Vector3(o.X[last], o.Y[last], Mathf.Lerp(o.Rear[last], o.Front[last], 0.35f));
-            c.Air.Trail(d, t, k.Index, U.V(eye - at), (side, ago) => { var q = k.At(Mathf.Max(k.Start, t - ago)); return U.V(U.V(q.Pos) + U.Q(q.Rot) * new Vector3(side * edge.x, edge.y, edge.z) - at); });
+            c.Air.Trail(ago => t - ago < k.Start ? 0f : ago <= 0f ? d.Tip : At(k, t - ago).Tip, t, k.Index, U.V(eye - at), (side, ago) => { var q = k.At(Mathf.Max(k.Start, t - ago)); return U.V(U.V(q.Pos) + U.Q(q.Rot) * new Vector3(side * edge.x, edge.y, edge.z) - at); });
             Light(c.Air, c.TailPoints, c.TailColors, light, shine, sky); c.Tail.vertices = c.TailPoints; c.Tail.colors = c.TailColors; c.Tail.bounds = new Bounds(Vector3.zero, Vector3.one * 1200f); c.TailShell.transform.SetPositionAndRotation(at + origin, Quaternion.identity); if (!c.TailShell.activeSelf) c.TailShell.SetActive(true);
         }
 

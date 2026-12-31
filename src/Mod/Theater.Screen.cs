@@ -175,11 +175,13 @@ namespace Debrief
         /// <summary>Whether the game's main menu is on the screen. Looked up once for each frame.</summary>
         private bool AtMenu { get { if (menuSeen != Time.frameCount) { menuSeen = Time.frameCount; atMenu = Settings.MenuButton.Value && GameBridge.InMenu; } return atMenu; } }
 
+        private float menuLooked = -9f; private readonly List<Rect> menuTaken = new List<Rect>();
+        /// <summary>Goes into the corner from the settings. When another mod, such as UI Plus, has a button of its own there, it moves out of its way.</summary>
         private void DrawMenuButton()
         {
             // The game's own menu has its headers at the top and its buttons on the left.
             var place = Settings.MenuPlace.Value; bool left = place == Corner.TopLeft || place == Corner.BottomLeft, top = place == Corner.TopLeft || place == Corner.TopRight;
-            var r = new Rect(left ? 18 : W - 218, top ? 18 : viewH - 52, 200, 34); Shape(new Rect(r.x - 4, r.y - 4, r.width + 8, r.height + 8), Skin.Panel);
+            if (Pulse.Now - menuLooked > 1f) { menuLooked = Pulse.Now; GameBridge.MenuButtons(menuTaken, W / Mathf.Max(1f, Screen.width), viewH); } var r = Berth.Free(left, top, W, viewH, 200, 34, menuTaken.ConvertAll(b => (b.x, b.y, b.xMax, b.yMax))) is var (ax, ay) ? new Rect(ax, ay, 200, 34) : default; Shape(new Rect(r.x - 4, r.y - 4, r.width + 8, r.height + 8), Skin.Panel);
             if (Press(r, "Debrief replays  (" + Plugin.OpenKey.Value + ")", Skin.Button)) { picker = true; message = ""; ListFiles(); }
         }
 
@@ -190,6 +192,7 @@ namespace Debrief
             void Line(float at, string s, GUIStyle look, Color c) => Write(new Rect(box.x, at, box.width, 30), s, new GUIStyle(look) { alignment = TextAnchor.UpperCenter }, c);
             Line(y - 58, launch != null ? "Loading the map for this replay" : "Opening the replay", title, Color.white);
             Line(y - 24, launch != null ? launch.Title : loadingRow?.Title ?? "", text, Skin.Muted);
+            if ((launch ?? loadingRow) is FileRow big && big.Long) Line(y + 42 + (launch != null && waited > PatienceS ? 24 : 0), big.Warning, text, Skin.Muted);
             // How long it takes is not known, so the light only runs to and fro.
             var bar = new Rect(W / 2 - 200, y + 20, 400, 4); Shape(bar, Skin.Track, Skin.Edge);
             Shape(new Rect(bar.x + (bar.width - 90) * (0.5f - 0.5f * Mathf.Cos(waited * 2.2f)), bar.y, 90, bar.height), Skin.Track, accent);
@@ -236,7 +239,7 @@ namespace Debrief
             int day = Tabs(new Rect(x, y, w, 32), m.Hour is float h0 ? Array.FindIndex(hourTimes, t => Mathf.Abs(t - h0) < 0.02f) : -1, hourNames); if (day >= 0 && !(m.Hour is float h1 && Mathf.Abs(h1 - hourTimes[day]) < 0.02f)) m.Hour = hourTimes[day]; y += 42;
             Line("Clouds", Cloudy(now.Clouds), m.Clouds.HasValue); float cloud = Slider(new Rect(x, y, w, 22), now.Clouds, 0f, 1f, real.Clouds); if (Mathf.Abs(cloud - now.Clouds) > 0.002f) m.Clouds = cloud; y += 26;
             Line("Cloud height", Height(now.CloudHeight), m.Height.HasValue); float up = Slider(new Rect(x, y, w, 22), now.CloudHeight, 500f, 5000f, real.CloudHeight); if (Mathf.Abs(up - now.CloudHeight) > 3f && !(now.CloudHeight < 500f && up <= 500f) && !(now.CloudHeight > 5000f && up >= 5000f)) m.Height = up; y += 32;
-            if (Press(new Rect(x, y, 200, 36), "Back to recorded", m.Any ? Skin.Primary : Skin.Button) && m.Any) m = default; if (Plain) Write(new Rect(x + 212, y + 1, w - 212, 36), "Clear view hides clouds in Tactical. Cinematic shows them.", Skin.WrapSmall, Skin.Muted);
+            if (Press(new Rect(x, y, 200, 36), "Recorded conditions", m.Any ? Skin.Primary : Skin.Button) && m.Any) m = default; if (Plain) Write(new Rect(x + 212, y + 1, w - 212, 36), "Clear view hides clouds in Tactical. Cinematic shows them.", Skin.WrapSmall, Skin.Muted);
             if (!m.Equals(Mood)) Mood = m;
         }
 

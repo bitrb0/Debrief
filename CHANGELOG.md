@@ -6,8 +6,9 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 
 | Version | Date (US Eastern) | Recording format | Main change | Result in the game |
 | --- | --- | --- | --- | --- |
+| 0.17.0 | 31 Dec 2026 | 13 | Moving parts of modded aircraft and weapons, rockets that leave their own tubes, a first draft about your own aircraft, more pictures in the editor, distant gunfire, fixes from the test of 0.16.0 | Not tested in the game yet |
 | 0.16.1 | 30 Dec 2026 | 12 | Bookmarks in flight cause no error any more, and have a key of their own (F3) | See the test report of 0.16.0 |
-| 0.16.0 | 30 Dec 2026 | 12 | Films play back exactly as they were recorded, time of day and weather, camera paths, a camera for two aircraft, bookmarks, part of a film as video | See the test report of this version |
+| 0.16.0 | 30 Dec 2026 | 12 | Films play back exactly as they were recorded, time of day and weather, camera paths, a camera for two aircraft, bookmarks, part of a film as video | 47 checks were made and 2 failed, others passed with remarks. A gap between aircraft and vapor from below, no scorched ground in a long battle, wingtip trails appeared at full length, large smoke clouds and tire smoke barely stirred, cargo stood in the closed door, the first draft followed anybody |
 | 0.15.3 | 30 Dec 2026 | 12 | Long videos are saved in pieces and can go on after a crash, much less work for smoke, wing vapor that breaks up and is shaded | A whole film of 6,744 pictures was made without a crash, 1 to 2 seconds a picture. Vapor could still be seen through the aircraft from below, tire smoke was far too big, films did not play back the way they were recorded, and the engine sounded unsteady at idle |
 | 0.15.2 | 30 Dec 2026 | 12 | The editor stays at the end of a new shot, speed scale for the free camera, scorched ground at crashes | Automatic tests without errors. The first long video crashed inside the game engine after 7 hours; all of its pictures could be rescued. Missiles in hard turns had two smoke trails, and vapor over the wings was too bright in shadow |
 | 0.15.1 | 29 Dec 2026 | 12 | The Q-4D opens its wings | Played with in multiplayer, no errors. Renaming in the editor and the place of the scrub bar needed a fix |
@@ -52,6 +53,19 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 **Sharing recordings:** a version opens its own recording format and all older ones, but not newer ones. Everyone watching a recording should have the version that made it, or a later one.
 
 ## Versions
+
+### 0.17.0
+- **Mods:** the recorder watches every moving part that the game itself does not control, on modded aircraft, weapons and missiles, and writes down where it is while it moves. The replay moves the same part. Nothing about any single mod is built in. File format 13.
+- **Rockets and missiles** slide along their own rail or out of their own tube, and appear where they left it. Drum launchers turn.
+- **Vapor:** no gap any more between the aircraft and the vapor from below. Wingtip trails grow behind the wing and linger. All vapor is about 25% faster.
+- **Smoke:** aircraft stir large clouds of wrecks where they fly through, and tire smoke again. Flames have twice the detail.
+- **Cargo** stands in the hold, waits for the ramp and rolls out.
+- **Scorched ground:** the marks nearest to the camera are shown instead of the newest 150, and they are drawn at any distance.
+- **First draft:** only what your own aircraft had a part in.
+- **Editor:** several pictures along each shot. **Render window:** times at both ends of a part, and a small picture under the mouse.
+- **Sound:** gunfire from far away is dull, softer and echoes.
+- **Free camera:** the wheel zooms, the wheel with the right mouse button held sets the speed.
+- **UI:** the button in the main menu moves out of the way of other mods' buttons, "Recorded conditions" in the Sky window, a note for recordings of 30 minutes or more, and a message in place of the black screen before a render.
 
 ### 0.16.1
 - A bookmark while flying caused an error, and could hide the buttons of the replay.

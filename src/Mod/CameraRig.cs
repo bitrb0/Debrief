@@ -150,7 +150,7 @@ namespace Debrief
             if (Kind == CameraKind.Mount)
             {
                 mountTurn = Quaternion.AngleAxis(dx, Vector3.up) * mountTurn * Quaternion.AngleAxis(-dy, Vector3.right); mountTurn.Normalize();
-                if (UnityEngine.Input.GetKey(KeyCode.LeftControl)) mountLens = Mathf.Clamp(mountLens * Mathf.Pow(0.9f, wheel), 5f, 100f); else if (wheel != 0f) Pace *= Mathf.Pow(1.25f, wheel);
+                if (wheel != 0f && !looking) mountLens = Mathf.Clamp(mountLens * Mathf.Pow(0.9f, wheel), 5f, 100f); else if (wheel != 0f) Pace *= Mathf.Pow(1.25f, wheel);
                 float tip = Axis(KeyCode.LeftBracket, KeyCode.RightBracket); if (tip != 0f) mountTurn *= Quaternion.AngleAxis(tip * 45f * dt, Vector3.forward);
                 var step = new Vector3(Axis(KeyCode.D, KeyCode.A), Axis(KeyCode.E, KeyCode.Q), Axis(KeyCode.W, KeyCode.S));
                 mountAt = Vector3.ClampMagnitude(mountAt + mountTurn * step * mountPace * (UnityEngine.Input.GetKey(KeyCode.LeftShift) ? 4f : 1f) * dt, 600f); return;
@@ -165,7 +165,8 @@ namespace Debrief
                 return;
             }
             freeYaw += dx; freePitch = Mathf.Clamp(freePitch - dy, -89f, 89f);
-            if (UnityEngine.Input.GetKey(KeyCode.LeftControl)) freeLens = Mathf.Clamp(freeLens * Mathf.Pow(0.9f, wheel), 5f, 90f);
+            // The wheel zooms. With the right mouse button held, as when flying about, it sets the speed.
+            if (wheel != 0f && !looking) freeLens = Mathf.Clamp(freeLens * Mathf.Pow(0.9f, wheel), 5f, 90f);
             else if (wheel != 0f) Pace *= Mathf.Pow(1.25f, wheel);
             var move = new Vector3(Axis(KeyCode.D, KeyCode.A), Axis(KeyCode.E, KeyCode.Q), Axis(KeyCode.W, KeyCode.S));
             float leaned = Axis(KeyCode.LeftBracket, KeyCode.RightBracket); if (leaned != 0f) freeRoll = Mathf.DeltaAngle(0f, freeRoll + leaned * 45f * dt);

@@ -13,7 +13,9 @@ namespace Debrief
     internal sealed partial class Theater : MonoBehaviour
     {
         public Recorder Recorder;
-        private sealed class FileRow { public string Path, Title, Detail, Map, Mission = ""; public DateTime From, To; public bool Saved; public int DaysLeft = -1; public string Version = ""; }
+        private sealed class FileRow { public string Path, Title, Detail, Map, Mission = ""; public DateTime From, To; public bool Saved; public int DaysLeft = -1; public string Version = "";
+            /// <summary>How long it was recorded for, in minutes, going by the times of the file. 0 when they make no sense.</summary>
+            public int Minutes { get { double m = (To - From).TotalMinutes; return m > 0 && m < 1440 ? (int)Math.Round(m) : 0; } } public bool Long => Minutes >= 30; public string Warning => "This recording is " + (Minutes < 60 ? Minutes + " min" : Minutes / 60 + " h " + Minutes % 60 + " min") + " long, so this could take a while."; }
 
         // A replay opened from the main menu needs its map first.
         private FileRow launch; private float launchAt, launchReady; private bool launched, back;
@@ -609,7 +611,7 @@ namespace Debrief
             if (loading != null || launch != null || row.Map == null) return;
             if (GameBridge.InMenu) { Launch(row); return; }
             if (!CanWatch(out message)) return;
-            loadingRow = row; message = "Loading " + row.Title + "...";
+            loadingRow = row; message = "Loading " + row.Title + "..." + (row.Long ? " " + row.Warning : "");
             string path = row.Path; var wishes = Settings.ForDirector();
             loading = Task.Run(() => { var r = ReplayFile.Load(path); int relayed = Relayed.Smooth(r); if (relayed > 0) Plugin.Log.LogInfo("Units whose place came over the network and is steadied: " + relayed + "."); int cargo = Cargo.Smooth(r); if (cargo > 0) Plugin.Log.LogInfo("Dropped cargo that is steadied: " + cargo + "."); Hiccups.Smooth(r); Wreckage.Settle(r); var a = Analysis.Of(r); return (r, a, Director.Plan(r, a, wishes)); });
         }
@@ -712,6 +714,9 @@ namespace Debrief
             int absent = puppets.FindAbsent(rec); if (absent > 0) Plugin.Log.LogInfo(absent + " recorded buildings are not on the map now, so they get look-alikes.");
             var whole = rec; var about = analysis; Rig.Aims = k => new Aiming(whole, about, k); Rig.Leaves = k => Descent.LeavesOnGround(whole, k); Rig.Drops = k => whole.Format >= 12 ? null : Bays.Drops(whole, k); Rig.Left = k => Bays.Drops(whole, k); var lit = new Dictionary<Track, Dictionary<int, List<float>>>(); Rig.Boosted = (k, which) => lit.TryGetValue(k, out var times) ? times : lit[k] = Boosts.All(whole, k, which); slowTold = 0;
             try { gates = new Gates(rec, GameBridge.Origin); puppets.Gates = gates; Laser.Fired = new Lasers(rec); Plugin.Log.LogInfo("Hangar doors that open: " + gates.Count + ". Laser beams: " + (rec.Format < 10 ? "not in this recording (made before 0.9.2)" : rec.Beams.Count + " moments") + "."); } catch (Exception e) { gates = null; Plugin.Log.LogWarning("Hangar doors stay as they are: " + e); }
+            // Before anything is prepared: which rail each missile left, so that it slides out of there.
+            try { var slots = new Dictionary<string, List<Slot>>(); int left = Salvo.Match(rec, k => { string key = k.ModelKey + "|" + k.Loadout; if (!slots.TryGetValue(key, out var l)) slots[key] = l = puppets.Models.TryGetValue(k.ModelKey, out var m) && m != null ? GameBridge.SlotsOf(m, k.Loadout) : new List<Slot>(); return l; }); Plugin.Log.LogInfo("Missiles that leave their own rail or tube: " + left + "."); }
+            catch (Exception e) { Plugin.Log.LogWarning("Missiles start where the recording has them: " + e); }
             puppets.Prepare(rec); effects = new Effects(rec, puppets); effects.Tell(analysis); Seeker.Veil = effects.Veil; rig.Quakes = analysis.Shots.Where(s => s.Nuclear).Select(s => Strike.Of(s, s.Yield)).ToList(); settledAt = float.NaN;
             look = new Look(GameBridge.LookLayer);
             try { sounds = new Sounds(rec, puppets, effects, gates); } catch (Exception e) { Plugin.Log.LogError("This replay has no sound: " + e); }

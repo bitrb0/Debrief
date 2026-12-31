@@ -96,17 +96,43 @@ namespace Debrief.Core
 
         // ---- in the hold ----
 
+        /// <summary>How far the cargo rolls beyond the end of the hold before the game lets go of it: in flight and on the ground.</summary>
+        private const float Beyond = 5f, Step = 1f, Shove = 1.2f;
+        /// <summary>From standing at the end of the hold until it is let go. It rolls by its own weight, on the ground no faster than 5 m/s.</summary>
+        /// <param name="length">Of this piece of cargo.</param>
+        public float Rolls(float length)
+        {
+            float way = length * 0.5f + (Airborne ? Beyond : Step), free = 5f * 5f / (2f * Fall); return Airborne || way < free ? (float)Math.Sqrt(2f * way / Fall) : 5f / Fall + (way - free) / 5f;
+        }
+        /// <summary>The ramp must be wide open so many seconds before the cargo is let go.</summary>
+        public float Needs(float length) => Rolls(length) + Shove;
+        /// <summary>Where the game lets go of it, as the aircraft sees it, apart from its height.</summary>
+        /// <param name="middle">The middle of the floor.</param> <param name="hold">How long the hold is.</param>
+        public Vec3 Edge(Vec3 middle, float hold) => new Vec3(middle.X, Left.Y, middle.Z - hold * 0.5f - (Airborne ? Beyond : Step));
+
         /// <summary>Where it is in the hold before it leaves, as the aircraft sees it. False when it is not on board.</summary>
         /// <param name="lengths">How long each piece of the cargo is, in the order in which it leaves.</param>
-        /// <param name="middle">The middle of the floor.</param>
-        public bool Aboard(float t, float[] lengths, Vec3 middle, out Vec3 at)
+        /// <param name="middle">The middle of the floor.</param> <param name="hold">How long the hold is.</param> <param name="wide">How wide it is.</param>
+        public bool Aboard(float t, float[] lengths, Vec3 middle, float hold, float wide, out Vec3 at)
         {
             at = default; if (t >= T || t < Carrier.Start || Number >= lengths.Length) return false;
-            float all = 0f, before = 0f; for (int i = 0; i < lengths.Length; i++) { all += lengths[i] + Gap; if (i < Number) before += lengths[i] + Gap; }
-            var rest = middle; rest.Z += -all * 0.5f + before + (lengths[Number] + Gap) * 0.5f;
-            // It rolls out by its own weight once the ramp is open: slow at first, and then quicker and quicker.
-            float way = rest.Z - Left.Z, takes = (float)Math.Sqrt(Math.Max(0f, 2f * way / Fall)); if (!Airborne) takes = Math.Max(takes, way / 5f); float u = takes > 0.05f ? Math.Max(0f, 1f - (T - t) / takes) : 0f; u *= u;
-            at = rest + (Left - rest) * u; return true;
+            float own = lengths[Number], all = -Gap; foreach (float l in lengths) all += l + Gap;
+            // In one row when there is room for it, else in two beside each other. Nothing ever stands in the ramp.
+            var rest = middle; int rows = all <= hold ? 1 : 2; float before = 0f, whole = 0f; for (int i = 0; i < lengths.Length; i++) if (i % rows == Number % rows) { if (i < Number) before += lengths[i] + Gap; whole += lengths[i] + Gap; }
+            rest.Z += -(whole - Gap) * 0.5f + before + own * 0.5f; if (rows == 2) rest.X += (Number % 2 == 0 ? -0.25f : 0.25f) * wide; float room = Math.Max(0f, (hold - own) * 0.5f); rest.Z = Math.Max(middle.Z - room, Math.Min(middle.Z + room, rest.Z));
+            // First to the end of the hold, and once the ramp is open it rolls out.
+            float rolls = Rolls(own), left = T - t; var end = new Vec3(middle.X, middle.Y, middle.Z - hold * 0.5f + own * 0.5f);
+            if (left >= rolls) { float u = Math.Max(0f, Math.Min(1f, 1f - (left - rolls) / Shove)); at = rest + (end - rest) * (u * u * (3f - 2f * u)); return true; }
+            float since = rolls - left, gone = Airborne || since < 5f / Fall ? 0.5f * Fall * since * since : 5f * 5f / (2f * Fall) + 5f * (since - 5f / Fall); at = end; at.Z -= gone; return true;
+        }
+        /// <summary>
+        /// Over the network it appears many metres ahead of the place where it was let go, or behind it. It starts at the end of the ramp, and is soon where the recording says.
+        /// </summary>
+        public void Attach(Vec3 middle, float hold)
+        {
+            var p = Carrier.At(T); var at = Edge(middle, hold); var shift = p.Rot.Rotate(at - Left); float far = shift.Length; if (far > (Airborne ? 45f : 8f)) return; float parts = Airborne ? 2.5f : 1f, from = Unit.Samples[0].T;
+            for (int i = 0; i < Unit.Samples.Count; i++) { var s = Unit.Samples[i]; float u = (s.T - from) / parts; if (u >= 1f) break; s.Pos += shift * (1f - u * u * (3f - 2f * u)); Unit.Samples[i] = s; }
+            Left = at;
         }
         private const float Gap = 0.4f;
     }

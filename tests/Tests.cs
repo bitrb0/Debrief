@@ -40,8 +40,8 @@ static class Tests
         Check(Shadow.Read((x, z) => x < 8 && z > 60 && z < 200, (x, y) => false, n, cell) == null, "a missile has no wings to put vapor on");
         // When there is vapor at all.
         Damp Air(float g, float a, float m, float h = 500) => Damp.Of(g, a, m, h); Check(Air(1, 3, .7f).Sheet == 0 && Air(1, 3, .7f).Tip == 0 && Air(1, 3, .7f).Cone < .01f, "none in level flight"); Check(Air(8, 14, .8f).Sheet > .9f && Air(8, 14, .8f).Rope > .5f && Air(8, 14, .8f).Tip > .9f, "all of it in a hard turn"); Check(Air(8, 14, .8f, 9600).Sheet == 0, "none in the dry air high up"); Check(Air(1, 1, .985f).Cone > .99f && Air(1, 1, 1.08f).Cone == 0 && Air(1, 1, .9f).Cone == 0, "the cone only at the speed of sound"); Check(Air(8, 20, .15f).Sheet == 0, "none when slow");
-        var v = new Vapor(); Func<int, float, Vec3> tip = (side, ago) => new Vec3(side * 5, 0, -240 * ago); var full = new Damp { Sheet = 1, Rope = 1, Tip = 1, Cone = 1, Swift = .5f }; v.Trail(full, 1234.5f, 4, new Vec3(30, 8, -20), tip); Check(v.Points.All(q => q.IsFinite) && v.Solid.All(q => q >= 0 && q <= 1) && v.Faces.Max() < v.Points.Length, "every point of the tip lines is a number");
-        v.Trail(default, 5, 4, default, tip); Check(v.Solid.All(q => q == 0), "and they go away completely");
+        var v = new Vapor(); Func<int, float, Vec3> tip = (side, ago) => new Vec3(side * 5, 0, -240 * ago); var full = new Damp { Sheet = 1, Rope = 1, Tip = 1, Cone = 1, Swift = .5f }; v.Trail(_ => 1f, 1234.5f, 4, new Vec3(30, 8, -20), tip); Check(v.Points.All(q => q.IsFinite) && v.Solid.All(q => q >= 0 && q <= 1) && v.Faces.Max() < v.Points.Length, "every point of the tip lines is a number");
+        v.Trail(_ => 0f, 5, 4, default, tip); Check(v.Solid.All(q => q == 0), "and they go away completely");
         // The mist itself: a volume, painted in two layers.
         var m = new Mist(); m.Make(o, full, 1234.5f, 4); Check(m.Any && m.High.Y < 14 && m.Low.Z > -14 && m.High.Z < 14, "the mist stays at the aircraft"); float Sum(Mist q, Vec3 a, Vec3 b) { float s = 0; for (int i = 0; i <= 200; i++) { var p = a + (b - a) * (i / 200f); s += q.Thick(p.X, p.Y, p.Z, true); } return s * (b - a).Length / 200; }
         { // Looked at from below the wing hides it, also when nobody knows how far away the aircraft is. With the sun on the other side it is dark.
@@ -81,6 +81,8 @@ static class Tests
         var box = new Recording { Duration = 40 }; Track Make(string key, UnitKind kind, int i) { var k = new Track { Kind = kind, Index = i, ModelKey = key, Size = kind == UnitKind.Aircraft ? 30 : 6 }; box.Tracks.Add(k); return k; } var plane = Make("CargoJet1", UnitKind.Aircraft, 0); for (float t = 0; t <= 40; t += .1f) plane.Samples.Add(new Sample { T = t, Pos = new Vec3(0, 1500, 150 * t), Rot = Quat.Identity });
         var crate = Make("Truck", UnitKind.Vehicle, 1); var dice = new Random(5); for (float t = 20; t <= 40; t += .1f) { float u = t - 20, fall = u < 1 ? 5 * u * u : 5 + 9 * (u - 1); crate.Samples.Add(new Sample { T = t, Pos = new Vec3((float)dice.NextDouble() - .5f, 1498 - fall, u < .5f ? 2982 : 2982 + 150 * (1 - (float)Math.Exp(-u)) + (float)Math.Sin(u * 9) * 6), Rot = Quat.Identity }); }
         double Rough() { double s = 0; for (int i = 5; i < crate.Samples.Count - 1; i++) s += (crate.Samples[i - 1].Pos + crate.Samples[i + 1].Pos - crate.Samples[i].Pos * 2).Length; return s; } double before = Rough(); var all = Cargo.All(box); Check(all.Count == 1 && all[0].Carrier == plane && all[0].Airborne, "a crate that leaves an aircraft in the air is dropped cargo"); Cargo.Smooth(box); Check(Rough() < before * .5, $"it falls evenly ({before:0} before, {Rough():0} now)");
+        { var c = all[0]; var floor = new Vec3(0, 0, 2); const float hold = 12; bool inside = true, still = true; Vec3 was = default; float open = c.T - c.Rolls(6); for (float t = c.T - 12; t < c.T; t += .05f) { if (!c.Aboard(t, new[] { 6f }, floor, hold, 4, out var at)) { inside = false; break; } if (t < open) inside &= at.Z - 3 >= floor.Z - hold / 2 - .01f; if (t > c.T - 11.9f) still &= Vec3.Distance(at, was) < 1.2f; was = at; }
+          Check(inside, "cargo stays off the ramp until the door is wide open"); Check(still && Math.Abs(was.Z - c.Edge(floor, hold).Z) < 1.2f, "then rolls out without a jump to where it is let go"); }
     }
 
     static void NewIn13()
@@ -239,6 +241,47 @@ static class Tests
     }
 
     /// <summary>Holding an angle, paths, two in one picture, sky, bookmarks, time estimate, and where things leave the aircraft.</summary>
+    static void NewIn17()
+    {
+        KeyValuePair<float, byte[]> Bits(float t, int bits) => new KeyValuePair<float, byte[]>(t, new[] { (byte)bits });
+        // ---- a rocket leaves its own tube ----
+        {
+            var rec = new Recording { Duration = 30 }; var jet = new Track { Kind = UnitKind.Aircraft, Index = 0, ModelKey = "jet" }; for (int i = 0; i <= 300; i++) jet.Samples.Add(new Sample { T = i * .1f, Pos = new Vec3(0, 1000, i * 20), Rot = Quat.Identity }); foreach (var x in new[] { Bits(0, 0), Bits(10, 1), Bits(10.4f, 3) }) jet.Spent.Add(x); rec.Tracks.Add(jet);
+            Track Rocket(int n, float t, Vec3 off) { var m = new Track { Kind = UnitKind.Missile, Index = n, Owner = 0, ModelKey = "rocket" }; for (int i = 0; i <= 40; i++) m.Samples.Add(new Sample { T = t + i * .05f, Pos = jet.At(t).Pos + off + new Vec3(0, 0, i * 25), Rot = Quat.Identity }); rec.Tracks.Add(m); return m; }
+            var a = Rocket(1, 10.1f, new Vec3(-3.4f, -1, 9)); var b = Rocket(2, 10.5f, new Vec3(3.2f, -1.2f, 8)); var far = a.Samples[40].Pos; Slot S(float x) => new Slot { At = new Vec3(x, -1, 0), Way = new Vec3(0, 0, 1), Length = 2, Speed = 20, Shot = "rocket" };
+            var slots = new List<Slot> { S(-3), S(3) }; Check(Salvo.Match(rec, k => slots) == 2 && jet.Left.Count == 2 && jet.Left[0].Item1 == 0 && jet.Left[1].Item1 == 1, "each rocket finds the tube it came from");
+            Check(Vec3.Distance(a.Samples[0].Pos, jet.At(10.1f).Pos + slots[0].End) < .01f && Vec3.Distance(b.Samples[0].Pos, jet.At(10.5f).Pos + slots[1].End) < .01f, "and starts at the end of it"); Check(Vec3.Distance(a.Samples[40].Pos, far) < .001f, "and is soon back on its recorded way");
+            Check(!jet.IsSpent(0, 10.05f) && jet.IsSpent(0, 10.11f), "it is not gone from the pod before it is seen in front of it");
+            var gone = new List<float> { 10.1f }; Check(Salvo.Slid(gone, slots[0], 9.9f) == 0f && Math.Abs(Salvo.Slid(gone, slots[0], 10.05f) - 1f) < .01f && Salvo.Slid(gone, slots[0], 10.2f) == 0f, "it slides out on the way"); Check(Salvo.Turned(gone, 60, 120, .2f, 10.2f) == 0f && Math.Abs(Salvo.Turned(gone, 60, 120, .2f, 10.55f) - 30f) < .1f && Salvo.Turned(gone, -60, 120, .2f, 20) == -60f, "a drum turns one step");
+            Check(Salvo.Match(rec, k => new List<Slot>()) == 0 && Salvo.Match(rec, k => null) == 0, "an aircraft nobody knows is left alone");
+        }
+        // ---- moving parts of mods are in the file ----
+        {
+            var file = new MemoryStream(); using (var w = new ReplayWriter(file, "m", "", "", "", DateTime.UtcNow)) { int a = w.AddTrack(1, UnitKind.Aircraft, 15, "a", "a", "a", "a", "x", ""); for (int i = 0; i < 60; i++) { w.SetClock(i * .1f); w.AddSample(a, new Vec3(0, 900, i * 10), Quat.Identity, 0); if (i == 0) w.AddPart(a, "hull/arm"); if (i >= 20 && i <= 30) w.SetPart(a, 0, new Vec3((i - 20) * .1f, 0, 0), Euler(0, (i - 20) * 9, 0), i < 30); } }
+            var back = ReplayFile.Load(new MemoryStream(file.ToArray())).Tracks[0]; Check(back.Parts.Count == 1 && back.Parts[0].Name == "hull/arm" && back.Parts[0].Poses.Count == 11, "a moving part of a mod is in the file"); var built = new PartPose { Rot = Quat.Identity, Shown = true }; var part = back.Parts[0];
+            Check(part.At(1f, built).Pos.X == 0 && Math.Abs(part.At(2.55f, built).Pos.X - .55f) < .02f && Math.Abs(part.At(5, built).Pos.X - 1f) < .001f, "it moves when it moved"); Check(part.At(2.5f, built).Shown && !part.At(5, built).Shown && part.At(0, built).Shown, "and is hidden when it was hidden"); Check(Quat.AngleDegrees(part.At(5, built).Rot, Euler(0, 90, 0)) < .2f, "and turned as it was turned");
+        }
+        // ---- far away ----
+        {
+            Check(Outdoors.Cutoff(50) == 20000f && Outdoors.Echo(50) == 0f && Outdoors.Cutoff(3000) < 2000f && Outdoors.Echo(3000) > .4f, "a gun beside the camera is as it was, one far away is dull and echoes"); bool falls = true; for (float d = 0; d < 9000; d += 50) falls &= Hearing.Gun(d + 50) <= Hearing.Gun(d) && Outdoors.Cutoff(d + 50) <= Outdoors.Cutoff(d); Check(falls, "further is never louder or clearer");
+            float[] Work(float d, float hz) { var o = new Outdoors(48000); var x = new float[96000]; for (int i = 0; i < 48000; i++) x[2 * i] = x[2 * i + 1] = i < 24000 ? (float)Math.Sin(i * 2 * Math.PI * hz / 48000) * .5f : 0; for (int i = 0; i < 96000; i += 2048) { var part = x.Skip(i).Take(2048).ToArray(); o.Work(part, 2, d); part.CopyTo(x, i); } return x; }
+            double Loud(float[] x, int from, int to) => Math.Sqrt(x.Skip(from).Take(to - from).Average(q => (double)q * q)); var near = Work(50, 6000); var away = Work(4000, 6000); var low = Work(4000, 200); Check(Loud(away, 4000, 48000) < Loud(near, 4000, 48000) * .1 && Loud(low, 4000, 48000) > Loud(near, 4000, 48000) * .25, "the high tones go, the low ones stay"); Check(Loud(low, 50000, 58000) > .005 && Loud(near, 50000, 58000) < .001 && low.All(q => Math.Abs(q) < 1.2f), $"far away it rings on, and never too loud ({low.Max():0.00})");
+        }
+        // ---- the first draft is about the player ----
+        {
+            Track Flyer(string n) { var k = new Track { Kind = UnitKind.Aircraft, Name = n, Size = 16f }; for (int i = 0; i <= 600; i++) k.Samples.Add(new Sample { T = i, Pos = new Vec3(i * 200, 3000, 0), Rot = Quat.Identity }); return k; }
+            Track me = Flyer("me"), other = Flyer("other"), third = Flyer("third"); BigEvent Kill(float t, Track by, Track of) { var e = new BigEvent { Kind = Moment.Hit, T = t, From = t - 4, To = t + 5, Subject = of }; e.Cast.Add(by); e.Cast.Add(of); return e; }
+            var events = new List<BigEvent> { Kill(50, other, third), Kill(150, me, third), Kill(250, third, other), Kill(350, other, third), Kill(450, other, me) }; var plan = Enumerable.Range(0, 60).Select(i => new Cut { Start = i * 10, End = i * 10 + 10, Camera = CameraKind.TV, Subject = other }).ToList();
+            var reel = Draft.Of(events, plan, 600f, (k, t) => true, new List<Track> { me }); bool In(float t) => reel.Any(f => f.Cut.Start < t && f.Cut.End > t); Check(In(150) && In(450), "the player's moments are in the draft"); Check(reel.Count > 2 && reel.All(f => f.Cut.Subject == me || events[1].Cast.Contains(f.Cut.Subject) && f.Cut.Start < 160 && f.Cut.End > 140), "and nobody else's: " + string.Join(" ", reel.Select(f => f.Cut.Subject?.Name + f.Cut.Start.ToString("0"))));
+            var calm = Draft.Of(new List<BigEvent>(), plan, 600f, (k, t) => true, new List<Track> { me }); Check(calm.Count >= 2 && calm.All(f => f.Cut.Subject == me), "a quiet flight gets calm shots of the player");
+        }
+        // ---- the button in the main menu ----
+        {
+            var none = new List<(float, float, float, float)>(); Check(Berth.Free(false, false, 1920, 1080, 200, 34, none) == (1702f, 1028f), "with nothing in the way the button stays in its corner");
+            var bar = new List<(float, float, float, float)> { (1500, 1010, 1900, 1075), (1700, 960, 1900, 1000) }; var at = Berth.Free(false, false, 1920, 1080, 200, 34, bar); Check(at.X == 1702f && at.Y + 34 < 960 && at.Y > 880, "it moves up from another mod's button, " + at);
+            var wall = new List<(float, float, float, float)> { (1500, 0, 1920, 1080) }; Check(Berth.Free(false, false, 1920, 1080, 200, 34, wall).X == 18f, "or to the other side"); Check(Berth.Free(false, false, 1920, 1080, 200, 34, new List<(float, float, float, float)> { (0, 0, 1920, 1080) }) == (1702f, 1028f), "and stays when nothing is free");
+        }
+    }
     static void NewIn16()
     {
         // ---- the angle of a shot, and a path with stops, survive the file ----
@@ -274,7 +317,7 @@ static class Tests
     }
 
     static int Main()
-    { if (Environment.GetEnvironmentVariable("NEW") == "1") { NewIn16(); Console.WriteLine(passed + " ok, " + failed + " wrong"); return failed; } NewIn16(); DarkroomTests(); NewIn13(); AirIn13();
+    { if (Environment.GetEnvironmentVariable("NEW") == "1") { NewIn17(); NewIn16(); Console.WriteLine(passed + " ok, " + failed + " wrong"); return failed; } NewIn17(); NewIn16(); DarkroomTests(); NewIn13(); AirIn13();
         // Attitude signs match Tacview's (nose up +, right roll +, clockwise heading).
         Euler(20, 270, 0).ToAttitude(out var p, out var r, out var h); Near(p, 20, .01, "pitch"); Near(r, 0, .01, "roll"); Near(h, 270, .01, "heading");
         Euler(10, 45, 60).ToAttitude(out p, out r, out h); Near(p, 10, .01, "pitch 2"); Near(r, 60, .01, "roll right"); Near(h, 45, .01, "heading 2");
@@ -829,7 +872,7 @@ static class Tests
                 }
                 return file;
             }
-            var r = ReplayFile.Load(new MemoryStream(Bomb(true).ToArray())); Check(r.Format == 12 && r.Detonations.Count == 1 && r.Razed.Count == 2 && r.Complete, "detonations and fallen houses are in the file");
+            var r = ReplayFile.Load(new MemoryStream(Bomb(true).ToArray())); Check(r.Format == 13 && r.Detonations.Count == 1 && r.Razed.Count == 2 && r.Complete, "detonations and fallen houses are in the file");
             var d = r.Detonations[0]; Check(d.Armed && d.HitGround && !d.HitArmor && Math.Abs(d.T - 60) < .06f && Vec3.Distance(d.Place, new Vec3(12000, 3, 0)) < .01f && r.Tracks[d.Missile].ModelKey == "nuke", "with everything about them"); Check(r.Razed[0].T == 0 && Math.Abs(r.Razed[1].T - 61.5f) < .06f, "and when");
             var depot = r.Tracks[1]; Check(!depot.LiesAt(61) && depot.LiesAt(63) && depot.LiesAt(90) && !depot.LiesAt(105), "a building that is repaired stands again");
             var study = Analysis.Of(r); var shot = study.Shots.Single(); shot.Burst = d.T; shot.BurstAt = d.Place; shot.Yield = 2e7f; var view = Strike.Of(shot, shot.Yield);
@@ -942,7 +985,7 @@ static class Tests
             var jet = Plane("CargoJet1", 0, UnitKind.Aircraft, 0, 0); Plane("Truck", 1, UnitKind.Vehicle, -20, 12); Plane("Truck", 2, UnitKind.Vehicle, -900, 15); Plane("pilotDismounted", 3, UnitKind.Vehicle, -5, 17); var drops = Bays.Drops(rec7, jet); Check(drops.Count == 1 && Math.Abs(drops[0] - 12) < .01, "a drop is a vehicle that appears right behind the ramp: " + drops.Count);
             var ramp = Bays.Ramp(jet, drops, 2f, 3f); Check(ramp.Count == 1 && ramp[0].From < 9f && ramp[0].To >= 15f, "the ramp opens before it and stays open for a while");
             var file = new MemoryStream(); using (var w = new ReplayWriter(file, "m", "", "", "", DateTime.UtcNow)) { int a = w.AddTrack(1, UnitKind.Aircraft, 15, "a", "a", "a", "a", "x", ""); for (int i = 0; i < 60; i++) { w.SetClock(i * .1f); w.AddSample(a, new Vec3(0, 900, i * 10), new Quat(0, 0, 0, 1), 0); w.SetDoors(a, new[] { (byte)(i >= 20 && i < 40 ? 1 : 0), (byte)0 }); } }
-            var back = ReplayFile.Load(new MemoryStream(file.ToArray())); var held = Bays.Said(back.Tracks[0], 0); Check(back.Format == 12 && back.Tracks[0].Doors.Count == 2 && held.Count == 1 && Math.Abs(held[0].From - 2) < .02 && Math.Abs(held[0].To - 4) < .02, "and it is still there after saving, written only when it changes");
+            var back = ReplayFile.Load(new MemoryStream(file.ToArray())); var held = Bays.Said(back.Tracks[0], 0); Check(back.Format == 13 && back.Tracks[0].Doors.Count == 2 && held.Count == 1 && Math.Abs(held[0].From - 2) < .02 && Math.Abs(held[0].To - 4) < .02, "and it is still there after saving, written only when it changes");
             var door = new Servo(); float up = 0, down = 0; for (float t = 0; t < 12; t += .05f) { float at = door.At(t, 1f, 1f, x => x > 1 && x < 6 ? 1 : 0, .25f); if (t > 1.45f && t < 1.55f) up = at; if (t > 7.95f && t < 8.05f) down = at; } Check(up > .35f && up < .6f && down > .4f && down < .6f, $"a door closes at its own speed ({up:0.00} up, {down:0.00} down)");
         }
         // The camera of the impact view stands beside the way of the target.

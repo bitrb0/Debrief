@@ -33,13 +33,14 @@ namespace Debrief
             /// <summary>For separate shots: what goes off between two moments. Such a sound has no clip of its own.</summary>
             public Func<Track, float, float, IEnumerable<AudioClip>> Shots; public float Vary;
             /// <summary>How much further it is heard at full strength than in the game.</summary>
-            public float Reach = 1f;
+            public float Reach = 1f; /// <summary>A gun: far away it is dull, loses its punch and echoes.</summary>
+            public bool Bang;
             /// <summary>How much further away it can be heard at all. Its fading is stretched with that.</summary>
             public float Far = 1f; public AnimationCurve Curve;
             /// <summary>How much louder than its recording.</summary>
             public float Boost = 1f;
         }
-        private sealed class Voice { public AudioSource Out; public Boost Boost; public Track Track; public Loop Loop; public bool Used, Fresh; public float Heard; }
+        private sealed class Voice { public AudioSource Out; public Boost Boost; public Faraway Air; public Track Track; public Loop Loop; public bool Used, Fresh; public float Heard; }
         /// <summary>A sound that could be played now, and how well it would be heard.</summary>
         private struct Wish { public Track Track; public Loop Loop; public Ear Here; public Vector3 At; public float Loud, Pitch, Then, Closing, Tempo, Worth; }
         private readonly List<Wish> wishes = new List<Wish>(); private int most, dropped;
@@ -344,7 +345,7 @@ namespace Debrief
             foreach (var l in LoopsOf(k, k == inside))
             {
                 if (distance > l.Like.maxDistance * l.Far) continue;
-                var (loud, pitch) = l.Play(k, then, here); if (k.IsFlyer && k != followed && k != inside) loud *= Hearing.Engine(distance); if (loud < 0.004f) continue;
+                var (loud, pitch) = l.Play(k, then, here); if (k.IsFlyer && k != followed && k != inside) loud *= Hearing.Engine(distance); if (l.Bang) loud *= Hearing.Gun(distance); if (loud < 0.004f) continue;
                 float worth = loud * Mathf.Min(l.Boost, 3f) * Fades(l, distance); if (worth < 0.0006f) continue;
                 // What plays already goes on, unless something clearly louder needs its place. Otherwise two that are equally loud would take turns.
                 if (voices.Exists(v => v.Track == k && v.Loop == l)) worth *= 1.7f; if (l.Shots != null) worth *= 1.5f;
@@ -372,7 +373,7 @@ namespace Debrief
                 var w = wishes[i]; var l = w.Loop; var k = w.Track; float then = w.Then, loud = w.Loud, pitch = w.Pitch;
                 var v = Find(k, l); if (v == null) return;
                 v.Used = true;
-                v.Out.transform.position = w.At;
+                v.Out.transform.position = w.At; if (l.Bang) { v.Air.Distance = w.Here.Distance; v.Boost.Ease(1f + (l.Boost - 1f) * Hearing.Punch(w.Here.Distance)); }
                 loud = Mathf.Clamp01(loud * volume * gain);
                 // Sudden steps in loudness click.
                 v.Out.volume = l.Shots != null || l.Once && v.Fresh ? loud : Mathf.MoveTowards(v.Out.volume, loud, Pulse.Delta * (v.Fresh || jumped || Mathf.Abs(loud - v.Out.volume) > 0.5f ? 20f : 6f));
@@ -403,9 +404,9 @@ namespace Debrief
             if (free == null)
             {
                 if (voices.Count >= Voices) return null;
-                voices.Add(free = new Voice { Out = Speaker("Voice") }); free.Boost = free.Out.gameObject.AddComponent<Boost>();
+                voices.Add(free = new Voice { Out = Speaker("Voice") }); free.Boost = free.Out.gameObject.AddComponent<Boost>(); free.Air = free.Out.gameObject.AddComponent<Faraway>();
             }
-            free.Boost.Gain = l.Boost; free.Track = k; free.Loop = l; free.Fresh = true;
+            free.Boost.Gain = l.Boost; free.Air.Clear(); free.Track = k; free.Loop = l; free.Fresh = true;
             Copy(l.Like, free.Out, l.Shots == null && k == inside); free.Out.minDistance *= l.Reach; free.Out.maxDistance *= l.Far; free.Out.clip = l.Clip; free.Out.loop = !l.Once && l.Shots == null;
             free.Out.volume = 0; if (l.Shots != null) return free;
             free.Out.Play();
@@ -765,12 +766,12 @@ namespace Debrief
                 bool At(Track k, float t, float rest) { if (firing.TryGetValue(k, out var bursts)) foreach (var b in bursts) if (t >= b.From && t <= b.To + rest) return true; return false; }
                 if (speakers.Length > 1 && going != null)
                 {
-                    Add(list, speakers[1], going, (k, t, ear) => (At(k, t, 0.1f) ? loud : 0f, pitch), Slightly, Carries); list[list.Count - 1].Boost = Punch;
+                    Add(list, speakers[1], going, (k, t, ear) => (At(k, t, 0.1f) ? loud : 0f, pitch), Slightly, Carries); list[list.Count - 1].Boost = Punch; list[list.Count - 1].Bang = true;
                     IEnumerable<AudioClip> Edges(Track k, float a, float b)
                     {
                         foreach (var x in firing[k]) { if (x.From > a && x.From <= b) yield return start; if (x.To + 0.1f > a && x.To + 0.1f <= b) yield return end; }
                     }
-                    list.Add(new Loop { Like = speakers[0], Play = (k, t, ear) => (At(k, t, 3f) ? loud : 0f, pitch), Shots = Edges, Reach = Carries, Boost = Punch, Doppler = Slightly });
+                    list.Add(new Loop { Like = speakers[0], Play = (k, t, ear) => (At(k, t, 3f) ? loud : 0f, pitch), Shots = Edges, Reach = Carries, Boost = Punch, Bang = true, Doppler = Slightly });
                 }
                 else if (GameBridge.Read(g, "fireSounds") is AudioClip[] single && single.Length > 0)
                 {
@@ -783,7 +784,7 @@ namespace Debrief
                             for (int i = first; i <= last; i++) if (x.From + i * gap > a || i == 0) { yield return single[(i * 7 + (int)(x.From * 10f)) % single.Length]; if (gap > 0.35f) yield return blow; }
                         }
                     }
-                    list.Add(new Loop { Like = speakers[0], Play = (k, t, ear) => (At(k, t, 2f) ? loud : 0f, pitch), Shots = Each, Vary = GameBridge.Value(g, "pitchVariation"), Reach = Carries, Boost = gap > 0.35f ? Punch * 1.5f : Punch, Doppler = Slightly });
+                    list.Add(new Loop { Like = speakers[0], Play = (k, t, ear) => (At(k, t, 2f) ? loud : 0f, pitch), Shots = Each, Vary = GameBridge.Value(g, "pitchVariation"), Reach = Carries, Boost = gap > 0.35f ? Punch * 1.5f : Punch, Bang = true, Doppler = Slightly });
                 }
                 else continue;
                 return;   // one is enough: the recording does not say which gun fired

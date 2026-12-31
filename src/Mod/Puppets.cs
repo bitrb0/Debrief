@@ -291,8 +291,8 @@ namespace Debrief
                     foreach (var r in GameBridge.RenderersNamed(g, "exteriorRenderers")) r.enabled = true;
                     foreach (var kv in GameBridge.Paint(g, track.ModelKey, track.Side)) kv.Key.sharedMaterial = kv.Value;
                 }
-                var arms = track.IsFlyer ? GameBridge.Arm(g, track.Loadout) : new List<GameObject>(); if (track.IsFlyer) try { GameBridge.PaintMounts(g, track.ModelKey, track.Side); } catch (System.Exception e) { Plugin.Log.LogWarning("The pods of " + track.ModelKey + " keep their plain color: " + e.Message); }
-                rig = Rig.Of(g, arms, track.IsFlyer || track.Kind == UnitKind.Missile, track.Kind == UnitKind.Vehicle);
+                var hung = new Dictionary<string, Transform>(); var arms = track.IsFlyer ? GameBridge.Arm(g, track.Loadout, hung) : new List<GameObject>(); if (track.IsFlyer) try { GameBridge.PaintMounts(g, track.ModelKey, track.Side); } catch (System.Exception e) { Plugin.Log.LogWarning("The pods of " + track.ModelKey + " keep their plain color: " + e.Message); }
+                rig = Rig.Of(g, arms, track.IsFlyer || track.Kind == UnitKind.Missile, track.Kind == UnitKind.Vehicle); if (track.IsFlyer || track.Kind == UnitKind.Missile) rig.Names = Watcher.Index(g.transform, hung, track.Kind == UnitKind.Missile);
                 bool deck = decks.Contains(track.ModelKey); Shell.Strip(g, null, c => deck && c is Collider col && !col.isTrigger); Shell.Quiet(g);
                 if (deck) { var body = g.AddComponent<Rigidbody>(); body.isKinematic = true; body.useGravity = false; body.interpolation = RigidbodyInterpolation.None; }
                 g.transform.localPosition = Vector3.zero; g.transform.localRotation = Quaternion.identity;

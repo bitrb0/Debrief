@@ -133,6 +133,8 @@ namespace Debrief.Core
         /// <summary>Which bay doors and cargo ramps were being held open, one bit each, from each moment on. Empty for recordings from before 0.12.0.</summary>
         public readonly List<KeyValuePair<float, byte[]>> Doors = new List<KeyValuePair<float, byte[]>>();
 
+        /// <summary>Parts that a mod moves. Empty for recordings from before 0.17.0.</summary>
+        public readonly List<PartTrack> Parts = new List<PartTrack>();
         public readonly List<Piece> Pieces = new List<Piece>();
         private Debris debris; private bool looked;
         /// <summary>Its pieces as one picture, or nothing when it did not break up. Worked out when somebody asks for the first time.</summary>
@@ -298,10 +300,14 @@ namespace Debrief.Core
             return true;
         }
 
+        /// <summary>Weapons that were found again as a missile: which one, when it was written down as gone, and when it really left.</summary>
+        public readonly List<(int Weapon, float Said, float Real)> Left = new List<(int, float, float)>();
+        internal static bool Has(byte[] bits, int weapon) => weapon / 8 < bits.Length && (bits[weapon / 8] >> weapon % 8 & 1) != 0;
         public bool IsSpent(int weapon, float t)
         {
             bool spent = false;
-            foreach (var s in Spent) { if (s.Key > t) break; spent = weapon / 8 < s.Value.Length && (s.Value[weapon / 8] >> weapon % 8 & 1) != 0; }
+            foreach (var s in Spent) { if (s.Key > t) break; spent = Has(s.Value, weapon); }
+            foreach (var l in Left) if (l.Weapon == weapon) { if (t >= l.Real && t < l.Said) return true; if (t >= l.Said && t < l.Real) return false; }
             return spent;
         }
 

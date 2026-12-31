@@ -12,7 +12,7 @@ namespace Debrief
     {
         private sealed class Load
         {
-            public Cargo Cargo; public GameObject Aboard, System, Sky; public bool Tried; public float[] Lengths; public Vec3 Floor; public float Lift, Delay; public Quaternion Turn = Quaternion.identity;
+            public Cargo Cargo; public GameObject Aboard, System, Sky; public bool Tried; public float[] Lengths; public Vec3 Floor; public float Lift, Delay, Hold, Wide; public Quaternion Turn = Quaternion.identity;
             public readonly List<Chute> Chutes = new List<Chute>();
         }
         private sealed class Chute { public Transform Straps, Canopy, Lines; public Material Cloth; public float Radius, Slack, Rate; public AnimationCurve Tall, Wide, Creases; }
@@ -30,8 +30,9 @@ namespace Debrief
             foreach (var g in Cargo.All(rec).GroupBy(c => c.Carrier))
             {
                 var row = g.OrderBy(c => c.Number).ToList(); if (!puppets.Models.TryGetValue(g.Key.ModelKey, out var plane) || plane == null) continue;
-                var lengths = row.Select(c => GameBridge.MeasuresOf(ModelOf(c.Unit)) is Vector3 m && m.z > 0.5f ? m.z : Mathf.Max(2f, c.Unit.Size)).ToArray(); Vector3? floor = GameBridge.HoldOf(plane);
-                foreach (var c in row) all.Add(new Load { Cargo = c, Lengths = lengths, Floor = floor is Vector3 f ? U.V(f) : new Vec3(0f, c.Left.Y - GameBridge.LiftOf(ModelOf(c.Unit)), 0f), Lift = GameBridge.LiftOf(ModelOf(c.Unit)) });
+                var lengths = row.Select(c => GameBridge.MeasuresOf(ModelOf(c.Unit)) is Vector3 m && m.z > 0.5f ? m.z : Mathf.Max(2f, c.Unit.Size)).ToArray(); Vector3? floor = GameBridge.HoldOf(plane, out var room); float most = lengths.Max(), hold = room.z > most ? room.z : most * 1.2f + 2f;
+                foreach (var c in row) all.Add(new Load { Cargo = c, Lengths = lengths, Hold = hold, Wide = room.x > 1f ? room.x : 3f, Floor = floor is Vector3 f ? U.V(f) : new Vec3(0f, c.Left.Y - GameBridge.LiftOf(ModelOf(c.Unit)), 0f), Lift = GameBridge.LiftOf(ModelOf(c.Unit)) });
+                foreach (var l in all) if (l.Cargo.Carrier == g.Key) l.Cargo.Attach(l.Floor, l.Hold);
             }
         }
         private GameObject ModelOf(Track k) => puppets.Models.TryGetValue(k.ModelKey, out var m) ? m : null;
@@ -44,7 +45,7 @@ namespace Debrief
             foreach (var l in all)
             {
                 var c = l.Cargo; bool near = U.Looks(U.V((t < c.T ? c.Carrier : c.Unit).At(t).Pos) + origin - eye) < Reach * Reach;
-                bool inside = t < c.T && near && c.Carrier.ExistsAt(t) && !(t >= c.Carrier.DestroyedAt); Vec3 at = default; inside = inside && c.Aboard(t, l.Lengths, l.Floor, out at);
+                bool inside = t < c.T && near && c.Carrier.ExistsAt(t) && !(t >= c.Carrier.DestroyedAt); Vec3 at = default; inside = inside && c.Aboard(t, l.Lengths, l.Floor, l.Hold, l.Wide, out at);
                 var plane = inside ? puppets.BodyOf(c.Carrier) : null; if (plane == null) inside = false;
                 if (inside && l.Aboard == null && fresh == 0) { fresh++; l.Aboard = puppets.Double(c.Unit, plane.transform); }
                 if (l.Aboard != null)

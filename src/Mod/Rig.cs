@@ -26,6 +26,40 @@ namespace Debrief
         private struct Tower { public Transform T, Barrel; public Aiming.Mount Mount; }
         private struct Nozzle { public Transform T; public Vector3 Angle, Gain; public float TopSpeed; }
         /// <summary>Something that turns or slides with one number: an engine duct that swivels, its doors and panels.</summary>
+        /// <summary>A weapon that slides out of its tube or along its rail, and the drum that turns after it.</summary>
+        private sealed class Slide { public int Weapon; public Transform T, Drum; public Vector3 Rest, Way; public Slot Slot; public List<float> Gone; public float Shown; }
+        private sealed class Drum { public Transform T; public Quaternion Rest; public float Step, Speed, Wait, Shown; public List<int> Weapons = new List<int>(); public List<float> Gone = new List<float>(); }
+        private readonly List<Slide> slides = new List<Slide>(); private readonly List<Drum> drums = new List<Drum>();
+        private void ReadSlides()
+        {
+            for (int i = 0; i < weapons.Count; i++)
+            {
+                var m = GameBridge.MissileOn(weapons[i]); if (m == null) continue; var t = weapons[i].transform; var slot = new Slot { Length = GameBridge.Value(m, "railLength"), Speed = GameBridge.Value(m, "railSpeed"), Delay = GameBridge.Value(m, "railDelay") };
+                if (slot.Length > 0.01f && slot.Speed > 0.01f) slides.Add(new Slide { Weapon = i, T = t, Rest = t.localPosition, Way = t.localRotation * GameBridge.Rail(m), Slot = slot });
+                float step = GameBridge.Value(m, "rotaryDegrees"); if (!(GameBridge.Place(m, "rotaryTransform") is Transform drum) || step == 0f) continue; var d = drums.Find(x => x.T == drum); if (d == null) drums.Add(d = new Drum { T = drum, Rest = drum.localRotation, Step = step, Speed = GameBridge.Value(m, "rotarySpeed"), Wait = GameBridge.Value(m, "rotaryDelay") - slot.Takes - slot.Delay }); d.Weapons.Add(i);
+            }
+        }
+        /// <summary>When a weapon left, each time. Known better when its missile was found.</summary>
+        private static List<float> Times(Track k, int weapon) => Salvo.Gone(k, weapon).ConvertAll(t => { foreach (var l in k.Left) if (l.Weapon == weapon && l.Said == t) return l.Real; return t; });
+        private void Slip(float t)
+        {
+            foreach (var s in slides) { float way = Salvo.Slid(s.Gone, s.Slot, t); if (way == s.Shown) continue; s.Shown = way; s.T.localPosition = s.Rest + s.T.parent.InverseTransformVector(s.T.parent.TransformDirection(s.Way)) * way; }
+            foreach (var d in drums) { float turn = Salvo.Turned(d.Gone, d.Step, d.Speed, d.Wait, t); if (turn == d.Shown) continue; d.Shown = turn; d.T.localRotation = d.Rest * Quaternion.Euler(0f, 0f, turn); }
+        }
+        /// <summary>Where each part of the model is found that a recording may speak of.</summary>
+        public Dictionary<string, Transform> Names;
+        private sealed class Seen { public Transform T; public PartTrack Of; public PartPose Built; public bool Was; public Renderer Look; }
+        private readonly List<Seen> parts = new List<Seen>();
+        /// <summary>For the self-test: how many parts of mods this one moves as they were recorded.</summary>
+        public int FromMods => parts.Count;
+        private void Move(float t)
+        {
+            foreach (var s in parts)
+            {
+                if (s.T == null) continue; var p = s.Of.At(t, s.Built); s.T.localPosition = U.V(p.Pos); s.T.localRotation = U.Q(p.Rot);
+                if (p.Shown == s.Was) continue; s.Was = p.Shown; if (s.Look != null) s.Look.enabled = p.Shown; if (p.Shown != s.T.gameObject.activeSelf && (s.Look == null || p.Shown)) s.T.gameObject.SetActive(p.Shown);
+            }
+        }
         private struct Mover { public Transform T; public Func<Track, float, (Vector3? Turn, Vector3? Place)> At; }
         /// <summary>A wing that swings, or a fin that folds, around an anchor in the hull. Its place is known from there.</summary>
         private struct Swing { public Transform T, Anchor; public Vector3 Pos; public Quaternion Rest; public float Least, Most, Speed, Lower, Upper; public bool Folds; public (Transform T, Quaternion Still)[] Against; }
@@ -95,7 +129,7 @@ namespace Debrief
             if (!moves) return rig;
             rig.weapons.AddRange(weapons);
             // Each group on its own: a mod aircraft built in an unusual way may lose one of them, not all.
-            Try(rig.ReadGears, model); Try(rig.ReadBlades, model); Try(rig.ReadSurfaces, model); Try(rig.ReadSwings, model); Try(rig.ReadBrakes, model); Try(rig.ReadEngines, model); Try(rig.ReadVapor, model); Try(rig.ReadMotors, model); Try(_ => rig.ReadRockets(), model); Try(rig.ReadVectoring, model); Try(rig.ReadCabin, model); Try(rig.ReadCanopy, model); Try(rig.ReadBays, model);
+            Try(rig.ReadGears, model); Try(rig.ReadBlades, model); Try(rig.ReadSurfaces, model); Try(rig.ReadSwings, model); Try(rig.ReadBrakes, model); Try(rig.ReadEngines, model); Try(rig.ReadVapor, model); Try(rig.ReadMotors, model); Try(_ => rig.ReadRockets(), model); Try(_ => rig.ReadSlides(), model); Try(rig.ReadVectoring, model); Try(rig.ReadCabin, model); Try(rig.ReadCanopy, model); Try(rig.ReadBays, model);
             return rig;
         }
 
@@ -714,11 +748,14 @@ namespace Debrief
             foreach (var n in nozzles) { var c = n; c.T = M(n.T); if (c.T != null) rig.nozzles.Add(c); }
             foreach (var w in swings) { var c = w; c.T = M(w.T); c.Anchor = M(w.Anchor); c.Against = Array.ConvertAll(w.Against, a => (M(a.T), a.Still)); if (c.T != null && c.Anchor != null) rig.swings.Add(c); }
             foreach (var m in movers) { var c = m; c.T = M(m.T); if (c.T != null) rig.movers.Add(c); }
+            foreach (var s in slides) { var gone = Times(track, s.Weapon); if (gone.Count > 0 && M(s.T) is Transform t && t != null && t.parent != null) rig.slides.Add(new Slide { Weapon = s.Weapon, T = t, Rest = s.Rest, Way = s.Way, Slot = s.Slot, Gone = gone }); }
+            if (Names != null) foreach (var p in track.Parts) if (p.Poses.Count > 0 && Names.TryGetValue(p.Name, out var own) && M(own) is Transform t && t != null) rig.parts.Add(new Seen { T = t, Of = p, Built = new PartPose { Pos = U.V(t.localPosition), Rot = new Quat(t.localRotation.x, t.localRotation.y, t.localRotation.z, t.localRotation.w), Shown = Watcher.Shown(t) }, Was = Watcher.Shown(t), Look = t.GetComponent<Renderer>() });
+            foreach (var d in drums) { var gone = d.Weapons.SelectMany(w => Times(track, w)).OrderBy(x => x).ToList(); if (gone.Count > 0 && M(d.T) is Transform t && t != null) rig.drums.Add(new Drum { T = t, Rest = d.Rest, Step = d.Step, Speed = d.Speed, Wait = d.Wait, Gone = gone }); }
             var drops = bays.Count > 0 && Drops != null ? Drops(track) : null;
             foreach (var b in bays)
             {
                 var c = b; c.T = M(b.T); c.Anchor = M(b.Anchor); c.Struts = Array.ConvertAll(b.Struts, s => (M(s.T), M(s.To))); c.Lamps = Array.ConvertAll(b.Lamps, C); c.Slow = new Servo();
-                c.Open = drops == null && b.Anchor != null ? Bays.Sure(Bays.Said(track, b.Number), Left != null ? Bays.Ramp(track, Left(track), 1f / Mathf.Max(0.05f, b.Up), b.Stays) : new List<(float, float)>()) : drops == null ? Bays.Said(track, b.Number) : b.Anchor != null ? Bays.Ramp(track, drops, 1f / Mathf.Max(0.05f, b.Up), b.Stays) : Bays.Fired(track, b.Uses, b.Stays);
+                c.Open = drops == null && b.Anchor != null ? Bays.Sure(Bays.Said(track, b.Number), Left != null ? Bays.Ramp(track, Left(track), 1f / Mathf.Max(0.05f, b.Up), b.Stays, 3.2f) : new List<(float, float)>()) : drops == null ? Bays.Said(track, b.Number) : b.Anchor != null ? Bays.Ramp(track, drops, 1f / Mathf.Max(0.05f, b.Up), b.Stays) : Bays.Fired(track, b.Uses, b.Stays);
                 // One that never opened stays as it was built.
                 if (c.T != null && c.Open.Count > 0 && (b.Anchor == null || c.Anchor != null)) rig.bays.Add(c);
             }
@@ -776,6 +813,7 @@ namespace Debrief
             Break(t, origin); if (swings.Count > 0) { Sweep(track, t); SweepAt = swings[0].Folds ? 1f - Unfolding.At(track, t, swings[0].Speed) : Swept(track, t); } if (bays.Count > 0) OpenBays(t); foreach (var l in lasers) l.Show(track, t, origin);
             for (int i = 0; i < weapons.Count; i++)
                 if (weapons[i] != null) { bool there = !track.IsSpent(i, t); if (weapons[i].activeSelf != there) weapons[i].SetActive(there); }
+            Slip(t); Move(t);
             foreach (var s in spins) s.T.localRotation = s.Rest * Quaternion.AngleAxis(Mathf.Repeat(t * s.Speed, 360f), s.Axis);
             foreach (var g in glows) { float age = t - track.Start; if (g.Rocket) { age = -1f; foreach (float s in g.Fired) if (t >= s) age = t - s; } g.Light.enabled = age >= g.From && age <= g.To; }
             foreach (var l in lids)
