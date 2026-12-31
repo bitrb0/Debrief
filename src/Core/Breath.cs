@@ -28,6 +28,9 @@ namespace Debrief.Core
         public readonly List<Puff> Puffs = new List<Puff>();
         private readonly Track track;
 
+        /// <summary>From how many g on the pilot works, and from how many on they have to fight: work is 3 to 6 g, a fight 7 to 8. Only a fight takes the breath away.</summary>
+        private const float Works = 3.2f, Fights = 6.6f, Utmost = 7.8f;
+
         public Breath(Track k)
         {
             track = k; if (k.Samples.Count < 2) return;
@@ -36,7 +39,7 @@ namespace Debrief.Core
             {
                 float load = Load(t + 0.3f), dice = Chance(Puffs.Count * 3 + k.Index * 31);
                 // Whoever holds on for long gets worse at it. Once the turn is over they pant, then breathe quickly for a while, then calmly. The steps between blur into each other.
-                float worn = tired < 0.15f ? 0f : tired + (dice - 0.5f) * 0.14f; var kind = load > 6.6f - tired * 1.2f ? Kind.Hard : load > 4.2f ? Kind.Strain : load > 2.9f ? Kind.Work : worn > 0.42f ? Kind.Pant : worn > 0.2f ? Kind.Work : Kind.Calm;
+                float worn = tired < 0.15f ? 0f : tired + (dice - 0.5f) * 0.14f; var kind = load > Utmost - tired * 0.8f ? Kind.Hard : load > Fights ? Kind.Strain : load > Works ? Kind.Work : worn > 0.42f ? Kind.Pant : worn > 0.2f ? Kind.Work : Kind.Calm;
                 // Nobody pants on the ground or on the way home, whatever a bump in the runway does to the numbers.
                 if ((kind == Kind.Work || kind == Kind.Pant) && k.At(t).Vel.Length < 45f) kind = Kind.Calm;
                 // Nobody does the same thing ten times in a row: a hard one slips in between, or an easier one.
@@ -44,9 +47,9 @@ namespace Debrief.Core
                 bool fights = kind == Kind.Strain || kind == Kind.Hard; int n = Lengths[(int)kind].Length, clip = (int)(Chance(Puffs.Count * 7 + k.Index * 13 + 5) * n) % n; if (clip == last[(int)kind]) clip = (clip + 1) % n; last[(int)kind] = clip;
                 float whole = Lengths[(int)kind][clip], lasts = whole;
                 // A turn that begins in the middle of an easy breath does not wait for the end of it.
-                if (!fights) for (float u = 0.5f; u < whole; u += 0.1f) if (Load(t + u + 0.3f) > 4.2f) { lasts = u; break; }
+                if (!fights) for (float u = 0.5f; u < whole; u += 0.1f) if (Load(t + u + 0.3f) > (kind == Kind.Work ? Fights : 4.5f)) { lasts = u; break; }
                 lasts = Math.Min(lasts, end - t);
-                float force = kind == Kind.Calm ? 0.66f + 0.16f * dice : kind == Kind.Pant ? 0.78f + 0.22f * tired : kind == Kind.Work ? 0.66f + 0.34f * Math.Max(tired, Share(load, 2.4f, 4.2f)) : kind == Kind.Strain ? 0.75f + 0.25f * Share(load, 4.2f, 6.6f) : 0.85f + 0.15f * Share(load, 6f, 9f);
+                float force = kind == Kind.Calm ? 0.66f + 0.16f * dice : kind == Kind.Pant ? 0.78f + 0.22f * tired : kind == Kind.Work ? 0.66f + 0.34f * Math.Max(tired, Share(load, Works - 0.5f, Fights)) : kind == Kind.Strain ? 0.75f + 0.25f * Share(load, Fights, Utmost) : 0.85f + 0.15f * Share(load, 7f, 9f);
                 Puffs.Add(new Puff { T = t, Length = lasts, Force = force, Kind = kind, Clip = clip });
                 tired = fights ? Math.Min(1f, tired + whole * (kind == Kind.Hard ? 0.09f : 0.05f)) : tired * (float)Math.Exp(-whole / 14f);
                 t += lasts + (lasts < whole || fights ? 0.02f : kind == Kind.Pant ? 0.06f + 0.12f * dice : kind == Kind.Work ? 0.25f * (1f - tired) * dice : 0.7f + 0.9f * dice);

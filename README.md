@@ -1,4 +1,4 @@
-# Debrief 0.18.1
+# Debrief 0.18.2
 
 > **Early access.** Debrief is a work in progress: expect bugs, rough edges and big changes between versions. On the [releases page](https://github.com/bitrb0/Debrief/releases), "Latest" is the version to play with. "Pre-release" is a beta that may not have been tested in the game yet, and older versions may not open its recordings.
 
@@ -104,7 +104,7 @@ Current targets are only recorded from 0.5.0 on. For older files the replay goes
 
 The list shows which version made each recording, in red if it is not the one you have. Older recordings still open. Recordings made with 0.17.0 or later only open in 0.17.0 or later. A file that cannot be opened says so and has no "Watch" button.
 
-## Known gaps in 0.18.1
+## Known gaps in 0.18.2
 - Mods: what moves on a modded aircraft or weapon, and what is hidden or shown, is only in recordings made with 0.17.0 or later. Smoke, light and sound that a mod makes with its own code are not recorded. Of a unit, up to 255 parts are followed.
 - A long recording says how long it is by the times of its file. A copied file may give no warning.
 - Videos of the Cockpit camera show the display drawn by Debrief, not the copy of the game's own one that a replay shows. The Nose camera is the same in both.
