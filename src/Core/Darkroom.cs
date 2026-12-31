@@ -14,6 +14,14 @@ namespace Debrief.Core
     }
     public enum FilmLook { Natural, Cinema, Golden, Cold, Noir, OldFilm }
 
+    /// <summary>What a grade comes down to in numbers. The processor and the graphics card both finish pictures by these.</summary>
+    public struct Recipe
+    {
+        public float Red, Green, Blue, Tinge, Corners, Grain, Shine; public bool Cinema;   // tinge: how much color, 1 changes nothing
+        /// <summary>How many rows are black above and below.</summary>
+        public int Bar;
+    }
+
     /// <summary>
     /// Puts one picture of a film together from many pictures of the game, each taken a tiny bit to the side of the others and a tiny bit later. That gives
     /// more detail than the screen has, smooth edges, and the motion blur of a real camera. Rows of the incoming pictures go from the bottom up.
@@ -50,6 +58,13 @@ namespace Debrief.Core
             }
             return (at, weight);
         }
+
+        /// <summary>For a pass: which column of the incoming picture every column of the film takes, and how much it counts.</summary>
+        public (int[] At, float[] Weight) Across(int pass) => (col[pass], across[pass]);
+        /// <summary>The same for the rows, from the bottom up.</summary>
+        public (int[] At, float[] Weight) Down(int pass) => (row[pass], down[pass]);
+        /// <summary>Which part of the incoming picture is used, in its pixels, and how many of them one pixel of the film is wide.</summary>
+        public (float Left, float Bottom, float Pitch) Window => (left, bottom, pitch);
 
         /// <summary>By how much of a pixel of the screen the camera looks to the right and up for a pass, -0.5 to 0.5.</summary>
         public (float X, float Y) Offset(int pass) => offsets[pass];
@@ -88,7 +103,7 @@ namespace Debrief.Core
         private const int Fine = 4095;
 
         /// <summary>The way back from light to the numbers of a screen, with contrast in it. By the square root, so that dark tones get enough steps.</summary>
-        private float[] Curve(Grade g)
+        public float[] Curve(Grade g)
         {
             string key = g.Contrast + "/" + g.Look; if (curve != null && key == curveKey) return curve; curveKey = key; curve = new float[Fine + 2];
             float bite = g.Contrast + (g.Look == FilmLook.Cinema ? 0.22f : g.Look == FilmLook.Noir ? 0.4f : g.Look == FilmLook.OldFilm ? -0.18f : g.Look == FilmLook.Golden || g.Look == FilmLook.Cold ? 0.08f : 0f);
@@ -101,6 +116,17 @@ namespace Debrief.Core
             return curve;
         }
 
+        public Recipe Of(Grade g)
+        {
+            float gain = (float)Math.Pow(2.0, g.Exposure * 2f), warm = g.Warmth * 0.18f + (g.Look == FilmLook.Golden ? 0.13f : g.Look == FilmLook.Cold ? -0.13f : g.Look == FilmLook.OldFilm ? 0.08f : 0f);
+            return new Recipe
+            {
+                Red = gain * (1f + warm), Green = gain * (1f + warm * 0.1f), Blue = gain * (1f - warm), Tinge = Math.Max(0f, 1f + g.Saturation) * (g.Look == FilmLook.Noir ? 0f : g.Look == FilmLook.OldFilm ? 0.45f : g.Look == FilmLook.Cinema ? 1.06f : 1f),
+                Corners = Math.Max(g.Corners, g.Look == FilmLook.OldFilm ? 0.45f : g.Look == FilmLook.Noir ? 0.3f : 0f), Grain = Math.Max(g.Grain, g.Look == FilmLook.OldFilm ? 0.45f : g.Look == FilmLook.Noir ? 0.25f : 0f) * 0.09f,
+                Shine = g.Glow > 0.01f ? g.Glow * 0.55f : 0f, Cinema = g.Look == FilmLook.Cinema, Bar = g.Bars > W / (float)H ? (int)((H - W / g.Bars) / 2f) : 0
+            };
+        }
+
         /// <summary>
         /// Turns what was added into a finished picture and starts afresh. The result is in the format that video encoders want: brightness for every pixel,
         /// then the color of every four pixels, from the top down.
@@ -110,10 +136,8 @@ namespace Debrief.Core
         /// <param name="bright">0 for black, 1 as it is.</param>
         public void Finish(byte[] nv12, Grade g, long number, byte[] over = null, float bright = 1f)
         {
-            float gain = (float)Math.Pow(2.0, g.Exposure * 2f), warm = g.Warmth * 0.18f + (g.Look == FilmLook.Golden ? 0.13f : g.Look == FilmLook.Cold ? -0.13f : g.Look == FilmLook.OldFilm ? 0.08f : 0f);
-            float r0 = gain * (1f + warm), g0 = gain * (1f + warm * 0.1f), b0 = gain * (1f - warm), sat = Math.Max(0f, 1f + g.Saturation) * (g.Look == FilmLook.Noir ? 0f : g.Look == FilmLook.OldFilm ? 0.45f : g.Look == FilmLook.Cinema ? 1.06f : 1f);
-            float corners = Math.Max(g.Corners, g.Look == FilmLook.OldFilm ? 0.45f : g.Look == FilmLook.Noir ? 0.3f : 0f), grain = Math.Max(g.Grain, g.Look == FilmLook.OldFilm ? 0.45f : g.Look == FilmLook.Noir ? 0.25f : 0f) * 0.09f; bool cinema = g.Look == FilmLook.Cinema;
-            if (g.Glow > 0.01f) Blur(g.Glow); var c = Curve(g); int bar = g.Bars > W / (float)H ? (int)((H - W / g.Bars) / 2f) : 0; uint seed = (uint)(number * 2654435761L); float shine = g.Glow * 0.55f;
+            var mix = Of(g); float r0 = mix.Red, g0 = mix.Green, b0 = mix.Blue, sat = mix.Tinge, corners = mix.Corners, grain = mix.Grain, shine = mix.Shine; bool cinema = mix.Cinema; int bar = mix.Bar;
+            if (shine > 0f) Blur(g.Glow); var c = Curve(g); uint seed = (uint)(number * 2654435761L);
             int half = H / 2; var free = over; int bands = 16;
             Parallel.For(0, bands, band =>
             {
@@ -213,9 +237,26 @@ namespace Debrief.Core
     public struct Shutter
     {
         public int Fps, Passes; public float Open;   // open: 0 to 1 of the time between two pictures
+        /// <summary>How many passes one frame of the game draws. 0: worked out from how fast they follow each other.</summary>
+        public int Set;
+        /// <summary>For how many seconds of film the world of the game may stand still while the camera and everything that flies go on.</summary>
+        public const double Hold = 0.0012;
+        /// <summary>The most passes in one frame of the game.</summary>
+        public const int Most = 8;
+        /// <summary>How many passes one frame of the game draws at most. They all belong to one picture.</summary>
+        public int Group
+        {
+            get
+            {
+                int all = Math.Max(1, Passes); if (Set > 0) return Math.Min(all, Math.Min(Set, Most));
+                double step = Math.Max(0.0, Open) / (all * (double)Math.Max(1, Fps)); int fit = step * Most <= Hold ? Most : Math.Max(1, (int)(Hold / step + 1e-6)); fit = Math.Min(all, fit); int frames = (all + fit - 1) / fit; return (all + frames - 1) / frames;
+            }
+        }
+        /// <summary>How many frames of the game one picture takes, when no cut comes in between.</summary>
+        public int Frames { get { int most = Group; return (Math.Max(1, Passes) + most - 1) / most; } }
+        /// <summary>The first pass that does not belong to the same frame of the game any more. The passes of a picture are shared out evenly.</summary>
+        public int End(int pass) { int all = Math.Max(1, Passes), frames = Frames; return all * (((pass + 1) * frames - 1) / all + 1) / frames; }
         /// <summary>The second of the film that a pass shows.</summary>
         public double At(long picture, int pass) => (picture + (Passes > 1 ? ((pass + 0.5) / Passes - 0.5) * Open : 0.0)) / Fps;
-        /// <summary>How long the pictures take in all, from one measured pass.</summary>
-        public static double Seconds(double film, int fps, int passes, double eachPass, double eachPicture) => film * fps * (passes * eachPass + eachPicture);
     }
 }

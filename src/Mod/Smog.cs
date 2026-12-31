@@ -13,19 +13,20 @@ namespace Debrief
     internal sealed class Smog
     {
         private const float Close = 3200f; private const int Room = 9000;
-        private readonly Billow billow = new Billow(); private readonly Smoke smoke = new Smoke(); private readonly Mesh mesh; private readonly GameObject shell; private readonly Material skin; private Texture2D paint;
+        private readonly Billow billow = new Billow(); private readonly Smoke smoke = new Smoke(); private readonly Mesh mesh; private readonly GameObject shell; private readonly Material skin; private Texture2D paint; private Kiln kiln;
         private readonly HashSet<ParticleSystemRenderer> hidden = new HashSet<ParticleSystemRenderer>(), kept = new HashSet<ParticleSystemRenderer>(); private readonly Dictionary<(int, int), float> ground = new Dictionary<(int, int), float>();
-        private ParticleSystem.Particle[] some = new ParticleSystem.Particle[1024]; private readonly List<Vector4> flames = new List<Vector4>(); private Vector3[] points = new Vector3[0]; private Color[] colors = new Color[0]; private Vector2[] places = new Vector2[0]; private int[] faces = new int[0]; private float made = float.NaN; private int rays; private Vec3 facing;
+        private ParticleSystem.Particle[] some = new ParticleSystem.Particle[1024]; private readonly List<Vector4> flames = new List<Vector4>(); private Vec3[] points = new Vec3[0]; private Tone[] tones = new Tone[0]; private float made = float.NaN; private int rays; private Vec3 facing;
         /// <summary>For the test: the most puffs in one picture, and the most that an aircraft tore up.</summary>
-        public int MostPuffs, MostTorn, MostSystems; public double Took, Reading, Winding, Shading; public int Times;
+        public int MostPuffs, MostTorn, MostSystems; public double Took, Reading, Winding, Shading, Painting, Laying; public int Times;
 
         public Smog()
         {
             mesh = new Mesh { name = "Debrief smoke", indexFormat = IndexFormat.UInt32, hideFlags = HideFlags.HideAndDontSave }; mesh.MarkDynamic(); skin = new Material(U.FlatShader) { hideFlags = HideFlags.HideAndDontSave, renderQueue = 3001 };
             shell = new GameObject("Debrief smoke") { hideFlags = HideFlags.HideAndDontSave }; shell.AddComponent<MeshFilter>().sharedMesh = mesh; var r = shell.AddComponent<MeshRenderer>(); r.sharedMaterial = skin; r.shadowCastingMode = ShadowCastingMode.Off; r.receiveShadows = false; r.lightProbeUsage = LightProbeUsage.Off;
+            if (Settings.RenderCard.Value) kiln = Kiln.Create(billow); else Plugin.Log.LogInfo("The processor paints the smoke, because the settings keep the graphics card out of it.");
         }
 
-        public void Destroy() { Release(); UnityEngine.Object.Destroy(mesh); UnityEngine.Object.Destroy(shell); UnityEngine.Object.Destroy(skin); if (paint != null) UnityEngine.Object.Destroy(paint); }
+        public void Destroy() { Release(); kiln?.Dispose(); kiln = null; UnityEngine.Object.Destroy(mesh); UnityEngine.Object.Destroy(shell); UnityEngine.Object.Destroy(skin); if (paint != null) UnityEngine.Object.Destroy(paint); }
         private void Release() { foreach (var r in hidden) if (r != null) r.forceRenderingOff = false; hidden.Clear(); kept.Clear(); }
 
         /// <summary>Whether something is smoke, dust or steam, going by what the game calls the material it is drawn with.</summary>
@@ -63,6 +64,24 @@ namespace Debrief
             Total += watch.Elapsed.TotalMilliseconds;
         }
 
+        /// <summary>
+        /// Between passes that are drawn in the same frame. The smoke stays where it hangs. Flames that fly close to the camera go along with what burns, and
+        /// only when there are any is it worth handing the whole of it to the graphics card again.
+        /// </summary>
+        public void Ride(Vector3 origin, Vector3 eye)
+        {
+            if (Always || lit.Count == 0 || !shell.activeSelf) return;
+            foreach (var p in lit)
+            {
+                if (p == null || p.particleCount == 0) continue; int n = Read(p); var (turn, _) = Room3(p); uint salt = (uint)p.randomSeed * 31u + 11u;
+                for (int i = 0; i < n; i++)
+                {
+                    uint seed = some[i].randomSeed * 2654435761u ^ salt; if (!homes.TryGetValue(seed, out var home)) continue; var at = turn.MultiplyPoint3x4(some[i].position); if (U.Looks(at - eye) > 3.6e5f) break;
+                    var off = U.V(at - origin) - home; if (off.Length > 60f) continue; if (moved.TryGetValue(seed, out var was)) off -= was; if (off.Length > 0.03f) { Onward(origin); return; } break;   // the others of this fire move the same way
+                }
+            }
+        }
+
         /// <summary>The smoke stays, and only the flames move on.</summary>
         private void Onward(Vector3 origin)
         {
@@ -72,20 +91,21 @@ namespace Debrief
                 if (p == null) continue; int n = Read(p); var (turn, _) = Room3(p); uint salt = (uint)p.randomSeed * 31u + 11u;
                 for (int i = 0; i < n; i++) { uint seed = some[i].randomSeed * 2654435761u ^ salt; if (!homes.TryGetValue(seed, out var home)) continue; var off = U.V(turn.MultiplyPoint3x4(some[i].position) - origin) - home; float far = off.Length; if (far > 60f) continue; moved[seed] = off; any |= far > 0.01f; }
             }
-            if (!any) return;
-            foreach (var (seed, from, many) in smoke.Fires) if (moved.TryGetValue(seed, out var off)) for (int i = from * 4, end = (from + many) * 4; i < end; i++) points[i] = U.V(smoke.Points[i] + off);
-            mesh.SetVertices(points, 0, smoke.Squares * 4, MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices);
+            if (!any || smoke.Squares == 0) return;
+            foreach (var (seed, from, many) in smoke.Fires) if (moved.TryGetValue(seed, out var off)) for (int i = from * 4, end = (from + many) * 4; i < end; i++) points[i] = smoke.Points[i] + off;
+            mesh.SetVertexBufferData(points, 0, 0, smoke.Squares * 4, 0, Quiet);
         }
 
+        private readonly List<(float Far, ParticleSystem System, ParticleSystemRenderer Picture)> use = new List<(float, ParticleSystem, ParticleSystemRenderer)>(); private readonly HashSet<ParticleSystemRenderer> now = new HashSet<ParticleSystemRenderer>();
         private void Renew(Stir air, float t, Vector3 origin, Camera camera)
         {
-            Cover.Look(t); lit.Clear(); homes.Clear(); var watch = System.Diagnostics.Stopwatch.StartNew(); smoke.Clear(); flames.Clear(); burning = 0; { var lamp = RenderSettings.sun; hot = Mathf.Max(0.55f, lamp != null && lamp.isActiveAndEnabled ? (lamp.color.linear * lamp.intensity).maxColorComponent : 0f); } rays = 0; var eye = camera.transform.position; float lens = Mathf.Tan(camera.fieldOfView * 0.5f * Mathf.Deg2Rad) / 0.577f; var use = new List<(float Far, ParticleSystem System, ParticleSystemRenderer Picture)>(); int systems = 0;
+            Cover.Look(t); lit.Clear(); homes.Clear(); moved.Clear(); var watch = System.Diagnostics.Stopwatch.StartNew(); smoke.Clear(); flames.Clear(); burning = 0; { var lamp = RenderSettings.sun; hot = Mathf.Max(0.55f, lamp != null && lamp.isActiveAndEnabled ? (lamp.color.linear * lamp.intensity).maxColorComponent : 0f); } rays = 0; var eye = camera.transform.position; float lens = Mathf.Tan(camera.fieldOfView * 0.5f * Mathf.Deg2Rad) / 0.577f; use.Clear(); now.Clear(); int systems = 0;
             foreach (var p in UnityEngine.Object.FindObjectsByType<ParticleSystem>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
             {
                 if (p.particleCount == 0) continue; var r = p.GetComponent<ParticleSystemRenderer>(); if (r == null || !r.enabled || (camera.cullingMask & 1 << r.gameObject.layer) == 0 || r.forceRenderingOff && !hidden.Contains(r)) continue; bool flame = IsFlame(r) && r.renderMode != ParticleSystemRenderMode.Mesh; if (!flame && !(smoky && IsSmoke(r))) continue;
                 float far = Mathf.Sqrt(r.bounds.SqrDistance(eye)); if (flame) { if (far < Close && smoky) Burn(p, origin); if (!fiery || !IsFire(r)) continue; } use.Add((far * lens * (hidden.Contains(r) ? 0.75f : 1f), p, r));
             }
-            use.Sort((a, b) => a.Far.CompareTo(b.Far)); var now = new HashSet<ParticleSystemRenderer>();
+            use.Sort((a, b) => a.Far.CompareTo(b.Far));
             foreach (var (far, p, r) in use)
             {
                 // Far away, and behind clouds, the game's own smoke is as good. Once chosen, it stays that way as long as possible.
@@ -95,24 +115,50 @@ namespace Debrief
             foreach (var r in hidden) if (r != null && !now.Contains(r)) r.forceRenderingOff = false; foreach (var r in now) r.forceRenderingOff = true; hidden.Clear(); hidden.UnionWith(now);
             MostFlames = Math.Max(MostFlames, burning); MostPuffs = Math.Max(MostPuffs, smoke.Count); MostSystems = Math.Max(MostSystems, systems); if (smoke.Count == 0) { if (shell.activeSelf) shell.SetActive(false); return; }
             var skylight = Skylight.Now(); var light = skylight.ToSun; var shine = skylight.Sun; float dusk = 1f + 3.3f * Skylight.Dusk(light.y); var high = skylight.High * dusk; var low = skylight.Low * dusk; Vec3 V(Color q) => new Vec3(q.r, q.g, q.b); var from = U.V(eye - origin);
-            double before = watch.Elapsed.TotalMilliseconds; smoke.Wind(air, t); Winding += watch.Elapsed.TotalMilliseconds - before; Reading += before; MostTorn = Math.Max(MostTorn, smoke.Split); double worked = watch.Elapsed.TotalMilliseconds; smoke.Shade(U.V(light), 1f, t); Shading += watch.Elapsed.TotalMilliseconds - worked;
-            if (float.IsNaN(made) || t < made || t - made > 0.028f)
+            double before = watch.Elapsed.TotalMilliseconds; smoke.Wind(air, t); Winding += watch.Elapsed.TotalMilliseconds - before; Reading += before; MostTorn = Math.Max(MostTorn, smoke.Split); double worked = watch.Elapsed.TotalMilliseconds; smoke.Shade(U.V(light), 1f, t); Shading += watch.Elapsed.TotalMilliseconds - worked; worked = watch.Elapsed.TotalMilliseconds;
+            if (float.IsNaN(made) || t < made || t - made > 0.028f || kiln != null && kiln.Lost)
             {
                 made = t; var middle = new Vec3(0, 0, 0); for (int i = 0; i < smoke.Count; i++) { ref var q = ref smoke.Of[i]; var to = q.Pos - from; float d = to.Length; if (d > 0.5f && Vector3.Dot(U.V(to), camera.transform.forward) > 0.3f * d) middle += to * (q.Alpha * q.Size * q.Size / (d * d * d)); } if (middle.Length < 1e-9f) middle = U.V(camera.transform.forward);
                 int lines = camera.targetTexture != null ? camera.targetTexture.height : camera.pixelHeight; 
                 // The view of the smoke turns slowly. When some of it comes into the picture or leaves it, that must not turn all the rest at once.
-                middle = middle.Normalized; float off = facing.Length < 0.5f ? 180f : Vector3.Angle(U.V(facing), U.V(middle)); facing = off < 0.01f ? facing : (facing + (middle - facing) * Mathf.Clamp(off / 25f, 0.12f, 1f)).Normalized; billow.Draw(facing, U.V(light), V(shine) * 0.42f, V(high), V(low), lines >= 1400 ? 192 : 128, MostFlames > 0 ? 2 : 1);
-                int w = billow.Tile * Billow.Across, h = billow.Tile * Billow.Down; if (paint == null || paint.width != w) { if (paint != null) UnityEngine.Object.Destroy(paint); paint = new Texture2D(w, h, TextureFormat.RGBAHalf, true, true) { name = "Debrief smoke", hideFlags = HideFlags.HideAndDontSave, wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear }; skin.mainTexture = paint; } paint.SetPixelData(billow.Paint, 0); paint.Apply(true, false);
+                middle = middle.Normalized; float off = facing.Length < 0.5f ? 180f : Vector3.Angle(U.V(facing), U.V(middle)); facing = off < 0.01f ? facing : (facing + (middle - facing) * Mathf.Clamp(off / 25f, 0.12f, 1f)).Normalized; Paint(facing, U.V(light), V(shine) * 0.42f, V(high), V(low), lines >= 1400 ? 192 : 128, MostFlames > 0 ? 2 : 1);
             }
+            double painted = watch.Elapsed.TotalMilliseconds; Painting += painted - worked;
             float haze = !RenderSettings.fog ? 0f : RenderSettings.fogMode == FogMode.Exponential ? RenderSettings.fogDensity : RenderSettings.fogMode == FogMode.ExponentialSquared ? -RenderSettings.fogDensity : 0f; float day = Mathf.Max(0.5f, shine.maxColorComponent);
-            smoke.Lay(from, billow.Mean, V(RenderSettings.fogColor.linear), haze, new Vec3(1.5f, 0.40f, 0.07f) * day, q => q.Y - Ground(q.X, q.Z, origin)); Upload(origin); if (!shell.activeSelf) shell.SetActive(true); Took += watch.Elapsed.TotalMilliseconds; Times++;
+            smoke.Lay(from, billow.Mean, V(RenderSettings.fogColor.linear), haze, new Vec3(1.5f, 0.40f, 0.07f) * day, q => q.Y - Ground(q.X, q.Z, origin)); Upload(origin); if (!shell.activeSelf) shell.SetActive(true); Laying += watch.Elapsed.TotalMilliseconds - painted; Took += watch.Elapsed.TotalMilliseconds; Times++;
         }
+
+        /// <summary>The pictures of the puffs, from the graphics card, or from the processor when it cannot do it.</summary>
+        private void Paint(Vec3 ahead, Vec3 toSun, Vec3 shine, Vec3 high, Vec3 low, int tile, int fine)
+        {
+            if (kiln != null)
+                try { kiln.Paint(ahead, toSun, shine, high, low, tile, fine); skin.mainTexture = kiln.Picture; return; }
+                catch (Exception e) { Plugin.Log.LogWarning("The graphics card cannot paint the smoke any more, so the processor does: " + e.Message); kiln.Dispose(); kiln = null; }
+            billow.Draw(ahead, toSun, shine, high, low, tile, fine);
+            int w = billow.Tile * Billow.Across, h = billow.Tile * Billow.Down; if (paint == null || paint.width != w) { if (paint != null) UnityEngine.Object.Destroy(paint); paint = new Texture2D(w, h, TextureFormat.RGBAHalf, true, true) { name = "Debrief smoke", hideFlags = HideFlags.HideAndDontSave, wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear }; skin.mainTexture = paint; } paint.SetPixelData(billow.Paint, 0); paint.Apply(true, false);
+        }
+
+        /// <summary>What a corner of a square has besides its place.</summary>
+        private struct Tone { public Vec3 Tint; public float Solid, U, V; }
+        /// <summary>Places lie apart from the rest, because flames move on alone.</summary>
+        private static readonly VertexAttributeDescriptor[] layout = { new VertexAttributeDescriptor(VertexAttribute.Position, VertexAttributeFormat.Float32, 3, 0), new VertexAttributeDescriptor(VertexAttribute.Color, VertexAttributeFormat.Float32, 4, 1), new VertexAttributeDescriptor(VertexAttribute.TexCoord0, VertexAttributeFormat.Float32, 2, 1) };
+        private const MeshUpdateFlags Quiet = MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices;
 
         private void Upload(Vector3 origin)
         {
-            int n = smoke.Squares * 4; if (points.Length < n) { int room = Mathf.NextPowerOfTwo(n); points = new Vector3[room]; colors = new Color[room]; places = new Vector2[room]; faces = new int[room / 4 * 6]; for (int i = 0, v = 0, f = 0; i < room / 4; i++, v += 4) { faces[f++] = v; faces[f++] = v + 2; faces[f++] = v + 1; faces[f++] = v + 1; faces[f++] = v + 2; faces[f++] = v + 3; } }
-            System.Threading.Tasks.Parallel.For(0, (n + 8191) / 8192, part => { for (int i = part * 8192, end = Math.Min(n, i + 8192); i < end; i++) { var p = smoke.Points[i]; points[i] = new Vector3(p.X, p.Y, p.Z); var c = smoke.Tint[i]; colors[i] = new Color(c.X, c.Y, c.Z, smoke.Solid[i]); places[i] = new Vector2(smoke.U[i], smoke.V[i]); } });
-            mesh.Clear(); mesh.SetVertices(points, 0, n); mesh.SetColors(colors, 0, n); mesh.SetUVs(0, places, 0, n); mesh.SetTriangles(faces, 0, n / 4 * 6, 0, false); mesh.bounds = new Bounds(Vector3.zero, Vector3.one * 400000f); shell.transform.SetPositionAndRotation(origin, Quaternion.identity);
+            int n = smoke.Squares * 4; var all = new Bounds(Vector3.zero, Vector3.one * 400000f);
+            if (points.Length < Math.Max(4, n))
+            {
+                // Which corners make a square is always the same, so that is only handed over when there is more smoke than ever before.
+                int room = Mathf.NextPowerOfTwo(Math.Max(1024, n)); points = new Vec3[room]; tones = new Tone[room]; var faces = new int[room / 4 * 6]; for (int i = 0, v = 0, f = 0; i < room / 4; i++, v += 4) { faces[f++] = v; faces[f++] = v + 2; faces[f++] = v + 1; faces[f++] = v + 1; faces[f++] = v + 2; faces[f++] = v + 3; }
+                mesh.Clear(); mesh.SetVertexBufferParams(room, layout); mesh.SetIndexBufferParams(faces.Length, IndexFormat.UInt32); mesh.SetIndexBufferData(faces, 0, 0, faces.Length, Quiet); mesh.subMeshCount = 1;
+            }
+            if (n > 0)
+            {
+                Array.Copy(smoke.Points, points, n); System.Threading.Tasks.Parallel.For(0, (n + 8191) / 8192, part => { for (int i = part * 8192, end = Math.Min(n, i + 8192); i < end; i++) tones[i] = new Tone { Tint = smoke.Tint[i], Solid = smoke.Solid[i], U = smoke.U[i], V = smoke.V[i] }; });
+                mesh.SetVertexBufferData(points, 0, 0, n, 0, Quiet); mesh.SetVertexBufferData(tones, 0, 0, n, 1, Quiet);
+            }
+            mesh.SetSubMesh(0, new SubMeshDescriptor(0, n / 4 * 6) { bounds = all, firstVertex = 0, vertexCount = n }, Quiet); mesh.bounds = all; shell.transform.SetPositionAndRotation(origin, Quaternion.identity);
         }
 
         private static (Matrix4x4 Turn, float Size) Room3(ParticleSystem p)

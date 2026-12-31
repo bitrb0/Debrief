@@ -16,6 +16,8 @@
   <ItemGroup>
     <Compile Include="src/**/*.cs" />
     <EmbeddedResource Include="src/Sound/*.wav" LogicalName="Sound.%(Filename).wav" />
+    <!-- Made by build-shaders.sh. Without it videos are finished by the processor, which is slower. -->
+    <EmbeddedResource Include="src/Shaders/debrief.shaders" LogicalName="Shaders.debrief" Condition="Exists('src/Shaders/debrief.shaders')" />
     <Reference Include="lib/unity/*.dll" Private="false" />
     <Reference Include="lib/bepinex/*.dll" Private="false" />
   </ItemGroup>

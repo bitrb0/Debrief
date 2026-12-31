@@ -1,0 +1,207 @@
+// What Billow in src/Core/Puffs.cs does on the processor, done by the graphics card. Both have to give the same picture, so a change in one belongs in the
+// other. Kiln.cs calls this.
+//
+// Which way up: Canvas[(x, y)] is row y as it lies in the memory of the graphics card, and row y of Billow.Paint gets to the same place when it is handed over as
+// a Texture2D. Direct3D 11 reads V = 0 from the first row of the memory, for both kinds of picture. Unity only turns pictures around while it draws into them with
+// a camera, by turning the camera, and nothing here is drawn by a camera. So row 0 is the bottom row here as well, and nothing has to be turned.
+
+#pragma kernel Clear
+#pragma kernel Lighten
+#pragma kernel March
+#pragma kernel Cells
+#pragma kernel Kindle
+#pragma kernel Blast
+#pragma kernel Taste
+
+static const uint N = 40, Cube = 64000, Shapes = 5, Puffs = 15, Across = 10, Lit = 90, Burns = 4;
+static const float Reach = 1.18;
+static const float Thick[3] = { 9.0, 5.2, 2.6 };
+
+uint Tile, Fine, Big;                 // points across a puff, how many of the picture for each of them, and both together
+uint Cell, Level;
+float4 ToSun, Ahead, Right, Up;
+float4 SunLight, High, Low;           // the fourth of the first is how much light comes through forwards
+
+StructuredBuffer<float> Noise;        // the table of Grain, 64 points each way
+StructuredBuffer<float> Solid;        // how dense each puff is, one cube after the other
+RWStructuredBuffer<float2> Lights;    // how much of the sun and of the sky gets to each point of it
+StructuredBuffer<float2> Lighted;     // the same, only to look at
+RWStructuredBuffer<float4> Rays;      // for each point of a puff: sun, sky, cover
+StructuredBuffer<float4> Seen;        // the same, only to look at
+RWStructuredBuffer<uint> Sums;        // the three added up for each puff, in steps of 1/65536
+StructuredBuffer<uint> Added;         // the same, only to look at
+RWTexture2D<float4> Canvas;
+Texture2D<float4> Picture;
+SamplerState sampler_point_clamp;
+RWStructuredBuffer<float4> Tasted;
+
+float Rise(float a, float b, float x) { x = saturate((x - a) / (b - a)); return x * x * (3.0 - 2.0 * x); }
+// Mist.Half has no numbers below zero and none above this.
+float4 Keep(float4 c) { return clamp(c, 0.0, 65000.0); }
+
+// Grain.At
+float Grain(float3 p)
+{
+    p = p * 4.0 + 4096.0; int3 whole = int3(p); float3 f = p - float3(whole); uint3 a = uint3(whole) & 63u, b = (uint3(whole) + 1u) & 63u; uint c = a.z * 4096u, d = b.z * 4096u, e = a.y * 64u, g = b.y * 64u;
+    float4 l = float4(Noise[c + e + a.x], Noise[c + g + a.x], Noise[d + e + a.x], Noise[d + g + a.x]), r = float4(Noise[c + e + b.x], Noise[c + g + b.x], Noise[d + e + b.x], Noise[d + g + b.x]);
+    l += (r - l) * f.x; float2 m = l.xz + (l.yw - l.xz) * f.y; return m.x + (m.y - m.x) * f.z;
+}
+float Lump(float3 p) { return 1.0 - abs(2.0 * Grain(p) - 1.0) * 1.6; }
+
+// ---- light ----
+
+// Between which eight points of its cube a place lies. False outside of it, where there is nothing.
+bool Find(float3 p, out uint at, out float3 f)
+{
+    p = (p / Reach * 0.5 + 0.5) * 40.0 - 0.5; int3 i = int3(p); f = p - float3(i); at = uint((i.z * 40 + i.y) * 40 + i.x); return all(p >= 0.0) && all(p < 39.0);
+}
+
+// Billow.Look
+float SolidAt(uint k, float3 p)
+{
+    uint o; float3 f; float found = 0.0; bool within = Find(p, o, f);
+    [branch] if (within)
+    {
+        o += k * Cube; float4 l = float4(Solid[o], Solid[o + N], Solid[o + N * N], Solid[o + N * N + N]), r = float4(Solid[o + 1], Solid[o + N + 1], Solid[o + N * N + 1], Solid[o + N * N + N + 1]);
+        l += (r - l) * f.x; float2 m = l.xz + (l.yw - l.xz) * f.y; found = m.x + (m.y - m.x) * f.z;
+    }
+    return found;
+}
+float2 LightAt(uint k, float3 p)
+{
+    uint o; float3 f; float2 found = 0.0; bool within = Find(p, o, f);
+    [branch] if (within)
+    {
+        o += k * Cube; float2 a = lerp(Lighted[o], Lighted[o + 1], f.x), b = lerp(Lighted[o + N], Lighted[o + N + 1], f.x), c = lerp(Lighted[o + N * N], Lighted[o + N * N + 1], f.x), d = lerp(Lighted[o + N * N + N], Lighted[o + N * N + N + 1], f.x);
+        found = lerp(lerp(a, b, f.y), lerp(c, d, f.y), f.z);
+    }
+    return found;
+}
+
+// Billow.Shine. All cubes lie on top of each other.
+[numthreads(8, 8, 8)]
+void Lighten(uint3 id : SV_DispatchThreadID)
+{
+    uint k = id.z / N, z = id.z % N; if (id.x >= N || id.y >= N || k >= Puffs) return;
+    float3 p = ((float3(id.xy, z) + 0.5) / 40.0 * 2.0 - 1.0) * Reach; float s = 0.0, u = 0.0, dense = Thick[k / Shapes] * 0.13;
+    [loop] for (uint i = 0; i < 13; i++)
+    {
+        float q = 0.05 + 0.13 * i; s += SolidAt(k, p + ToSun.xyz * q);
+        // The light of the sky comes from less far.
+        [branch] if (i < 8) u += SolidAt(k, p + float3(0.0, q, 0.0));
+    }
+    s *= dense; u *= dense; Lights[k * Cube + (z * N + id.y) * N + id.x] = float2(0.62 * exp(-s) + 0.26 * exp(-0.33 * s) + 0.12 * exp(-0.1 * s), 0.35 + 0.65 * exp(-0.55 * u));
+}
+
+// ---- smoke ----
+
+[numthreads(45, 1, 1)]
+void Clear(uint3 id : SV_DispatchThreadID) { Sums[id.x] = 0; }
+
+groupshared float3 Shared[64];
+
+// The first half of Billow.Work: looks through each puff.
+[numthreads(8, 8, 1)]
+void March(uint3 id : SV_DispatchThreadID, uint mine : SV_GroupIndex)
+{
+    uint k = id.z; bool within = id.x < Tile && id.y < Tile && k < Puffs; float2 at = ((float2(id.xy) + 0.5) / float(Tile) * 2.0 - 1.0) * 1.14; float3 sum = 0.0, seen = 0.0;
+    [branch] if (within && dot(at, at) <= 1.25)
+    {
+        const float len = 2.2 / 30.0; float dense = Thick[k / Shapes], through = 1.0; float2 got = 0.0; float3 from = Right.xyz * at.x + Up.xyz * at.y - Ahead.xyz * 1.1;
+        [loop] for (uint i = 0; i < 30 && through > 0.01; i++)
+        {
+            float3 p = from + Ahead.xyz * ((i + 0.5) * len); float d = SolidAt(k, p);
+            [branch] if (d >= 0.004) { float held = (1.0 - exp(-d * dense * len)) * through; got += held * LightAt(k, p); through -= held; }
+        }
+        float cover = 1.0 - through; if (cover > 0.002) { seen = float3(got / cover, min(1.0, cover * 1.01)); sum = float3(got, cover); }
+    }
+    if (within) Rays[(k * Tile + id.y) * Tile + id.x] = float4(seen, 0.0);
+    // Each group adds itself up first, so that not every point has to wait for all the others.
+    Shared[mine] = sum; GroupMemoryBarrierWithGroupSync();
+    if (mine == 0)
+    {
+        float3 all64 = 0.0; [loop] for (uint j = 0; j < 64; j++) all64 += Shared[j];
+        uint3 steps = uint3(all64 * 65536.0 + 0.5); InterlockedAdd(Sums[k * 3], steps.x); InterlockedAdd(Sums[k * 3 + 1], steps.y); InterlockedAdd(Sums[k * 3 + 2], steps.z);
+    }
+}
+
+// Billow.Color. Beyond the edge the last point counts again.
+float4 ColorAt(uint k, int2 at, float2 average, float2 dim)
+{
+    at = clamp(at, 0, int(Tile) - 1); float4 ray = Seen[(k * Tile + uint(at.y)) * Tile + uint(at.x)]; float2 l = (ray.z > 0.002 ? ray.xy : average) * dim; float w = saturate((l.y - 0.35) / 0.65);
+    return float4(SunLight.rgb * l.x + (Low.rgb + (High.rgb - Low.rgb) * w) * l.y, ray.z);
+}
+
+// The second half: each puff in all degrees of shadow, and Billow.Spread.
+[numthreads(8, 8, 1)]
+void Cells(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= Tile || id.y >= Tile || id.z >= Lit) return;
+    uint k = id.z % Puffs; float dark = float(id.z / Puffs) / 5.0; float2 dim = float2(SunLight.w * exp(-3.6 * dark * dark - 0.5 * dark), 1.0 - 0.45 * dark), average = float2(Added[k * 3], Added[k * 3 + 1]) / max(float(Added[k * 3 + 2]), 1.0);
+    uint2 to = uint2(id.z % Across, id.z / Across) * Big + id.xy * Fine; int2 at = int2(id.xy); float4 v = ColorAt(k, at, average, dim);
+    [branch] if (Fine < 2) Canvas[to] = Keep(v);
+    else
+    {
+        float4 gx = (ColorAt(k, at + int2(1, 0), average, dim) - ColorAt(k, at - int2(1, 0), average, dim)) * 0.125, gy = (ColorAt(k, at + int2(0, 1), average, dim) - ColorAt(k, at - int2(0, 1), average, dim)) * 0.125;
+        // Never below nothing, and never more than solid.
+        float4 room = float4(v.rgb, min(v.a, 1.0 - v.a)), much = abs(gx) + abs(gy), less = much > room ? max(0.0, room) / max(much, 1e-30) : 1.0; gx *= less; gy *= less;
+        Canvas[to] = Keep(v - gx - gy); Canvas[to + uint2(1, 0)] = Keep(v + gx - gy); Canvas[to + uint2(0, 1)] = Keep(v - gx + gy); Canvas[to + uint2(1, 1)] = Keep(v + gx + gy);
+    }
+}
+
+// ---- fire ----
+
+// Billow.Kindle, one tongue each time.
+[numthreads(8, 8, 1)]
+void Kindle(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= Big || id.y >= Big) return;
+    uint cell = Lit + Cell; float shape = Cell % Shapes, stage = Cell / Shapes, old = stage / 3.0; float3 o = float3(shape * 5.3 + 0.7, shape * 9.1 - stage * 0.55, shape * 2.9 + stage * 0.35); bool finest = Big >= 256;
+    float2 at = ((float2(id.xy) + 0.5) / float(Big) * 2.0 - 1.0) * 1.12; float u = at.x, v = at.y, through = 1.0, high = max(0.0, v), narrow = 1.0 + 0.75 * high * high, sway = 0.55 * (0.35 + 0.65 * max(0.0, v + 1.0) * 0.5); float3 c = 0.0;
+    [loop] for (uint i = 0; i < 22 && through > 0.02; i++)
+    {
+        float z = ((i + 0.5) / 22.0 * 2.0 - 1.0) * 0.95, px = u + sway * (Grain(float3(u * 1.1, v * 0.8, z) + o) - 0.5), pz = z + sway * (Grain(float3(u * 1.1, v * 0.8, z) + o.zxy) - 0.5), r = sqrt((px * px + pz * pz) * narrow * narrow + v * v * 0.92);
+        if (r > 1.1) continue;
+        float a = Grain(float3(px * 1.7, v * 0.95, pz * 1.7) + o), b = Grain(float3(px * 3.7 + o.z, v * 2.0 + o.y * 1.7, pz * 3.7 + o.x)), d = Grain(float3(px * 8.0, v * 4.4, pz * 8.0) + o.yxz);
+        float fold = 1.0 - abs(2.0 * a - 1.0) * (1.55 + 0.5 * old), small = 1.0 - abs(2.0 * b - 1.0) * 1.7, edge = 0.92 - 0.10 * old - r + 0.40 * (a - 0.5) + 0.22 * (b - 0.5) + 0.08 * (d - 0.5);
+        if (edge <= 0.0) continue;
+        float thread = 0.0; [branch] if (finest) thread = 0.16 * (Grain(float3(px * 17.0, v * 9.0, pz * 17.0) + o.xzy) - 0.5);
+        float sheet = Rise(0.34 + 0.20 * old, 0.98, 0.62 * fold + 0.38 * small + 0.10 * (d - 0.5) + thread) * Rise(0.0, 0.30, edge);
+        if (sheet < 0.01) continue;
+        // How hot: hottest low down and deep inside, cooler where it thins out and as it gets older.
+        float heat = saturate((0.10 + 0.80 * sheet + 0.42 * edge - 0.26 * (v + 0.4) + 0.5 * (b - 0.5)) * (1.0 - 0.38 * old)), held = through * (1.0 - exp(-sheet * (5.2 - 2.6 * old) * 2.0 * 0.95 / 22.0 * 2.4)), h2 = heat * heat, h4 = h2 * h2; through -= held;
+        c += held * float3(0.07 + 1.75 * h2, 0.008 + 1.02 * h4, 0.003 + 0.34 * h4 * h4 * heat);
+    }
+    float cover = 1.0 - through, rim = Rise(1.12, 0.98, max(abs(u), abs(v))); Canvas[uint2(cell % Across, cell / Across) * Big + id.xy] = Keep(float4(cover > 0.002 ? c / max(cover, 0.002) : float3(0.7, 0.10, 0.01), cover * rim));
+}
+
+// Billow.Blast, one ball each time.
+[numthreads(8, 8, 1)]
+void Blast(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= Big || id.y >= Big) return;
+    uint cell = Lit + Shapes * Burns + Cell; float shape = Cell % Shapes, stage = Cell / Shapes, old = stage / 3.0; float3 o = float3(shape * 6.1 + 2.3, shape * 3.7 + stage * 0.16, shape * 8.3); bool finest = Big >= 256;
+    float2 at = ((float2(id.xy) + 0.5) / float(Big) * 2.0 - 1.0) * 1.10; float through = 1.0; float3 c = 0.0;
+    [loop] for (uint i = 0; i < 26 && through > 0.02; i++)
+    {
+        float3 p = float3(at, 0.98 - (i + 0.5) / 26.0 * 1.6); float r = sqrt(dot(p, p));
+        if (r > 1.08) continue;
+        float a = Lump(p * 1.5 + o), b = Lump(p * 3.3 + o.zxy), d = Grain(p * 6.5 + o.yzx), big = Grain(p * 0.9 + o.zyx), edge = 0.60 + 0.34 * (big - 0.5) + 0.34 * (a - 0.4) + 0.17 * (b - 0.4) + 0.07 * (d - 0.5) - r;
+        if (edge <= 0.0) continue;
+        float full = Rise(0.0, 0.10 + 0.16 * old, edge), held = through * (1.0 - exp(-full * (13.0 - 6.0 * old) * 1.6 / 26.0)); through -= held;
+        // The lumps stand out and cool first. Deep in the folds it is still bright.
+        float grit = 0.0; [branch] if (finest) grit = 0.14 * (Grain(p * 14.0 + o.zxy) - 0.5);
+        float crust = Rise(0.62 - 0.34 * old, 1.05 - 0.30 * old, 0.60 * a + 0.34 * b + 0.28 * d + 0.16 * big + grit), heat = saturate((0.62 + 1.3 * edge + 0.55 * (0.5 - b) + 0.35 * (0.5 - d)) * (1.0 - 0.94 * crust) * (1.0 - 0.40 * old)), h2 = heat * heat, h4 = h2 * h2;
+        c += held * float3(0.030 + 1.70 * h2, 0.020 + 0.98 * h4, 0.015 + 0.34 * h4 * h4 * heat);
+    }
+    float cover = 1.0 - through, rim = Rise(1.10, 0.97, max(abs(at.x), abs(at.y))); Canvas[uint2(cell % Across, cell / Across) * Big + id.xy] = Keep(float4(cover > 0.002 ? c / max(cover, 0.002) : float3(0.4, 0.08, 0.01), cover * rim));
+}
+
+// ---- trying it out ----
+
+// What anything that is drawn with a picture gets to see of it, at 16 by 16 places of each cell.
+[numthreads(8, 8, 1)]
+void Taste(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x < 160 && id.y < 208) Tasted[id.y * 160 + id.x] = Picture.SampleLevel(sampler_point_clamp, (float2(id.xy) + 0.53) / float2(160.0, 208.0), float(Level));
+}

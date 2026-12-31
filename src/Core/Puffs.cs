@@ -22,6 +22,23 @@ namespace Debrief.Core
         private readonly float[][] solid = new float[Shapes * Stages][], lit = new float[Shapes * Stages][], open = new float[Shapes * Stages][]; private Vec3 sun = new Vec3(0, 0, 0);
         public ushort[] Paint = new ushort[0]; public int Tile { get; private set; } public readonly float[] Mean = new float[Levels];
         private static readonly float[] thick = { 9f, 5.2f, 2.6f };
+        /// <summary>How dense each puff is, for the graphics card: a cube of points for each shape and stage.</summary>
+        internal float[][] Solid => solid;
+        /// <summary>How many points across a puff are enough to find out how bright its picture is. It comes out within a quarter of a percent.</summary>
+        private const int Rough = 24;
+        private readonly float[][] rays = new float[Shapes * Stages][], softs = new float[Shapes * Stages][]; private readonly double[] mean = new double[Levels], sum = new double[Levels];
+
+        /// <summary>From where the puffs are seen, and in which light.</summary>
+        internal readonly struct Sight
+        {
+            public readonly Vec3 Ahead, Right, Up, Sun, Shine, High, Low; public readonly float Glow;
+            public Sight(Vec3 ahead, Vec3 toSun, Vec3 shine, Vec3 high, Vec3 low)
+            {
+                var right = Vec3.Cross(new Vec3(0, 1, 0), ahead); Ahead = ahead; Right = right.Length < 0.05f ? new Vec3(1, 0, 0) : right.Normalized; Up = Vec3.Cross(ahead, Right); Sun = toSun; Shine = shine; High = high; Low = low;
+                // Smoke lets most light through forwards, so it glows around the sun.
+                float cos = Vec3.Dot(ahead, toSun); Glow = 0.80f + 0.20f * Math.Min(5f, 0.64f / (float)Math.Pow(1.36f - 1.2f * cos, 1.5f));
+            }
+        }
 
         public Billow()
         {
@@ -130,29 +147,39 @@ namespace Debrief.Core
         /// <param name="fine">2 when flames are in the picture: they get twice as many points each way, and the smoke stays as it is.</param>
         public void Draw(Vec3 ahead, Vec3 toSun, Vec3 shine, Vec3 high, Vec3 low, int tile, int fine = 1)
         {
-            Shine(toSun); var right = Vec3.Cross(new Vec3(0, 1, 0), ahead); right = right.Length < 0.05f ? new Vec3(1, 0, 0) : right.Normalized; var up = Vec3.Cross(ahead, right); int big = tile * fine, wide = big * Across; if (Tile != big) { Tile = big; Paint = new ushort[wide * big * Down * 4]; Kindle(big); Blast(big); }
-            // Smoke lets most light through forwards, so it glows around the sun.
-            float cos = Vec3.Dot(ahead, toSun), glow = 0.80f + 0.20f * Math.Min(5f, 0.64f / (float)Math.Pow(1.36f - 1.2f * cos, 1.5f)); var mean = new double[Levels]; var sum = new double[Levels]; var guard = new object();
+            int big = tile * fine; if (Tile != big) { Tile = big; Paint = new ushort[big * Across * big * Down * 4]; Kindle(big); Blast(big); }
+            Work(new Sight(ahead, toSun, shine, high, low), tile, fine, true);
+        }
+
+        /// <summary>Only finds out how bright the pictures would be, for when the graphics card paints them. Takes next to nothing, except when the sun has moved.</summary>
+        public void Gauge(Vec3 ahead, Vec3 toSun, Vec3 shine, Vec3 high, Vec3 low) => Work(new Sight(ahead, toSun, shine, high, low), Rough, 1, false);
+
+        /// <param name="paint">Whether to paint at all, or only to work out Mean.</param>
+        private void Work(Sight of, int tile, int fine, bool paint)
+        {
+            Shine(of.Sun); int big = tile * fine, wide = big * Across, n = tile * tile; Array.Clear(mean, 0, Levels); Array.Clear(sum, 0, Levels);
             Parallel.For(0, Shapes * Stages, k =>
             {
-                float ext = thick[k / Shapes]; const int steps = 30; const float len = 2.2f / steps; var s = new float[tile * tile]; var o = new float[tile * tile]; var c = new float[tile * tile]; double ms = 0, mo = 0, mc = 0;
+                Vec3 ahead = of.Ahead, right = of.Right, up = of.Up, shine = of.Shine, high = of.High, low = of.Low; float glow = of.Glow, ext = thick[k / Shapes]; const int steps = 30; const float len = 2.2f / steps; double ms = 0, mo = 0, mc = 0;
+                // Three pictures in a row: how much sun and how much sky each point shows, and how solid it is.
+                var ray = rays[k]; if (ray == null || ray.Length != 3 * n) rays[k] = ray = new float[3 * n]; else Array.Clear(ray, 0, ray.Length);
                 for (int y = 0; y < tile; y++) for (int x = 0; x < tile; x++)
                 {
                     float u = ((x + 0.5f) / tile * 2f - 1f) * 1.14f, v = ((y + 0.5f) / tile * 2f - 1f) * 1.14f; if (u * u + v * v > 1.25f) continue; float through = 1f, sa = 0f, op = 0f; var p = right * u + up * v - ahead * 1.1f;
                     for (int i = 0; i < steps && through > 0.01f; i++) { float q = (i + 0.5f) * len, X = p.X + ahead.X * q, Y = p.Y + ahead.Y * q, Z = p.Z + ahead.Z * q, d = Look(solid[k], X, Y, Z); if (d < 0.004f) continue; float stop = 1f - (float)Math.Exp(-d * ext * len); stop *= through; sa += stop * Look(lit[k], X, Y, Z); op += stop * Look(open[k], X, Y, Z); through -= stop; }
-                    float cover = 1f - through; int at = y * tile + x; if (cover > 0.002f) { c[at] = Math.Min(1f, cover * 1.01f); s[at] = sa / cover; o[at] = op / cover; ms += sa; mo += op; mc += cover; }
+                    float cover = 1f - through; int at = y * tile + x; if (cover > 0.002f) { ray[2 * n + at] = Math.Min(1f, cover * 1.01f); ray[at] = sa / cover; ray[n + at] = op / cover; ms += sa; mo += op; mc += cover; }
                 }
                 float As = (float)(ms / Math.Max(1e-6, mc)), Ao = (float)(mo / Math.Max(1e-6, mc));
                 for (int l = 0; l < Levels; l++)
                 {
-                    float dark = l / (Levels - 1f), f = glow * (float)Math.Exp(-3.6f * dark * dark - 0.5f * dark), g = 1f - 0.45f * dark; int cell = l * Shapes * Stages + k, x0 = cell % Across * big, y0 = cell / Across * big; double seen = 0; var soft = fine > 1 ? new float[tile * tile * 4] : null;
+                    float dark = l / (Levels - 1f), f = glow * (float)Math.Exp(-3.6f * dark * dark - 0.5f * dark), g = 1f - 0.45f * dark; int cell = l * Shapes * Stages + k, x0 = cell % Across * big, y0 = cell / Across * big; double seen = 0; float[] soft = null; if (paint && fine > 1) { soft = softs[k]; if (soft == null || soft.Length != n * 4) softs[k] = soft = new float[n * 4]; }
                     for (int y = 0; y < tile; y++) for (int x = 0; x < tile; x++)
                     {
-                        int at = y * tile + x, to = ((y0 + y) * wide + x0 + x) * 4; float a = c[at], S = (a > 0.002f ? s[at] : As) * f, O = (a > 0.002f ? o[at] : Ao) * g, w = Math.Max(0f, Math.Min(1f, (O - 0.35f) / 0.65f)); float r = shine.X * S + (low.X + (high.X - low.X) * w) * O, gr = shine.Y * S + (low.Y + (high.Y - low.Y) * w) * O, b = shine.Z * S + (low.Z + (high.Z - low.Z) * w) * O;
-                        seen += a * (r + gr + b) / 3f; if (soft != null) { at *= 4; soft[at] = r; soft[at + 1] = gr; soft[at + 2] = b; soft[at + 3] = a; } else { Paint[to] = Mist.Half(r); Paint[to + 1] = Mist.Half(gr); Paint[to + 2] = Mist.Half(b); Paint[to + 3] = Mist.Half(a); }
+                        int at = y * tile + x, to = ((y0 + y) * wide + x0 + x) * 4; float a = ray[2 * n + at]; if (!paint && a <= 0f) continue; float S = (a > 0.002f ? ray[at] : As) * f, O = (a > 0.002f ? ray[n + at] : Ao) * g, w = Math.Max(0f, Math.Min(1f, (O - 0.35f) / 0.65f)); float r = shine.X * S + (low.X + (high.X - low.X) * w) * O, gr = shine.Y * S + (low.Y + (high.Y - low.Y) * w) * O, b = shine.Z * S + (low.Z + (high.Z - low.Z) * w) * O;
+                        seen += a * (r + gr + b) / 3f; if (!paint) continue; if (soft != null) { at *= 4; soft[at] = r; soft[at + 1] = gr; soft[at + 2] = b; soft[at + 3] = a; } else { Paint[to] = Mist.Half(r); Paint[to + 1] = Mist.Half(gr); Paint[to + 2] = Mist.Half(b); Paint[to + 3] = Mist.Half(a); }
                     }
                     if (soft != null) Spread(soft, tile, wide, x0, y0);
-                    lock (guard) { mean[l] += seen; sum[l] += mc; }
+                    lock (mean) { mean[l] += seen; sum[l] += mc; }
                 }
             });
             for (int l = 0; l < Levels; l++) Mean[l] = (float)(mean[l] / Math.Max(1e-6, sum[l]));
@@ -163,7 +190,7 @@ namespace Debrief.Core
     public sealed class Smoke
     {
         public const int Most = 24000;
-        public Puff[] Of = new Puff[1024]; public int Count; private Puff[] next = new Puff[1024]; private float[] shade = new float[1024], far = new float[1024]; private int[] order = new int[1024];
+        public Puff[] Of = new Puff[1024]; public int Count; private Puff[] next = new Puff[1024]; private float[] shade = new float[1024], stages = new float[1024]; private int[] order = new int[1024], order2 = new int[1024]; private uint[] keys = new uint[1024], keys2 = new uint[1024]; private byte[] many = new byte[1024]; private readonly int[] tally = new int[3 * 2048];
         public Vec3[] Points = new Vec3[0]; public float[] U = new float[0], V = new float[0]; public Vec3[] Tint = new Vec3[0]; public float[] Solid = new float[0]; public int Squares { get; private set; }
         /// <summary>Where the squares of every flame are, so that flames can move on without laying all the smoke anew.</summary>
         public readonly List<(uint Seed, int From, int Many)> Fires = new List<(uint, int, int)>();
@@ -173,11 +200,12 @@ namespace Debrief.Core
         public void Clear() => Count = 0;
         public void Add(in Puff p) { if (Count >= Most) return; if (Count == Of.Length) Array.Resize(ref Of, Count * 2); Of[Count++] = p; }
 
+        private static readonly Comparer<Puff> earlier = Comparer<Puff>.Create((a, b) => a.Left.CompareTo(b.Left));
         /// <summary>Smoke that comes as a line of puffs too far apart to touch gets more of them in between.</summary>
         /// <param name="loose">For smoke that is not one ribbon: only puffs that left one after the other, and lie apart like pearls on a string.</param>
         public void Join(int from, bool loose = false)
         {
-            int end = Count; if (end - from < 2) return; Array.Sort(Of, from, end - from, System.Collections.Generic.Comparer<Puff>.Create((a, b) => a.Left.CompareTo(b.Left)));
+            int end = Count; if (end - from < 2) return; Array.Sort(Of, from, end - from, earlier);
             for (int i = from; i + 1 < end; i++)
             {
                 var a = Of[i]; var b = Of[i + 1]; float gap = Vec3.Distance(a.Pos, b.Pos), size = Math.Max(0.05f, 0.5f * (a.Size + b.Size)), apart = b.Left - a.Left, sure = 1f; if (apart > 1.2f || gap > 280f || !loose && gap > size * 220f) continue;
@@ -213,26 +241,27 @@ namespace Debrief.Core
 
         /// <summary>Where a piece of smoke was in the picture before.</summary>
         private struct Known { public uint Seed; public Vec3 Home, Pos; public float T, Mixed; }
-        private Dictionary<uint, Known> known = new Dictionary<uint, Known>(), fresh = new Dictionary<uint, Known>();
+        // In several drawers, so that they can be filled side by side.
+        private const int Drawers = 16; private Dictionary<uint, Known>[] known = Empty(), fresh = Empty(); private static Dictionary<uint, Known>[] Empty() { var all = new Dictionary<uint, Known>[Drawers]; for (int i = 0; i < Drawers; i++) all[i] = new Dictionary<uint, Known>(); return all; }
         private Vec3 Carried(Mine m, uint seed, Vec3 home, float left, float t, Stir.Pass[] near, int n, out float mixed)
         {
-            Vec3 pos; if (known.TryGetValue(seed, out var k) && t >= k.T && t - k.T < 0.2f && Vec3.Distance(home, k.Home) < 1f) { mixed = k.Mixed; pos = Stir.Onward(k.Pos + (home - k.Home), home, k.T, t, near, n, ref mixed); } else pos = Stir.Carry(home, left, t, near, n, out mixed);
+            Vec3 pos; if (known[seed % Drawers].TryGetValue(seed, out var k) && t >= k.T && t - k.T < 0.2f && Vec3.Distance(home, k.Home) < 1f) { mixed = k.Mixed; pos = Stir.Onward(k.Pos + (home - k.Home), home, k.T, t, near, n, ref mixed); } else pos = Stir.Carry(home, left, t, near, n, out mixed);
             m.Know(new Known { Seed = seed, Home = home, Pos = pos, T = t, Mixed = mixed }); return pos;
         }
 
         private sealed class Mine
         {
             public Known[] Seen = new Known[128]; public int Seens; public void Know(in Known k) { if (Seens == Seen.Length) Array.Resize(ref Seen, Seens * 2); Seen[Seens++] = k; }
-            public Stir.Pass[] Near = new Stir.Pass[3]; public Puff[] Out = new Puff[256]; public int N; public int Split; public void Put(in Puff p) { if (N == Out.Length) Array.Resize(ref Out, N * 2); Out[N++] = p; } }
+            public Puff[] Out = new Puff[256]; public int N; public int Split; public void Empty() => Seens = N = Split = 0; public void Put(in Puff p) { if (N == Out.Length) Array.Resize(ref Out, N * 2); Out[N++] = p; } }
 
         /// <summary>Carries all smoke through the wakes of aircraft. A puff that is caught falls into many small ones, and so lines of smoke wind up into spirals.</summary>
-        private float room = 1f;
+        private float room = 1f; private Mine[] made = new Mine[0];
         public void Wind(Stir air, float t)
         {
-            Split = 0; if (air == null || Count == 0) return; int blocks = (Count + 63) / 64; var made = new Mine[blocks]; float may = Math.Min(1f, 9000f / Math.Max(1, Count)); if (may < room * 0.8f || may > room * 1.5f) room = may; float roomy = room;
+            Split = 0; if (air == null || Count == 0) return; int blocks = (Count + 63) / 64; if (made.Length < blocks) Array.Resize(ref made, blocks + blocks / 2); float may = Math.Min(1f, 9000f / Math.Max(1, Count)); if (may < room * 0.8f || may > room * 1.5f) room = may; float roomy = room;
             Parallel.For(0, blocks, () => new Stir.Pass[3], (b, state, near) =>
             {
-                var m = made[b] = new Mine();
+                var m = made[b] ?? (made[b] = new Mine()); m.Empty();
                 for (int i = b * 64, end = Math.Min(Count, i + 64); i < end; i++)
                 {
                     var p = Of[i]; int n = air.Passes(p.Pos, p.Size * 0.5f, p.Left, t, near); if (n == 0) { m.Put(p); continue; }
@@ -261,23 +290,27 @@ namespace Debrief.Core
                 }
                 return near;
             }, _ => { });
-            fresh.Clear(); foreach (var m in made) for (int i = 0; i < m.Seens; i++) fresh[m.Seen[i].Seed] = m.Seen[i]; (known, fresh) = (fresh, known);
-            int all = 0; foreach (var m in made) { all += m.N; Split += m.Split; } if (next.Length < all) next = new Puff[all + 1024]; int put = 0; foreach (var m in made) { Array.Copy(m.Out, 0, next, put, m.N); put += m.N; } (Of, next) = (next, Of); Count = put;
+            Parallel.For(0, Drawers, d => { var into = fresh[d]; into.Clear(); for (int b = 0; b < blocks; b++) { var m = made[b]; var seen = m.Seen; for (int i = 0; i < m.Seens; i++) if (seen[i].Seed % Drawers == d) into[seen[i].Seed] = seen[i]; } }); (known, fresh) = (fresh, known);
+            int all = 0; for (int b = 0; b < blocks; b++) { all += made[b].N; Split += made[b].Split; } if (next.Length < all) next = new Puff[all + all / 4 + 1024]; int put = 0; for (int b = 0; b < blocks; b++) { var m = made[b]; Array.Copy(m.Out, 0, next, put, m.N); put += m.N; } (Of, next) = (next, Of); Count = put;
         }
 
-        private readonly Dictionary<uint, (float Dark, float T)> shadows = new Dictionary<uint, (float, float)>(); private bool[] anew = new bool[0];
+        private readonly Dictionary<uint, (float Dark, float T)> shadows = new Dictionary<uint, (float, float)>(); private bool[] anew = new bool[0]; private float[] sideOf = new float[0], otherOf = new float[0], deepOf = new float[0], closeOf = new float[0], muchOf = new float[0];
         /// <summary>How much of the sun is held back by smoke in between, 0 to 1 for each puff.</summary>
         /// <param name="now">When this is, or NaN for a single picture. Shadows change slowly, so the passes of one picture share them.</param>
         public void Shade(Vec3 toSun, float dense = 1f, float now = float.NaN)
         {
             if (shade.Length < Count) shade = new float[Of.Length]; if (anew.Length < Count) anew = new bool[Of.Length]; var side = Math.Abs(toSun.Y) > 0.9f ? new Vec3(1, 0, 0) : Vec3.Cross(new Vec3(0, 1, 0), toSun).Normalized; var other = Vec3.Cross(toSun, side); 
             // With a lot of smoke only some of the puffs throw shadows, for all of them. Which ones follows from the puffs themselves, and they come and go little by little: otherwise all shadows would jump whenever one puff is added.
-            float share = Math.Min(1f, 2600f / Math.Max(1, Count)); var some = new List<(int I, float Much)>(); for (int i = 0; i < Count; i++) { if (Of[i].Fire > 0f) continue; float much = share >= 1f ? 1f : Math.Min(1f, (share - Part(Of[i].Seed, 31)) / (0.3f * share)); if (much > 0f) some.Add((i, share >= 1f ? 1f : much / (0.85f * share))); }
-            int m = some.Count; var a = new float[m]; var b = new float[m]; var c = new float[m]; var r = new float[m]; var q = new float[m];
-            for (int i = 0; i < m; i++) { var p = Of[some[i].I]; a[i] = Vec3.Dot(p.Pos, side); b[i] = Vec3.Dot(p.Pos, other); c[i] = Vec3.Dot(p.Pos, toSun); float s = Math.Max(0.05f, p.Size * 0.5f); r[i] = 1f / (s * s * 0.55f); q[i] = p.Alpha * some[i].Much * dense; }
+            float share = Math.Min(1f, 2600f / Math.Max(1, Count)); int casts = 0; if (sideOf.Length < Count) { int most = Of.Length; sideOf = new float[most]; otherOf = new float[most]; deepOf = new float[most]; closeOf = new float[most]; muchOf = new float[most]; }
+            for (int i = 0; i < Count; i++)
+            {
+                ref readonly var p = ref Of[i]; if (p.Fire > 0f) continue; float much = share >= 1f ? 1f : Math.Min(1f, (share - Part(p.Seed, 31)) / (0.3f * share)); if (!(much > 0f)) continue; much = share >= 1f ? 1f : much / (0.85f * share);
+                sideOf[casts] = Vec3.Dot(p.Pos, side); otherOf[casts] = Vec3.Dot(p.Pos, other); deepOf[casts] = Vec3.Dot(p.Pos, toSun); float s = Math.Max(0.05f, p.Size * 0.5f); closeOf[casts] = 1f / (s * s * 0.55f); muchOf[casts++] = p.Alpha * much * dense;
+            }
             Parallel.For(0, (Count + 127) / 128, z =>
             {
-                for (int i = z * 128, end = Math.Min(Count, i + 128); i < end; i++) { var p = Of[i]; float x = Vec3.Dot(p.Pos, side), y = Vec3.Dot(p.Pos, other), d = Vec3.Dot(p.Pos, toSun), sum = 0f, earlier = -1f; anew[i] = true; if (!float.IsNaN(now)) { if (shadows.TryGetValue(p.Seed, out var was) && now >= was.T && now - was.T < 0.45f) { if (now - was.T < 0.024f) { shade[i] = was.Dark; anew[i] = false; continue; } earlier = was.Dark; } } for (int j = 0; j < m; j++) { float e = c[j] - d; if (e <= 0f) continue; float u = a[j] - x, v = b[j] - y, f = (u * u + v * v) * r[j]; if (f < 1f) { float near = e * e * r[j]; sum += q[j] * (1f - f) * (near < 1f ? near : 1f); } } shade[i] = 1f - (float)Math.Exp(-0.42f * sum); if (earlier >= 0f) shade[i] += (earlier - shade[i]) * 0.72f; }
+                float[] a = sideOf, b = otherOf, c = deepOf, r = closeOf, q = muchOf; int m = casts;
+                for (int i = z * 128, end = Math.Min(Count, i + 128); i < end; i++) { ref readonly var p = ref Of[i]; float x = Vec3.Dot(p.Pos, side), y = Vec3.Dot(p.Pos, other), d = Vec3.Dot(p.Pos, toSun), sum = 0f, earlier = -1f; anew[i] = true; if (!float.IsNaN(now)) { if (shadows.TryGetValue(p.Seed, out var was) && now >= was.T && now - was.T < 0.45f) { if (now - was.T < 0.024f) { shade[i] = was.Dark; anew[i] = false; continue; } earlier = was.Dark; } } for (int j = 0; j < m; j++) { float e = c[j] - d; if (e <= 0f) continue; float u = a[j] - x, v = b[j] - y, f = (u * u + v * v) * r[j]; if (f < 1f) { float near = e * e * r[j]; sum += q[j] * (1f - f) * (near < 1f ? near : 1f); } } shade[i] = 1f - (float)Math.Exp(-0.42f * sum); if (earlier >= 0f) shade[i] += (earlier - shade[i]) * 0.72f; }
             });
             if (float.IsNaN(now)) return; 
             // Only what is no longer there is forgotten. Forgetting everything meant working out all shadows anew again and again, just when there was most smoke.
@@ -303,20 +336,45 @@ namespace Debrief.Core
         /// <param name="floor">How high a place is above the ground, or null.</param>
         public void Lay(Vec3 eye, float[] mean, Vec3 fog, float haze, Vec3 fire, Func<Vec3, float> floor)
         {
-            if (order.Length < Count) { order = new int[Of.Length]; far = new float[Of.Length]; } for (int i = 0; i < Count; i++) { order[i] = i; far[i] = -Vec3.Distance(Of[i].Pos, eye); } Array.Sort(far, order, 0, Count);
-            int need = Count * 2 * 4; if (Points.Length < need) { Points = new Vec3[need]; U = new float[need]; V = new float[need]; Tint = new Vec3[need]; Solid = new float[need]; } int squares = 0; Fires.Clear();
+            if (order.Length < Count) { int most = Of.Length; order = new int[most]; order2 = new int[most]; keys = new uint[most]; keys2 = new uint[most]; stages = new float[most]; many = new byte[most]; } Sort(eye);
+            int need = Count * 2 * 4; if (Points.Length < need) { need += need / 2; Points = new Vec3[need]; U = new float[need]; V = new float[need]; Tint = new Vec3[need]; Solid = new float[need]; } int squares = 0, all = Count; Fires.Clear();
             // How many squares each puff needs is known at once. Then each has its own place, and all processor cores can lay them side by side. Only the few near the
             // ground wait for the end, because the ground may only be asked for from here.
             if (starts.Length < Count + 1) { starts = new int[Of.Length + 1]; } ground.Clear();
-            for (int n = 0; n < Count; n++)
+            Parallel.For(0, (all + 255) / 256, b =>
             {
-                starts[n] = squares; ref readonly var p = ref Of[order[n]]; if (p.Alpha < 0.004f || p.Size < 0.01f || -far[n] < 0.3f) continue;
-                if (p.Fire > 0f) { int was = squares; float at = Math.Max(0f, Math.Min(Billow.Burns - 1.001f, p.Age * (Billow.Burns - 1))), half = Damp.Rise(0f, 1f, at - (int)at); squares += (1f - half < 0.01f ? 0 : 1) + (half < 0.01f ? 0 : 1); Fires.Add((p.Seed, was, squares - was)); continue; }
-                float stage = Math.Min(1.999f, 2.1f * (float)Math.Pow(Math.Max(0f, Math.Min(1f, p.Age)), 0.85)), part = Damp.Rise(0.25f, 0.75f, stage - (int)stage); squares += (1f - part < 0.01f ? 0 : 1) + (part < 0.01f ? 0 : 1); if (floor != null && floor(p.Pos) < p.Size * 1.2f) ground.Add(n);
+                for (int n = b * 256, end = Math.Min(all, n + 256); n < end; n++)
+                {
+                    many[n] = 0; ref readonly var p = ref Of[order[n]]; if (p.Alpha < 0.004f || p.Size < 0.01f || Real(~keys[n]) < 0.3f) continue; float stage, part;
+                    if (p.Fire > 0f) { stage = Math.Max(0f, Math.Min(Billow.Burns - 1.001f, p.Age * (Billow.Burns - 1))); part = Damp.Rise(0f, 1f, stage - (int)stage); } else { stage = Math.Min(1.999f, 2.1f * (float)Math.Pow(Math.Max(0f, Math.Min(1f, p.Age)), 0.85)); part = Damp.Rise(0.25f, 0.75f, stage - (int)stage); }
+                    stages[n] = stage; many[n] = (byte)((1f - part < 0.01f ? 0 : 1) + (part < 0.01f ? 0 : 1));
+                }
+            });
+            for (int n = 0; n < all; n++)
+            {
+                starts[n] = squares; int here = many[n]; if (here == 0) continue; squares += here; ref readonly var p = ref Of[order[n]];
+                if (p.Fire > 0f) Fires.Add((p.Seed, squares - here, here)); else if (floor != null && floor(p.Pos) < p.Size * 1.2f) ground.Add(n);
             }
-            starts[Count] = squares; int all = Count; Parallel.For(0, (all + 255) / 256, b => { for (int n = b * 256, end = Math.Min(all, n + 256); n < end; n++) if (starts[n + 1] > starts[n]) One(n, starts[n], eye, mean, fog, haze, fire, null); });
+            starts[all] = squares; Parallel.For(0, (all + 255) / 256, b => { for (int n = b * 256, end = Math.Min(all, n + 256); n < end; n++) if (starts[n + 1] > starts[n]) One(n, starts[n], eye, mean, fog, haze, fire, null); });
             foreach (int n in ground) if (starts[n + 1] > starts[n]) One(n, starts[n], eye, mean, fog, haze, fire, floor);
             Squares = squares;
+        }
+
+        private static unsafe uint Bits(float v) => *(uint*)&v;
+        private static unsafe float Real(uint b) => *(float*)&b;
+        /// <summary>
+        /// Puts the farthest puff first. The bits of a number that is not below zero grow with it, so whole numbers can be sorted instead, eleven bits at a
+        /// time. Puffs that are equally far away stay in the order in which they came.
+        /// </summary>
+        private void Sort(Vec3 eye)
+        {
+            int n = Count; Array.Clear(tally, 0, tally.Length); for (int i = 0; i < n; i++) { uint k = ~Bits(Vec3.Distance(Of[i].Pos, eye)); order[i] = i; keys[i] = k; tally[k & 2047]++; tally[2048 + (k >> 11 & 2047)]++; tally[4096 + (k >> 22)]++; }
+            for (int turn = 0; turn < 3; turn++)
+            {
+                int from = turn * 2048, down = turn * 11, sum = 0; for (int i = from; i < from + 2048; i++) { int here = tally[i]; tally[i] = sum; sum += here; }
+                for (int i = 0; i < n; i++) { uint k = keys[i]; int to = tally[from + (int)(k >> down & 2047)]++; keys2[to] = k; order2[to] = order[i]; }
+                (keys, keys2) = (keys2, keys); (order, order2) = (order2, order);
+            }
         }
 
         private int[] starts = new int[1025]; private readonly List<int> ground = new List<int>();
@@ -327,7 +385,7 @@ namespace Debrief.Core
             bool low = floor != null;
             ref readonly var p = ref Of[order[n]]; var to = p.Pos - eye; float dist = to.Length; to = to * (1f / dist); var right = Vec3.Cross(new Vec3(0, 1, 0), to); right = right.Length < 0.02f ? new Vec3(1, 0, 0) : right.Normalized; var up = Vec3.Cross(to, right);
             if (p.Fire > 0f) { Flame(p, dist, right, up, fog, haze, squares); return; }
-            float half = p.Size * 0.62f, stage = Math.Min(1.999f, 2.1f * (float)Math.Pow(Math.Max(0f, Math.Min(1f, p.Age)), 0.85)), part = stage - (int)stage, near = Damp.Rise(0.15f, 1.1f, dist / Math.Max(0.3f, p.Size)), alpha = Math.Min(1f, p.Alpha) * near; int first = (int)stage, shape = (int)(p.Seed % Billow.Shapes); part = Damp.Rise(0.25f, 0.75f, part);
+            float half = p.Size * 0.62f, stage = stages[n], part = stage - (int)stage, near = Damp.Rise(0.15f, 1.1f, dist / Math.Max(0.3f, p.Size)), alpha = Math.Min(1f, p.Alpha) * near; int first = (int)stage, shape = (int)(p.Seed % Billow.Shapes); part = Damp.Rise(0.25f, 0.75f, part);
             // A few steps of shadow are painted. How bright each puff is in the end lies in between, so that none jumps from one step to the next.
             float dark = Math.Max(0f, Math.Min(Billow.Levels - 1.001f, (1f - (1f - shade[order[n]]) * (1f - 0.6f * Of[order[n]].Dim)) * (Billow.Levels - 1))); int level = (int)(dark + 0.5f), under = (int)dark; float bright = Math.Max(1e-4f, mean[level]);
             float gone = 1f - (float)Math.Exp(haze < 0f ? -(haze * dist) * (haze * dist) : -haze * dist); var color = p.Color * ((1f - gone) * (mean[under] + (mean[under + 1] - mean[under]) * (dark - under)) / bright) + fog * (gone / bright) + fire * (p.Glow / bright);

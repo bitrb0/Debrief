@@ -102,8 +102,8 @@ namespace Debrief
         private void Awake() => useGUILayout = false;   // this mod places everything by hand, which saves a whole extra pass per frame
 
         private void Start() { try { ClearOld(); } catch (Exception e) { Plugin.Log.LogWarning("Old recordings were not cleared: " + e.Message); } }
-        private void OnEnable() => RenderPipelineManager.beginContextRendering += BeforeDrawing;
-        private void OnDisable() { RenderPipelineManager.beginContextRendering -= BeforeDrawing; Close(); GameBridge.SetGameInput(true); }
+        private void OnEnable() { RenderPipelineManager.beginContextRendering += BeforeDrawing; RenderPipelineManager.endContextRendering += AfterDrawing; }
+        private void OnDisable() { RenderPipelineManager.beginContextRendering -= BeforeDrawing; RenderPipelineManager.endContextRendering -= AfterDrawing; Close(); GameBridge.SetGameInput(true); }
 
         private void Update()
         {
@@ -128,7 +128,7 @@ namespace Debrief
             try
             {
                 if (stage.Broken) { Plugin.Log.LogInfo("The map was unloaded, so the replay closed."); Close(); return; }
-                if (Busy) { Develop(); if (!Active) return; }
+                if (Busy) { Bench.Was(Bench.Stage.Game); Develop(); if (!Active) return; }
                 if (!Pulse.Rendering) Tell(Pulse.Delta); watch.Restart(); frames[Film ? 1 : 0]++; frameTime[Film ? 1 : 0] += Pulse.Delta * 1000.0; slowest[Film ? 1 : 0] = Mathf.Max(slowest[Film ? 1 : 0], Pulse.Delta * 1000f);
                 Patches.Clock = time; stage.Hold(); Skies(); Haze();
                 if (Input.mousePosition != mouseWas || Input.GetMouseButton(0)) { mouseWas = Input.mousePosition; mouseMovedAt = Pulse.Now; }
@@ -143,16 +143,7 @@ namespace Debrief
                     if (time >= rec.Duration || time <= 0) playing = false;
                     time = Mathf.Clamp(time, 0, rec.Duration);
                 }
-                WatchHands(); WatchSides(); if (photographing) Pose(); else if (rolling) Roll(); else if (director) Direct(); else { rig.Framing = default; rig.Group = null; rig.ShotFrom = rig.ShotTo = float.NaN; cutLook = null; }
-                rig.PassEvery = rolling && rolled >= 0 && rolled < edit.Shots.Count ? edit.Shots[rolled].Angle.Every : director && !Settings.DynamicShots.Value ? Settings.ShotLength.Value : 8f;
-                Accompany(); if (!rolling && !photographing) WatchAngle();
-                rig.Spare = director ? Spare(rig.Subject) : rig.Kind == CameraKind.TV ? CameraKind.Flyby : CameraKind.Chase;
-                rig.Shown = director || rolling ? showing : null; KeepEdit(); if (shutAt > 0f && Pulse.Now - shutAt > 4f) { shutAt = -99f; message = ""; } rig.Look = LookedAt; rig.Strike = Hit();
-                rig.Launcher = rig.Subject != null && rig.Subject.Kind == UnitKind.Missile && rig.Subject.Owner >= 0 && rig.Subject.Owner < rec.Tracks.Count && time < rig.Subject.Start + 8f ? rec.Tracks[rig.Subject.Owner] : null;
-                var origin = GameBridge.Origin;
-                if (taking != null) Take(); if (!Typing && !rolling && !photographing) rig.Input(Mathf.Min(Pulse.Delta, 0.1f), !MouseOnPanel, dragging);
-                rig.Eye = rig.Kind == CameraKind.Cockpit ? puppets.EyeOf(rig.Subject) : null; rig.Perch = rig.Kind == CameraKind.Canopy ? perch ?? puppets.PerchOf(rig.Subject) : null;
-                rig.Place(time, origin, Film); Overlook(); Watchful();
+                var origin = GameBridge.Origin; if (Several) Gather(origin); else Compose(origin); puppets.Rides = effects.Rides = Several;
                 stage.Aim(rig.World(origin), rig.Rotation, rig.Lens);
                 GameBridge.AfterCameraMoved();
                 if (Pulse.Now > reflectionsAt) { reflectionsAt = Pulse.Now + 1f; GameBridge.RefreshReflections(); }
@@ -161,11 +152,11 @@ namespace Debrief
                 stage.Aim(rig.World(origin), rig.Rotation, rig.Lens);
                 float half = Mathf.Tan(rig.Lens * 0.5f * Mathf.Deg2Rad); U.Closer = Mathf.Clamp(half * 2.4f, 0.03f, 1f);
                 U.Sight = rig.Rotation * Vector3.forward; U.Edge = Mathf.Cos(Mathf.Min(Mathf.Atan(half * 2.1f) + 0.06f, 3f));
-                var pilot = Pilot(); look.Show(Film, rig.Reach, rig.Lens, Through, Faint(), rig.Soft); Spent(0);
+                Bench.Was(Bench.Stage.Setup); var pilot = Pilot(); look.Show(Film, rig.Reach, rig.Lens, Through, Faint(), rig.Soft); Spent(0);
                 // Trouble with one of these spoils part of the picture, which is no reason to end the replay.
                 if (trouble[0] < Enough) try { puppets.Show(rec, time, origin, stage.Camera.transform.position, Film); puppets.Sit(InCockpit ? rig.Subject : null, sounds != null ? sounds.Lights : default); Instruments(origin); } catch (Exception e) { Trouble(0, "models", e); }
-                Spent(1);
-                if (trouble[1] < Enough) try { Filming.Now = time; effects.Recorder = rig.Kind == CameraKind.Nose && rig.Strike == null; effects.Show(rec, time, origin, stage.Camera, Film); if (Filming.On) Filming.Show(rec, time, origin, stage.Camera); } catch (Exception e) { Trouble(1, "effects", e); }
+                Spent(1); Bench.Was(Bench.Stage.Models);
+                if (trouble[1] < Enough) try { Filming.Now = time; effects.Recorder = rig.Kind == CameraKind.Nose && rig.Strike == null; effects.Show(rec, time, origin, stage.Camera, Film); Bench.Was(Bench.Stage.Effects); if (Filming.On) Filming.Show(rec, time, origin, stage.Camera); } catch (Exception e) { Trouble(1, "effects", e); }
                 Spent(2);
                 // The eyes of the game get used to a flash slowly. After a jump they already are, or the picture would stay dark for no reason.
                 // The same goes for playing backwards past a flash: before it nobody was blinded. What the eyes aim for is always a frame behind.
@@ -181,9 +172,24 @@ namespace Debrief
                     catch (Exception e) { Plugin.Log.LogWarning("The map uses the game's own picture: " + e.Message); chart.Destroy(); }
                 Spent(5);
                 try { if (!Pulse.Rendering) Ahead(); } catch (Exception e) { if (trouble[1]++ < 3) Plugin.Log.LogWarning("Nothing was prepared ahead: " + e.Message); }
-                Spent(6);
+                Spent(6); Bench.Was(Bench.Stage.Rest);
+                if (Several) { Hang(); Shift(run, 0); Bench.Was(Bench.Stage.Setup); }
             }
             catch (Exception e) { Fail(e); }
+        }
+
+        /// <summary>Works out what the camera looks at and where it stands, for the moment that is to be shown.</summary>
+        private void Compose(Vector3 origin)
+        {
+            WatchHands(); WatchSides(); if (photographing) Pose(); else if (rolling) Roll(); else if (director) Direct(); else { rig.Framing = default; rig.Group = null; rig.ShotFrom = rig.ShotTo = float.NaN; cutLook = null; }
+            rig.PassEvery = rolling && rolled >= 0 && rolled < edit.Shots.Count ? edit.Shots[rolled].Angle.Every : director && !Settings.DynamicShots.Value ? Settings.ShotLength.Value : 8f;
+            Accompany(); if (!rolling && !photographing) WatchAngle();
+            rig.Spare = director ? Spare(rig.Subject) : rig.Kind == CameraKind.TV ? CameraKind.Flyby : CameraKind.Chase;
+            rig.Shown = director || rolling ? showing : null; KeepEdit(); if (shutAt > 0f && Pulse.Now - shutAt > 4f) { shutAt = -99f; message = ""; } rig.Look = LookedAt; rig.Strike = Hit();
+            rig.Launcher = rig.Subject != null && rig.Subject.Kind == UnitKind.Missile && rig.Subject.Owner >= 0 && rig.Subject.Owner < rec.Tracks.Count && time < rig.Subject.Start + 8f ? rec.Tracks[rig.Subject.Owner] : null;
+            if (taking != null) Take(); if (!Typing && !rolling && !photographing) rig.Input(Mathf.Min(Pulse.Delta, 0.1f), !MouseOnPanel, dragging);
+            rig.Eye = rig.Kind == CameraKind.Cockpit ? puppets.EyeOf(rig.Subject) : null; rig.Perch = rig.Kind == CameraKind.Canopy ? perch ?? puppets.PerchOf(rig.Subject) : null;
+            rig.Place(time, origin, Film); Overlook(); Watchful();
         }
 
         private float settledAt = float.NaN; private int settling;
@@ -206,9 +212,10 @@ namespace Debrief
         // The game may move its camera after us. The last word before drawing is ours.
         private void BeforeDrawing(ScriptableRenderContext context, List<Camera> cameras)
         {
-            if (!Active || stage.Broken) return;
+            if (!Active || stage.Broken) return; Bench.Was(run != null && run.ByHand ? Bench.Stage.Drawing : Bench.Stage.Others);
             stage.Aim(rig.World(GameBridge.Origin), rig.Rotation, rig.Lens); stage.Inside(InCockpit, (rig.Kind == CameraKind.Canopy || rig.Kind == CameraKind.Mount) && rig.Strike == null); Haze(); if (run != null) Nudge();
         }
+        private static void AfterDrawing(ScriptableRenderContext context, List<Camera> cameras) => Bench.Was(Bench.Stage.Drawing);
 
         /// <summary>
         /// The game sets its haze again every now and then. Whatever it says then counts as the full amount, and only a part of

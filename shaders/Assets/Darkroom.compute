@@ -1,0 +1,188 @@
+// What src/Core/Darkroom.cs does on the processor, done by the graphics card. Both have to give the same picture, so a change in one belongs in the other.
+// Press.cs calls this.
+//
+// Which way up: Load(x, y) counts rows as they lie in the memory of the graphics card. Reading a picture back hands over the same memory in the same order, so
+// row y here is row y of the bytes that Darkroom.Add gets. Unity draws into pictures so that the first row is the bottom one. The sums keep that, and
+// only the finished picture goes from the top down.
+
+#pragma kernel Clear
+#pragma kernel Add
+#pragma kernel InkOnBlack
+#pragma kernel InkOnWhite
+#pragma kernel Shrink
+#pragma kernel Smear
+#pragma kernel Join
+#pragma kernel Finish
+
+uint W, H, InW, InH;                  // the film and the screen, in pixels
+uint Turn;                            // which pass it is
+uint Flipped, Glazed, Cinema;         // yes or no
+uint SoftW, SoftH, Reach, Upward;     // the small picture for the glow, and how it is smeared
+uint Fine, Bar, Seed;
+float Left, Bottom, Pitch, Shine, Tinge, Corners, Grain, Bright;
+float4 Gain;
+
+Texture2D<float4> Picture;
+StructuredBuffer<int> At;             // for every pass W columns and then H rows of the incoming picture
+StructuredBuffer<float> Weight;       // how much each of them counts
+StructuredBuffer<float> Curve;
+RWStructuredBuffer<float4> Sums;      // red, green, blue, and how much was added in all
+StructuredBuffer<float4> Added;       // the same, only to look at
+RWStructuredBuffer<uint> Ink;         // instruments: red, green, blue as on a screen, and how much they cover, a byte each
+StructuredBuffer<uint> Glass;         // the same, only to look at
+StructuredBuffer<float4> Soft, Core;
+RWStructuredBuffer<float4> Softer;
+RWStructuredBuffer<uint> Sheet;       // the finished picture, four bytes in each
+
+float3 ToLight(float3 c) { return c <= 0.04045 ? c / 12.92 : pow(abs((c + 0.055) / 1.055), 2.4); }
+float3 ToScreen(float3 l) { return l <= 0.0031308 ? l * 12.92 : 1.055 * pow(abs(l), 1.0 / 2.4) - 0.055; }
+
+// ---- adding ----
+
+[numthreads(8, 8, 1)]
+void Clear(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x < W && id.y < H) Sums[id.y * W + id.x] = 0.0;
+}
+
+[numthreads(8, 8, 1)]
+void Add(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= W || id.y >= H) return;
+    uint x = Turn * (W + H) + id.x, y = Turn * (W + H) + W + id.y, to = id.y * W + id.x;
+    float3 c = Picture.Load(int3(At[x], At[y], 0)).rgb; float w = Weight[y] * Weight[x];
+    // The picture may hold numbers that are none. One of them would spoil the whole pixel.
+    c = (asuint(c) & 0x7fffffffu) > 0x7f800000u ? 0.0 : saturate(c);
+    Sums[to] += float4(c * w, w);
+}
+
+// ---- instruments ----
+
+// The picture arrives as light, and the bytes in it are needed as they were.
+uint3 Bytes(uint2 at) { return uint3(ToScreen(saturate(Picture.Load(int3(at, 0)).rgb)) * 255.0 + 0.5); }
+uint3 Unpack(uint c) { return uint3(c & 255u, (c >> 8) & 255u, (c >> 16) & 255u); }
+uint InkAt(uint2 at) { return (Flipped != 0 ? InH - 1 - at.y : at.y) * InW + at.x; }
+
+[numthreads(8, 8, 1)]
+void InkOnBlack(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= InW || id.y >= InH) return;
+    uint3 c = Bytes(id.xy); Ink[InkAt(id.xy)] = c.r | c.g << 8 | c.b << 16;
+}
+
+// Darkroom.Layer
+[numthreads(8, 8, 1)]
+void InkOnWhite(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= InW || id.y >= InH) return;
+    uint at = InkAt(id.xy), was = Ink[at]; uint3 black = Unpack(was); float3 more = ToLight(Bytes(id.xy) / 255.0) - ToLight(black / 255.0);
+    float solid = 1.0 - saturate((more.r + more.g + more.b) / 3.0); uint a = uint(solid * 255.0 + 0.5);
+    // Lines that only add light cover nothing, but they are there.
+    if (a == 0 && (black.r | black.g | black.b) > 2) a = 1;
+    Ink[at] = was | a << 24;
+}
+
+// Darkroom.Cover
+float3 Cover(float3 c, uint x, uint oy)
+{
+    float2 at = float2(Left, Bottom) + (float2(x, oy) + 0.5) * Pitch - 0.5; int2 last = int2(InW, InH) - 1, a = clamp(int2(at), 0, last), b = min(a + 1, last);
+    uint i = Glass[a.y * InW + a.x], j = Glass[a.y * InW + b.x], k = Glass[b.y * InW + a.x], l = Glass[b.y * InW + b.x];
+    [branch] if (((i | j | k | l) >> 24) != 0)
+    {
+        float2 f = saturate(at - a); float4 q = float4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
+        float solid = dot(float4(i >> 24, j >> 24, k >> 24, l >> 24), q) / 255.0;
+        float3 own = ToLight(Unpack(i) / 255.0) * q.x + ToLight(Unpack(j) / 255.0) * q.y + ToLight(Unpack(k) / 255.0) * q.z + ToLight(Unpack(l) / 255.0) * q.w;
+        c = ToScreen(min(1.0, ToLight(c) * (1.0 - solid) + own));
+    }
+    return c;
+}
+
+// ---- glow ----
+
+float3 Mean(float4 s) { return s.rgb * (1.0 / max(s.w, 1e-9)); }
+
+// An eighth of the size, and only what is very bright.
+[numthreads(8, 8, 1)]
+void Shrink(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= SoftW || id.y >= SoftH) return;
+    float3 c = 0.0; float n = 0.0; uint x1 = min(W, id.x * 8 + 8), y1 = min(H, id.y * 8 + 8);
+    [loop] for (uint y = id.y * 8; y < y1; y += 2) [loop] for (uint x = id.x * 8; x < x1; x += 2) { c += Mean(Added[y * W + x]); n += 1.0; }
+    c /= max(n, 1.0); float top = max(c.r, max(c.g, c.b)), keep = min(1.0, max(0.0, top - 0.55) / max(0.001, top) * 1.6);
+    Softer[id.y * SoftW + id.x] = float4(c * keep, 0.0);
+}
+
+// A plain average along a row or a column. Beyond the edge the last one counts again.
+[numthreads(8, 8, 1)]
+void Smear(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= SoftW || id.y >= SoftH) return;
+    int r = int(Reach); int2 last = int2(SoftW, SoftH) - 1, way = Upward != 0 ? int2(0, 1) : int2(1, 0); float3 s = 0.0;
+    [loop] for (int i = -r; i <= r; i++) { int2 at = clamp(int2(id.xy) + way * i, 0, last); s += Soft[at.y * int(SoftW) + at.x].rgb; }
+    Softer[id.y * SoftW + id.x] = float4(s / float(2 * r + 1), 0.0);
+}
+
+// A small one for the core and a wide one for the shine around it.
+[numthreads(8, 8, 1)]
+void Join(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= SoftW || id.y >= SoftH) return;
+    uint at = id.y * SoftW + id.x; Softer[at] = Core[at] * 0.45 + Soft[at] * 0.9;
+}
+
+float3 Glow(uint x, uint oy)
+{
+    float2 g = (float2(x, oy) + 0.5) / 8.0 - 0.5; int2 last = int2(SoftW, SoftH) - 1, a = clamp(int2(floor(g)), 0, last), b = min(a + 1, last); float2 f = saturate(g - a); int wide = int(SoftW);
+    return lerp(lerp(Soft[a.y * wide + a.x].rgb, Soft[a.y * wide + b.x].rgb, f.x), lerp(Soft[b.y * wide + a.x].rgb, Soft[b.y * wide + b.x].rgb, f.x), f.y);
+}
+
+// ---- finishing ----
+
+float Tone(float l)
+{
+    float at = sqrt(saturate(l)) * Fine; uint i = min(uint(at), Fine); return Curve[i] + (Curve[i + 1] - Curve[i]) * (at - i);
+}
+
+// Numbers from 0 to 1 without any order in them, always the same ones for a pixel of a picture.
+float2 Chance(uint x, uint y)
+{
+    uint3 v = uint3(x, y, Seed) * 1664525u + 1013904223u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v ^= v >> 16; v.x += v.y * v.z; v.y += v.z * v.x;
+    return float2(v.xy >> 16) / 65535.0;
+}
+
+// Each call makes four pixels in two rows: two numbers of brightness and one of color. Afterwards the sums are empty.
+[numthreads(8, 8, 1)]
+void Finish(uint3 id : SV_DispatchThreadID)
+{
+    uint quarter = W >> 2; if (id.x >= quarter || id.y >= H >> 1) return;
+    float4 tint = 0.0;   // blue and red of the two pixels on the left, then on the right
+    [loop] for (uint k = 0; k < 2; k++)
+    {
+        uint y = id.y * 2 + k, oy = H - 1 - y, four = 0; float dy = (y + 0.5) / H * 2.0 - 1.0; bool shown = y >= Bar && y < H - Bar;
+        [loop] for (uint i = 0; i < 4; i++)
+        {
+            uint x = id.x * 4 + i, at = oy * W + x, v = 16; float4 s = Sums[at]; Sums[at] = 0.0;
+            [branch] if (shown)
+            {
+                float3 c = Mean(s);
+                [branch] if (Shine > 0.0) c += Glow(x, oy) * Shine;
+                c *= Gain.rgb;
+                float dx = (x + 0.5) / W * 2.0 - 1.0, away = (dx * dx + dy * dy) * 0.5; c *= 1.0 - Corners * 0.85 * away * away;
+                float l = c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722; if (Tinge != 1.0) c = l + (c - l) * Tinge;
+                // Cool shadows and warm lights, as most films have them.
+                if (Cinema != 0) { float t = l / (l + 0.18), cold = 1.0 - t; c.r *= 1.0 - 0.10 * cold + 0.05 * t; c.b *= 1.0 + 0.12 * cold - 0.07 * t; }
+                c = float3(Tone(c.r), Tone(c.g), Tone(c.b));
+                [branch] if (Glazed != 0) c = Cover(c, x, oy);
+                c *= Bright;
+                l = c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722; float2 hue = float2((c.b - l) / 1.8556, (c.r - l) / 1.5748); tint += i < 2 ? float4(hue, 0.0, 0.0) : float4(0.0, 0.0, hue);
+                // The least bit of noise also hides steps in the sky.
+                float2 luck = Chance(x, y); float noise = luck.x - 0.5, mid = 1.0 - (2.0 * l - 1.0) * (2.0 * l - 1.0) * 0.6; l += (noise + luck.y - 0.5) * Grain * mid * Bright;
+                v = uint(clamp(16.0 + 219.0 * l + 0.5 + noise * 0.8, 16.0, 235.0));
+            }
+            four |= v << (8 * i);
+        }
+        Sheet[y * quarter + id.x] = four;
+    }
+    uint4 uv = uint4(clamp(128.0 + 224.0 * tint * 0.25 + 0.5, 16.0, 240.0));
+    Sheet[H * quarter + id.y * quarter + id.x] = uv.x | uv.y << 8 | uv.z << 16 | uv.w << 24;
+}

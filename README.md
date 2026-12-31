@@ -214,7 +214,7 @@ A cinematic is a small file that needs its recording to play. To share one, send
 2. Choose the size, frame rate, quality and look. Under "Only in videos" are the effects that normal replays don't have: realistic vapor, Mach cones, smoke and flames, and sharper textures.
 3. Choose a folder if you like. Otherwise, videos are saved in `Debrief Replays/Videos`.
 4. To render just part of the film, use "Only a part".
-5. Check the time estimate at the bottom right. It is a rough guess that gets better with every video you make, and heavy smoke can make a render take much longer.
+5. Check the time estimate at the bottom right. "Measure" renders short trials all over the film and then says between which times the render will most likely take. Without it, the time comes from the videos made on your computer so far. A film that takes longer than about four minutes is measured by itself when you start it.
 6. Press "Start rendering" and leave the game open. Debrief first records the sound at normal speed, which you won't hear, and then renders the film frame by frame. "Stop" cancels the render. A long video that was stopped or crashed can be continued from its last save.
 
 ## Known gaps in 0.18.3
@@ -278,11 +278,12 @@ A cinematic is a small file that needs its recording to play. To share one, send
 **Settings**
 - After the first start, you'll find all settings in `BepInEx/config/debrief.replay.cfg`. The brightness of the cabin lamp, for example, is `CabinLight`.
 - Cloud quality follows the game's own graphics settings.
+- Videos are drawn, put together and encoded by the graphics card. When it cannot do a part of that, the processor does it, which is slower, and the log says why. `GraphicsCard = false` in the settings file leaves all of it but the drawing to the processor.
 
 The game also has its own Tacview recorder, which you can find in its settings. It makes files for the real Tacview and has nothing to do with this mod.
 
 ## Building it from source
-Install the .NET 8 SDK, run `./fetch-libs.sh` once, then run `dotnet build Debrief.csproj -c Release`. To run the tests, use `dotnet run --project tests -c Release`. Most of the code that talks to the game is in `src/Mod/GameBridge.cs`.
+Install the .NET 8 SDK, run `./fetch-libs.sh` once, then run `dotnet build Debrief.csproj -c Release`. The shaders are packed already, in `src/Shaders`. After changing one in `shaders/Assets`, run `./build-shaders.sh`, which needs the game's version of Unity (6000.3.28f1). To run the tests, use `dotnet run --project tests -c Release`. Most of the code that talks to the game is in `src/Mod/GameBridge.cs`.
 
 ## Credits
 - **Breathing sounds:** the breaths and the background noise inside the mask were cut and stitched together by AI from real, declassified military recordings in the public record.

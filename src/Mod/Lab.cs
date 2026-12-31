@@ -22,7 +22,7 @@ namespace Debrief
     /// </summary>
     internal sealed class Lab
     {
-        private struct Raw { public byte[] Bytes; public int Kind; public long Picture; public int Pass; public float Bright; }   // kind: 0 a pass, 1 the instruments on black, 2 on white, 3 a pass that is only counted
+        private struct Raw { public byte[] Bytes; public int Kind; public long Picture; public int Pass; public float Bright; }   // kind: 0 a pass, 1 the instruments on black, 2 on white, 3 a picture that the graphics card has finished
         private readonly Darkroom room; private readonly Pieces file; private readonly Grade grade; private readonly long pictures;
         private readonly SortedDictionary<long, Raw> early = new SortedDictionary<long, Raw>(); private readonly BlockingCollection<(long No, Raw Of)> inbox = new BlockingCollection<(long, Raw)>(); private readonly ConcurrentBag<byte[]> spare = new ConcurrentBag<byte[]>(); private readonly Thread thread;
         private long next, given; private volatile string error; private volatile bool over; private byte[] black, white; private long done; private int waiting; private volatile bool flipOver;
@@ -42,6 +42,10 @@ namespace Debrief
         public long Number() => given++;
         public void Pass(long no, byte[] bytes, long picture, int pass, float bright) => Give(no, new Raw { Bytes = bytes, Picture = picture, Pass = pass, Bright = bright });
         public void Glass(long no, byte[] bytes, bool onWhite) => Give(no, new Raw { Bytes = bytes, Kind = onWhite ? 2 : 1 });
+        /// <summary>A picture that came finished from the graphics card. It only has to go into the file, in the order of the numbers.</summary>
+        public void Ready(long no, byte[] nv12, long picture) => Give(no, new Raw { Bytes = nv12, Kind = 3, Picture = picture });
+        /// <summary>Room for a finished picture. It is used again once the picture is in the file.</summary>
+        public byte[] Paper() => file.Sheet();
         private void Give(long no, Raw r) { Interlocked.Increment(ref waiting); try { inbox.Add((no, r)); } catch (InvalidOperationException) { } }
         public void Stop() { if (!inbox.IsAddingCompleted) inbox.CompleteAdding(); }
 
@@ -60,10 +64,11 @@ namespace Debrief
 
         private void Work(Raw r)
         {
-            if (r.Kind == 1) { black = r.Bytes; return; } if (r.Kind == 2) { white = r.Bytes; return; }
-            room.Add(r.Bytes, r.Pass); spare.Add(r.Bytes); if (r.Pass < room.Passes - 1) return;
+            long since = Bench.Now; if (r.Kind == 1) { black = r.Bytes; return; } if (r.Kind == 2) { white = r.Bytes; return; }
+            if (r.Kind == 3) { file.Picture(r.Bytes); Bench.Beside(Bench.Stage.Handing, since); Interlocked.Increment(ref done); return; }
+            room.Add(r.Bytes, r.Pass); Bench.Beside(Bench.Stage.Adding, since); spare.Add(r.Bytes); if (r.Pass < room.Passes - 1) return;
             byte[] glass = null; if (black != null && white != null) { if (Darkroom.Layer(black, white)) glass = black; if (glass != null && flipOver) Flip(glass, room.InW * 4); }
-            var sheet = file.Sheet(); room.Finish(sheet, grade, r.Picture, glass, r.Bright); file.Picture(sheet); if (black != null) spare.Add(black); if (white != null) spare.Add(white); black = white = null; Interlocked.Increment(ref done);
+            var sheet = file.Sheet(); since = Bench.Now; room.Finish(sheet, grade, r.Picture, glass, r.Bright); Bench.Beside(Bench.Stage.Finishing, since); since = Bench.Now; file.Picture(sheet); Bench.Beside(Bench.Stage.Handing, since); if (black != null) spare.Add(black); if (white != null) spare.Add(white); black = white = null; Interlocked.Increment(ref done);
         }
 
         private static void Flip(byte[] b, int line) { var t = new byte[line]; for (int a = 0, z = b.Length - line; a < z; a += line, z -= line) { Buffer.BlockCopy(b, a, t, 0, line); Buffer.BlockCopy(b, z, b, a, line); Buffer.BlockCopy(t, 0, b, z, line); } }

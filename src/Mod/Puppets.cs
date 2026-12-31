@@ -52,7 +52,7 @@ namespace Debrief
         /// <summary>Gets the pilots ready who leave their aircraft in this recording.</summary>
         public void Prepare(Recording rec)
         {
-            try { pilots = new Pilots(rec, this); if (pilots.Count > 0) Plugin.Log.LogInfo("Pilots outside their aircraft: " + pilots.Count + "."); }
+            try { pilots = new Pilots(rec, this); var place = GameObject.Find("Debrief pilots"); sky = place != null ? place.transform : null; if (pilots.Count > 0) Plugin.Log.LogInfo("Pilots outside their aircraft: " + pilots.Count + "."); }
             catch (System.Exception e) { pilots = null; Plugin.Log.LogWarning("Pilots show without parachutes: " + e); }
             try { freight = new Freight(rec, this); if (freight.Count > 0) Plugin.Log.LogInfo("Cargo that leaves transport aircraft: " + freight.Count + ", by parachute " + freight.Airborne + "."); }
             catch (System.Exception e) { freight = null; Plugin.Log.LogWarning("Holds stay empty: " + e); }
@@ -119,7 +119,7 @@ namespace Debrief
         public void Show(Recording rec, float t, Vector3 origin, Vector3 eye, bool film)
         {
             float started = Time.realtimeSinceStartup;
-            bool shifted = origin != lastOrigin; lastOrigin = origin; frame++;
+            bool shifted = origin != lastOrigin; lastOrigin = origin; frame++; riding = 0; shownAt = t;
             // When the game slides its world along, it pushes this folder away as well, after a while by tens of kilometres. What is in it is then only
             // placed to within some millimetres, a little different in every frame, and a camera inside the cabin sees that as a tremble.
             if (root.transform.position != Vector3.zero) { root.transform.position = Vector3.zero; shifted = true; }
@@ -152,13 +152,61 @@ namespace Debrief
                 Vector3 at = U.V(p.Pos); var turn = U.Q(p.Rot); float far = U.Looks(at + origin - eye);
                 // Most ground units stand still. Moving hundreds of models to where they already are costs a lot, so that is skipped.
                 bool still = !shifted && parked.TryGetValue(track, out var was) && was.Key == at && was.Value == turn;
-                if (!still) { g.transform.SetPositionAndRotation(at + origin, turn); parked[track] = new KeyValuePair<Vector3, Quaternion>(at, turn); }
+                if (!still) { g.transform.SetPositionAndRotation(at + origin, turn); parked[track] = new KeyValuePair<Vector3, Quaternion>(at, turn); if (Rides) Join(track, g, at + origin, turn, p.Vel, at + origin - eye, far); }
                 // Flaps and wheels cannot be seen from far away, so those are kept up to date less often.
                 if (rig != null && (far < 1.6e7f || (track.Index + frame) % 8 == 0 || track.Pieces.Count > 0)) rig.Pose(track, t, origin);
             }
             if (pilots != null) try { pilots.Show(t, origin, eye); } catch (System.Exception e) { pilots.Destroy(); pilots = null; Plugin.Log.LogWarning("Pilots are off for this replay: " + e); }
             if (freight != null) try { freight.Show(t, origin, eye); } catch (System.Exception e) { freight.Destroy(); freight = null; Plugin.Log.LogWarning("Cargo in holds and parachutes are off for this replay: " + e); }
         }
+
+        // ---- several passes of a video in one frame ----
+
+        /// <summary>Whether units have to go on between the passes of this frame.</summary>
+        public bool Rides;
+        private sealed class Flame { public ParticleSystem System; public ParticleSystem.Particle[] Still = new ParticleSystem.Particle[0], Moved; public int Count; }
+        private struct Rider { public Track Of; public Transform Body; public Vector3 At; public Quaternion Back; public Flame[] Flames; }
+        private readonly List<Rider> riders = new List<Rider>(); private int riding; private float shownAt; private Transform sky;
+        private readonly Dictionary<Track, Flame[]> flames = new Dictionary<Track, Flame[]>(); private readonly HashSet<Track> limber = new HashSet<Track>(); private readonly List<SkinnedMeshRenderer> skins = new List<SkinnedMeshRenderer>();
+
+        /// <summary>Whether it would be seen that something stands still for half a thousandth of a second. Less than a tenth of a point of the picture is not worth it.</summary>
+        /// <param name="looks">How far away it looks, squared, and <paramref name="fast"/> its speed, squared.</param>
+        public static bool Matters(Vector3 way, float looks, float fast) => looks < 144f * fast && (looks < 90000f || Vector3.Dot(way, U.Sight) > (U.Edge - 0.1f) * way.magnitude);
+
+        /// <summary>Notes a unit that goes on from pass to pass.</summary>
+        private void Join(Track track, GameObject g, Vector3 at, Quaternion turn, Vec3 speed, Vector3 way, float looks)
+        {
+            float fast = Vec3.Dot(speed, speed); if (fast < 1f || !Matters(way, looks, fast)) return;
+            // It will not be where this frame puts it, so the next one has to place it again even if it has stopped by then.
+            parked.Remove(track); flames.TryGetValue(track, out var own); if (own != null) foreach (var f in own) f.Count = -1;
+            var r = new Rider { Of = track, Body = g.transform, At = at, Back = Quaternion.Inverse(turn), Flames = own }; if (riding < riders.Count) riders[riding] = r; else riders.Add(r); riding++;
+            // Unity bends the skin of pilots only once for each frame, unless it is told that they move in between.
+            if (limber.Add(track)) foreach (var s in g.GetComponentsInChildren<SkinnedMeshRenderer>(true)) if (!s.forceMatrixRecalculationPerRender) { s.forceMatrixRecalculationPerRender = true; skins.Add(s); }
+        }
+
+        /// <summary>Between passes that are drawn in the same frame: moves on every unit that is near enough, stiff as it is, with the flames of its engines.</summary>
+        /// <param name="of">Who the camera follows.</param>
+        public void Ride(float t, Vector3 origin, Track of)
+        {
+            for (int i = 0; i < riding; i++)
+            {
+                var r = riders[i]; if (r.Body == null || !r.Of.ExistsAt(t)) continue; var p = r.Of.At(t); var at = U.V(p.Pos) + origin; var turn = U.Q(p.Rot); r.Body.SetPositionAndRotation(at, turn);
+                if (r.Flames != null) foreach (var f in r.Flames) Carry(f, r.At, at, turn * r.Back);
+            }
+            // Someone who has just been thrown out of an aircraft is still as fast as that. Only one of them can be in the middle of the picture.
+            if (sky != null && pilots != null && of != null && pilots.Has(of)) sky.position = origin + (of.ExistsAt(t) ? U.V(of.At(t).Pos - of.At(shownAt).Pos) : Vector3.zero);
+        }
+
+        private static void Carry(Flame f, Vector3 from, Vector3 to, Quaternion by)
+        {
+            if (f.System == null || !f.System.gameObject.activeSelf) return;
+            if (f.Count < 0) { int most = f.System.particleCount; if (f.Still.Length < most) { f.Still = new ParticleSystem.Particle[most + 32]; f.Moved = new ParticleSystem.Particle[most + 32]; } f.Count = most > 0 ? f.System.GetParticles(f.Still) : 0; }
+            if (f.Count == 0) return; for (int i = 0; i < f.Count; i++) { var q = f.Still[i]; q.position = to + by * (q.position - from); q.velocity = by * q.velocity; f.Moved[i] = q; }
+            f.System.SetParticles(f.Moved, f.Count); f.System.Simulate(0f, false, false, false);
+        }
+
+        /// <summary>The video is done.</summary>
+        public void Rest() { Rides = false; riding = 0; riders.Clear(); foreach (var s in skins) if (s != null) s.forceMatrixRecalculationPerRender = false; skins.Clear(); limber.Clear(); }
 
         private List<Track> awaited; private float nextMade; private readonly HashSet<string> keys = new HashSet<string>();
         /// <summary>Makes one model that will be needed soon. The first of each kind takes longest, so all of those come first.</summary>
@@ -228,7 +276,12 @@ namespace Debrief
             if (template != null)
             {
                 g = Object.Instantiate(template, root.transform);
-                if (rigs.TryGetValue(key, out var rig) && (track.IsFlyer || track.Kind == UnitKind.Missile || track.Pieces.Count > 0 || rig.HasWheels && track.Samples.Count > 2 || rig.HasTurrets)) moving[track] = rig.For(template.transform, g.transform, air, track);
+                if (rigs.TryGetValue(key, out var rig) && (track.IsFlyer || track.Kind == UnitKind.Missile || track.Pieces.Count > 0 || rig.HasWheels && track.Samples.Count > 2 || rig.HasTurrets))
+                {
+                    // Flames and hot air that belong to the aircraft are taken out of it as well. They have to be known when it moves on without them.
+                    var fixedTo = System.Array.FindAll(g.GetComponentsInChildren<ParticleSystem>(true), p => p.main.simulationSpace == ParticleSystemSimulationSpace.Local && !p.trails.enabled); moving[track] = rig.For(template.transform, g.transform, air, track);
+                    fixedTo = System.Array.FindAll(fixedTo, p => p != null && p.transform.parent == air); if (fixedTo.Length > 0) flames[track] = System.Array.ConvertAll(fixedTo, p => new Flame { System = p });
+                }
             }
             else { g = StandIn(track); StandIns++; }
             g.name = "Replay " + track.Label;

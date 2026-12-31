@@ -58,6 +58,13 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 
 ## Versions
 
+### Unreleased
+- **Videos are made several times faster**, and look the same. The graphics card used to wait for the processor most of the time. Now it does nearly all of the work: it puts the pictures together, paints smoke, flames, vapor and Mach cones, and encodes the video.
+- In the higher qualities several passes of a picture are drawn each time the game's world is brought up to date, instead of one. The camera and everything that flies near it are still at the exact moment of each pass.
+- **The time a video takes is measured.** "Measure" in the Render window tries the film out at up to 12 places and says between which times it will most likely be. Longer films are measured by themselves before they begin. While rendering, the time that is left goes by what the pictures really take.
+- "GraphicsCard" in the settings file, under Render, turns the new way off.
+- The log says at the end of a video how much time each part of the work took.
+
 ### 0.18.3
 - Two breaths now play in medium turns instead of calm flight, raised to the loudness of the other medium ones.
 
