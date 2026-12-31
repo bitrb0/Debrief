@@ -1,6 +1,8 @@
 # Debrief 0.17.0
 
-> **AI-assisted project.** Debrief's code and documentation are written with the help of AI: Claude, by Anthropic, writes them from a player's ideas, flight tests and feedback.
+## This mod is 100% AI
+
+Everything we made here was made by AI: the replay system, the cameras, the editor, the video renderer, the smoke and vapor, the interface, the code, even this page. A human decided what a replay mode should be, flew it and complained until it was right. The one exception is the pilot's breathing: those are real recordings, see [Credits](#credits). If that bothers you, feel free to cry about it. Everyone else: have fun.
 
 An in-game replay mode for Nuclear Option with two modes: **Cinematic** (a clean picture with film cameras) and **Tactical** (labels, numbers and lists).
 
@@ -147,4 +149,8 @@ The game also has its own Tacview recorder, in its settings. It makes files for 
 Install the .NET 8 SDK, run `./fetch-libs.sh` once, then `dotnet build Debrief.csproj -c Release`.
 Tests: `dotnet run --project tests -c Release`. Everything it knows about the game is in `src/Mod/GameBridge.cs`.
 
-The first list of game class names came from the documentation and source of Nuclear Replay by Talamander (0BSD licence). No code was copied.
+## Credits
+- **Breathing sounds:** cut and stitched together by AI from real, declassified military recordings in the public record.
+- **Nuclear Replay** by Talamander (0BSD licence): the first list of game class names came from its [documentation and source](https://github.com/Talamander/nuclear-replay). No code was copied.
+- **Nuclear Option:** the aircraft, the world and most of the sounds you see and hear in a replay are the game's own.
+- **AI:** Claude, by Anthropic.
