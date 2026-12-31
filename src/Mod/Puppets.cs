@@ -291,7 +291,8 @@ namespace Debrief
                     foreach (var r in GameBridge.RenderersNamed(g, "exteriorRenderers")) r.enabled = true;
                     foreach (var kv in GameBridge.Paint(g, track.ModelKey, track.Side)) kv.Key.sharedMaterial = kv.Value;
                 }
-                rig = Rig.Of(g, track.IsFlyer ? GameBridge.Arm(g, track.Loadout) : new List<GameObject>(), track.IsFlyer || track.Kind == UnitKind.Missile, track.Kind == UnitKind.Vehicle);
+                var arms = track.IsFlyer ? GameBridge.Arm(g, track.Loadout) : new List<GameObject>(); if (track.IsFlyer) try { GameBridge.PaintMounts(g, track.ModelKey, track.Side); } catch (System.Exception e) { Plugin.Log.LogWarning("The pods of " + track.ModelKey + " keep their plain color: " + e.Message); }
+                rig = Rig.Of(g, arms, track.IsFlyer || track.Kind == UnitKind.Missile, track.Kind == UnitKind.Vehicle);
                 bool deck = decks.Contains(track.ModelKey); Shell.Strip(g, null, c => deck && c is Collider col && !col.isTrigger); Shell.Quiet(g);
                 if (deck) { var body = g.AddComponent<Rigidbody>(); body.isKinematic = true; body.useGravity = false; body.interpolation = RigidbodyInterpolation.None; }
                 g.transform.localPosition = Vector3.zero; g.transform.localRotation = Quaternion.identity;
@@ -302,6 +303,7 @@ namespace Debrief
         }
 
         /// <summary>The fallback: only the plain shapes, copied one by one.</summary>
+        private static float Across(LODGroup g) => g.size * Mathf.Abs(g.transform.lossyScale.x);
         private GameObject Copy(GameObject model)
         {
             var map = new Dictionary<Transform, Transform>();
@@ -320,7 +322,8 @@ namespace Debrief
                 Style(skin, c, renderers);
             }
             if (renderers.Count == 0) { Object.Destroy(top.gameObject); return null; }
-            foreach (var group in model.GetComponentsInChildren<LODGroup>(true))
+            var groups = model.GetComponentsInChildren<LODGroup>(true); float widest = 0f; foreach (var group in groups) widest = Mathf.Max(widest, Across(group));
+            foreach (var group in groups)
             {
                 if (!map.TryGetValue(group.transform, out var at)) continue;
                 var lods = group.GetLODs();
@@ -330,9 +333,17 @@ namespace Debrief
                     foreach (var r in lods[i].renderers) if (r != null && renderers.TryGetValue(r, out var c)) list.Add(c);
                     lods[i].renderers = list.ToArray();
                 }
+                // The game leaves out what is tiny in the picture. In the replay a long lens looks at things that far away, and while it zooms, an aircraft would blink
+                // away and come back. So its coarsest version stays, however small. Going from one version to the next happens at once, because a slow fade shows neither.
+                if (lods.Length > 0 && Across(group) >= widest * 0.4f)
+                {
+                    int last = lods.Length - 1; while (last > 0 && lods[last].renderers.Length == 0) last--; float before = last > 0 ? lods[last - 1].screenRelativeTransitionHeight : 1f;
+                    System.Array.Resize(ref lods, last + 1); lods[last].screenRelativeTransitionHeight = Mathf.Min(before * 0.5f, 0.00001f);
+                }
+                for (int i = 0; i < lods.Length; i++) lods[i].fadeTransitionWidth = 0f;
                 var copy = at.gameObject.AddComponent<LODGroup>();
                 copy.SetLODs(lods);
-                copy.size = group.size; copy.localReferencePoint = group.localReferencePoint; copy.fadeMode = group.fadeMode;
+                copy.size = group.size; copy.localReferencePoint = group.localReferencePoint; copy.fadeMode = LODFadeMode.None; copy.animateCrossFading = false;
             }
             top.localPosition = Vector3.zero; top.localRotation = Quaternion.identity;
             top.gameObject.SetActive(true);

@@ -26,11 +26,11 @@ namespace Debrief
         public static string FolderOf(string file) => Path.Combine(Path.GetDirectoryName(file), Path.GetFileNameWithoutExtension(file) + ".unfinished");
 
         /// <param name="from">The first picture that is still missing.</param>
-        public Pieces(string file, int width, int height, int fps, long bits, long pictures, long from, Edit edit)
+        public Pieces(string file, int width, int height, int fps, long bits, long pictures, long from, Edit edit, double start, double length)
         {
             this.file = file; folder = FolderOf(file); this.width = width; this.height = height; this.fps = fps; this.bits = bits; this.pictures = pictures; done = from; Directory.CreateDirectory(folder); if (from > 0) { names = Finished(folder).ToArray(); return; }
             // Whatever lies there from before has no complete piece, or this would go on from it.
-            edit.Save(Path.Combine(folder, Sheet0)); File.WriteAllLines(Path.Combine(folder, Notes), new[] { "This folder belongs to a video that Debrief has not finished. In the game, press Render for the same cinematic to continue it.", "file\t" + file, "pictures\t" + pictures.ToString(CultureInfo.InvariantCulture) }.Concat(Look.Select(s => "set\t" + s.Definition.Key + "\t" + s.GetSerializedValue())));
+            edit.Save(Path.Combine(folder, Sheet0)); File.WriteAllLines(Path.Combine(folder, Notes), new[] { "This folder belongs to a video that Debrief has not finished. In the game, press Render for the same cinematic to continue it.", "file\t" + file, "pictures\t" + pictures.ToString(CultureInfo.InvariantCulture), "part\t" + start.ToString("R", CultureInfo.InvariantCulture) + "\t" + length.ToString("R", CultureInfo.InvariantCulture) }.Concat(Look.Select(s => "set\t" + s.Definition.Key + "\t" + s.GetSerializedValue())));
         }
 
         public static bool HasSound(string file) => File.Exists(Path.Combine(FolderOf(file), SoundName));
@@ -85,7 +85,7 @@ namespace Debrief
         /// <summary>A video that was not finished, and can be.</summary>
         internal sealed class Rest
         {
-            public string Folder, File; public Edit Edit; public long Done, Pictures; public DateTime When; public readonly List<(string Key, string Value)> Set = new List<(string, string)>(); public string Sheet => Path.Combine(Folder, Sheet0);
+            public string Folder, File; public Edit Edit; public long Done, Pictures; public double Start, Length; public DateTime When; public readonly List<(string Key, string Value)> Set = new List<(string, string)>(); public string Sheet => Path.Combine(Folder, Sheet0);
             public void Apply() { foreach (var (key, value) in Set) { var s = Look.FirstOrDefault(x => x.Definition.Key == key); if (s != null) s.SetSerializedValue(value); } }
             public bool Is(Edit e) { string[] Plain(Edit x) => x.Write().Where(l => !l.StartsWith("made with\t", StringComparison.Ordinal) && !l.StartsWith("name\t", StringComparison.Ordinal)).ToArray(); return Plain(e).SequenceEqual(Plain(Edit)); }
         }
@@ -97,7 +97,7 @@ namespace Debrief
             foreach (var f in folders) try
             {
                 string sheet = Path.Combine(f, Sheet0), notes = Path.Combine(f, Notes); if (!File.Exists(sheet) || !File.Exists(notes)) continue; var r = new Rest { Folder = f, Edit = Edit.Load(sheet), When = Directory.GetLastWriteTime(f) }; if (!r.Is(of) && !(r.Edit.Name == of.Name && r.Edit.Print == of.Print)) continue;
-                foreach (var line in File.ReadAllLines(notes)) { var p = line.Split('\t'); if (p.Length > 1 && p[0] == "pictures") long.TryParse(p[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out r.Pictures); else if (p.Length > 2 && p[0] == "set") r.Set.Add((p[1], p[2])); }
+                foreach (var line in File.ReadAllLines(notes)) { var p = line.Split('\t'); if (p.Length > 1 && p[0] == "pictures") long.TryParse(p[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out r.Pictures); else if (p.Length > 2 && p[0] == "part") { double.TryParse(p[1], NumberStyles.Float, CultureInfo.InvariantCulture, out r.Start); double.TryParse(p[2], NumberStyles.Float, CultureInfo.InvariantCulture, out r.Length); } else if (p.Length > 2 && p[0] == "set") r.Set.Add((p[1], p[2])); }
                 // The folder may have been moved or renamed since.
                 string name = Path.GetFileName(f); r.File = Path.Combine(where, name.Substring(0, name.Length - ".unfinished".Length) + ".mp4"); foreach (var piece in Finished(f)) { int n = Joiner.Pictures(piece); if (n == 0) throw new InvalidDataException(Path.GetFileName(piece) + " cannot be read."); r.Done += n; } if (r.Done > 0 && r.Pictures >= r.Done && (best == null || r.When > best.When)) best = r;
             }

@@ -5,7 +5,9 @@ using System.Threading.Tasks;
 namespace Debrief.Core
 {
     /// <summary>One puff of smoke as the game has it.</summary>
-    public struct Puff { public Vec3 Pos, Color; public float Size, Alpha, Age, Lives, Left; public uint Seed; public Vec3 Long; public float Glow; /// <summary>How bright it burns, for a flame. 0 for smoke.</summary>
+    public struct Puff { public Vec3 Pos, Color; public float Size, Alpha, Age, Lives, Left; public uint Seed; public Vec3 Long; public float Glow; /// <summary>Smoke that wakes leave where it is.</summary>
+        public bool Still; /// <summary>How much of the sun the clouds above take away, 0 to 1.</summary>
+        public float Dim; /// <summary>How bright it burns, for a flame. 0 for smoke.</summary>
         public float Fire; /// <summary>A flame that is part of an explosion, not of a fire.</summary>
         public bool Ball; }
 
@@ -219,7 +221,7 @@ namespace Debrief.Core
                 var m = made[b] = new Mine();
                 for (int i = b * 64, end = Math.Min(Count, i + 64); i < end; i++)
                 {
-                    var p = Of[i]; int n = air.Passes(p.Pos, p.Size * 0.5f, p.Left, t, near); if (n == 0) { m.Put(p); continue; }
+                    var p = Of[i]; if (p.Still) { m.Put(p); continue; } int n = air.Passes(p.Pos, p.Size * 0.5f, p.Left, t, near); if (n == 0) { m.Put(p); continue; }
                     float half = 0f, first = float.MaxValue; bool own = true; for (int k = 0; k < n; k++) { half = Math.Max(half, near[k].Half); first = Math.Min(first, near[k].When); own &= near[k].Own; }
                     float since = t - Math.Max(first, p.Left), fine = Math.Max(0.075f * half, 0.14f * p.Size); float pieces = own ? 1f : Math.Max(5f, Math.Min(46f, (float)Math.Pow(p.Size / fine, 1.8) * 1.6f) * (0.25f + 0.75f * roomy)); if (p.Fire > 0f) pieces = 1f; int parts = (int)Math.Ceiling(pieces);
                     // Smoke that the wake only shoves aside a little stays as it is.
@@ -306,7 +308,7 @@ namespace Debrief.Core
             if (p.Fire > 0f) { Flame(p, dist, right, up, fog, haze, squares); return; }
             float half = p.Size * 0.62f, stage = Math.Min(1.999f, 2.1f * (float)Math.Pow(Math.Max(0f, Math.Min(1f, p.Age)), 0.85)), part = stage - (int)stage, near = Damp.Rise(0.15f, 1.1f, dist / Math.Max(0.3f, p.Size)), alpha = Math.Min(1f, p.Alpha) * near; int first = (int)stage, shape = (int)(p.Seed % Billow.Shapes); part = Damp.Rise(0.25f, 0.75f, part);
             // A few steps of shadow are painted. How bright each puff is in the end lies in between, so that none jumps from one step to the next.
-            float dark = Math.Max(0f, Math.Min(Billow.Levels - 1.001f, shade[order[n]] * (Billow.Levels - 1))); int level = (int)(dark + 0.5f), under = (int)dark; float bright = Math.Max(1e-4f, mean[level]);
+            float dark = Math.Max(0f, Math.Min(Billow.Levels - 1.001f, (1f - (1f - shade[order[n]]) * (1f - 0.6f * Of[order[n]].Dim)) * (Billow.Levels - 1))); int level = (int)(dark + 0.5f), under = (int)dark; float bright = Math.Max(1e-4f, mean[level]);
             float gone = 1f - (float)Math.Exp(haze < 0f ? -(haze * dist) * (haze * dist) : -haze * dist); var color = p.Color * ((1f - gone) * (mean[under] + (mean[under + 1] - mean[under]) * (dark - under)) / bright) + fog * (gone / bright) + fire * (p.Glow / bright);
             var longer = p.Long; float len = longer.Length; float lx = 0f, ly = 0f, much = 0f; if (len > 0f) { lx = Vec3.Dot(longer, right); ly = Vec3.Dot(longer, up); much = (float)Math.Sqrt(lx * lx + ly * ly); if (much > 1e-4f) { lx /= much; ly /= much; much = 0.5f * much / half; } else much = 0f; }
             

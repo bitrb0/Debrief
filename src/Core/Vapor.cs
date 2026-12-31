@@ -7,7 +7,8 @@ namespace Debrief.Core
     public sealed class Outline
     {
         /// <summary>From the root of the right wing to its tip: how far out, front edge, rear edge, height.</summary>
-        public float[] X, Front, Rear, Y; public float Length, Nose, Tail;
+        public float[] X, Front, Rear, Y; /// <summary>The lowest point of the aircraft there, or nothing when it is not known.</summary>
+        public float[] Under; public float Length, Nose, Tail;
 
         /// <summary>A swept wing of the usual kind, for when nothing better is known.</summary>
         public static Outline Usual(float length)
@@ -57,8 +58,8 @@ namespace Debrief.Core
             var points = new List<(float X, float Y)>(); for (int x = tip * 55 / 100; x <= tip * 93 / 100; x++) for (int y = n - 1; y >= 0; y--) if (ahead(x, y)) { points.Add((x * cell, (y + 1 - half) * cell)); break; }
             var slopes = new List<float>(); for (int i = 0; i < points.Count; i++) for (int j = i + 3; j < points.Count; j++) slopes.Add((points[j].Y - points[i].Y) / (points[j].X - points[i].X)); slopes.Sort(); float slope = slopes.Count > 0 ? Math.Max(-0.4f, Math.Min(0.4f, slopes[slopes.Count / 2])) : 0f;
             var bases = new List<float>(); foreach (var p in points) bases.Add(p.Y - slope * p.X); bases.Sort(); float level = bases.Count > 0 ? bases[bases.Count / 2] : 0f;
-            const int m = 24; var o = new Outline { X = new float[m], Front = new float[m], Rear = new float[m], Y = new float[m], Length = length, Nose = (high + 1 - half) * cell, Tail = (low - half) * cell };
-            for (int i = 0; i < m; i++) { float at = root + (tip - root) * i / (m - 1f); int x = Math.Min((int)at, tip - 1); float k = at - x; o.X[i] = (at + 0.5f) * cell; o.Front[i] = (F[x] + (F[x + 1] - F[x]) * k + 1 - half) * cell; o.Rear[i] = (R[x] + (R[x + 1] - R[x]) * k - half) * cell; o.Y[i] = level + slope * o.X[i]; }
+            const int m = 24; var o = new Outline { X = new float[m], Front = new float[m], Rear = new float[m], Y = new float[m], Under = new float[m], Length = length, Nose = (high + 1 - half) * cell, Tail = (low - half) * cell };
+            for (int i = 0; i < m; i++) { float at = root + (tip - root) * i / (m - 1f); int x = Math.Min((int)at, tip - 1); float k = at - x; o.X[i] = (at + 0.5f) * cell; o.Front[i] = (F[x] + (F[x + 1] - F[x]) * k + 1 - half) * cell; o.Rear[i] = (R[x] + (R[x + 1] - R[x]) * k - half) * cell; o.Y[i] = level + slope * o.X[i]; int b = 0; while (b < n && !ahead(x, b)) b++; o.Under[i] = b < n ? (b - half) * cell : o.Y[i] - 9f; }
             return o;
         }
 

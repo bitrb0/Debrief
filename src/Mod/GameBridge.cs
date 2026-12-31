@@ -93,7 +93,7 @@ namespace Debrief
             // What the voice in the cockpit goes by (0.9.3).
             Need("AoADisplay", "hornThreshold", "velocityThreshold", "stallHorn", "stallVoice"); Need("SpeedGauge", "overspeedVoice"); Need("GearIndicator", "raiseGearVoice", "lowerGearVoice"); Need("PhysicalFuelGauge", "warnThreshold", "lowFuelClip"); Need("AircraftParameters", "physicalHUDExtras", "takeoffSpeed", "aircraftName");
             Need("Turbojet", "criticalParts", "damageThreshold", "failureMessageAudio"); Need("TurbineEngine", "criticalParts", "criticalDamageThreshold", "failureMessageAudio"); Need("DuctedFan", "criticalParts", "criticalDamageThreshold", "failureMessageAudio"); Need("Turbofan", "criticalParts", "failureMessageAudio"); Need("PropFan", "part", "failureMessageAudio"); Need("RotorShaft", "failureMessageAudio");
-            Need("UnitPart", "mass"); Need("FuelTank", "fuelCapacity"); Need("Turbojet", "maxThrust"); Need("Turbofan", "staticThrust"); Need("JetNozzle", "IRMin", "IRMax", "afterburners"); Need("TurbineEngine", "maxPower", "IRMin", "IRMax"); Need("WeaponMount", "mass"); Need("StatusGauges", "irLevelGauge", "massValue", "twrValue");
+            Need("ColorableMount", "colorableRenderers", "skinnableRenderers"); Need("LiveryData", "Texture", "Glossiness", "Colors"); Need("WeaponManager", "liveryData"); Need("UnitPart", "mass"); Need("FuelTank", "fuelCapacity"); Need("Turbojet", "maxThrust"); Need("Turbofan", "staticThrust"); Need("JetNozzle", "IRMin", "IRMax", "afterburners"); Need("TurbineEngine", "maxPower", "IRMin", "IRMax"); Need("WeaponMount", "mass"); Need("StatusGauges", "irLevelGauge", "massValue", "twrValue");
             // Turrets, tracks, water that moves, and the game's own instruments (0.7.9).
             Need("Turret", "traverseAngle", "elevationAngle", "elevationTransform", "alignmentType", "traverseRate", "traverseRange", "elevationRate", "minElevation", "maxElevation"); Need("GroundVehicle", "tracks");
             Need("WeaponManager", "currentWeaponStation"); Need("WeaponStation", "WeaponInfo", "Ammo"); Need("WeaponInfo", "weaponIcon"); Need("FlareEjector", "ammo"); if (unit != null) Need("Aircraft", "GetFuelLevel");
@@ -769,6 +769,45 @@ namespace Debrief
                 for (int i = 0; i < ours.Count && i < theirs.Count; i++) if (ours[i] != null && theirs[i] != null) paint[ours[i]] = theirs[i].sharedMaterial;
             }
             return paint;
+        }
+
+        private static readonly Dictionary<(Material, Color, Texture), Material> coated = new Dictionary<(Material, Color, Texture), Material>();
+        /// <summary>
+        /// Pods and racks come in a plain green and get the main color of the aircraft they hang under, in the moment the game hangs them there. A look-alike does
+        /// not go through that, so its pods are painted here.
+        /// </summary>
+        /// <returns>How many pieces were painted.</returns>
+        public static int PaintMounts(GameObject model, string key, string side)
+        {
+            var plain = new List<Renderer>(); var clad = new List<Renderer>(); foreach (var m in Find(model, "ColorableMount")) { foreach (var o in List(m, "colorableRenderers")) if (o is Renderer r) plain.Add(r); foreach (var o in List(m, "skinnableRenderers")) if (o is Renderer r) clad.Add(r); }
+            if (plain.Count + clad.Count == 0) return 0; Texture skin = null; Color? color = null; float gloss = 0f; object worn = null; if (coated.Count > 400) coated.Clear();
+            foreach (var p in model.GetComponentsInChildren(part, true)) { foreach (var r in Painted(p)) { var m = r != null ? r.sharedMaterial : null; if (m == null || !m.HasProperty("_Livery") || m.GetTexture("_Livery") == null) continue; skin = m.GetTexture("_Livery"); if (m.HasProperty("_Glossiness")) gloss = m.GetFloat("_Glossiness"); break; } if (skin != null) break; }
+            foreach (var u in Units()) if (aircraft.IsAssignableFrom(u.GetType()) && !IsDisabled(u) && ModelKey(DefinitionOf(u)) == key) { var has = Read(Read(u, "weaponManager"), "liveryData"); if (IsGone(has)) continue; if (skin != null && Read(has, "Texture") as Texture == skin) { worn = has; break; } if (worn == null || SideOf(u) == side) worn = has; }
+            if (worn != null && (skin == null || Read(worn, "Texture") as Texture == skin)) { if (skin == null) skin = Read(worn, "Texture") as Texture; foreach (var c in List(worn, "Colors")) { if (Read(c, "Color") is Color32 first) color = first; break; } }
+            if (color == null && skin != null) color = Middle(skin); var paint = color ?? new Color(0.36f, 0.38f, 0.40f);
+            void Coat(Renderer r, bool whole)
+            {
+                var all = r.sharedMaterials; for (int i = 0; i < 1 && i < all.Length; i++)
+                {
+                    var m = all[i]; if (m == null || whole && !m.HasProperty("_Color") || !whole && !m.HasProperty("_Livery")) continue; var k = (m, whole ? paint : Color.clear, whole ? null : skin); if (!coated.TryGetValue(k, out var made) || made == null) { made = coated[k] = new Material(m); if (whole) made.SetColor("_Color", paint); else if (skin != null) { made.SetTexture("_Livery", skin); if (made.HasProperty("_Glossiness")) made.SetFloat("_Glossiness", gloss); } }
+                    all[i] = made;
+                }
+                r.sharedMaterials = all;
+            }
+            foreach (var r in plain) Coat(r, true); foreach (var r in clad) Coat(r, false); return plain.Count + clad.Count;
+        }
+
+        /// <summary>The color of a whole picture taken together.</summary>
+        private static Color? Middle(Texture picture)
+        {
+            RenderTexture small = null; Texture2D copy = null; var was = RenderTexture.active;
+            try
+            {
+                small = RenderTexture.GetTemporary(16, 16, 0, RenderTextureFormat.ARGB32); Graphics.Blit(picture, small); RenderTexture.active = small; copy = new Texture2D(16, 16, TextureFormat.RGBA32, false); copy.ReadPixels(new Rect(0, 0, 16, 16), 0, 0, false);
+                var all = copy.GetPixels32(); float r = 0, g = 0, b = 0; foreach (var c in all) { r += c.r; g += c.g; b += c.b; } float n = all.Length * 255f; return new Color(r / n, g / n, b / n);
+            }
+            catch (Exception e) { Plugin.Log.LogWarning("The color of a livery could not be read: " + e.Message); return null; }
+            finally { RenderTexture.active = was; if (small != null) RenderTexture.ReleaseTemporary(small); if (copy != null) UnityEngine.Object.Destroy(copy); }
         }
 
         private static List<Renderer> Painted(Component p)

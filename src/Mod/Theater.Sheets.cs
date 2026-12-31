@@ -41,7 +41,7 @@ namespace Debrief
             var s = taking; taking = null; if (s == null) return; s.To = Mathf.Min(rec.Duration, at); if (s.To - s.From < 0.5f) return;
             if (s.Camera == CameraKind.Free && rig.Kind == CameraKind.Free && s.View is View a && See() is View b && (Vec3.Distance(a.At, b.At) > 1f || Quat.AngleDegrees(a.Turn, b.Turn) > 1f || Mathf.Abs(a.Lens - b.Lens) > 1f)) { s.Goal = b; s.Follow = Core.Follow.Off; s.TrackFrom = s.From; s.TrackTo = s.To; }
             // How the player had turned the camera in the end is how it was wanted.
-            if (s.Camera != CameraKind.Free && s.Camera != CameraKind.Mount && s.Camera == rig.Kind && !director) (s.Yaw, s.Pitch, s.Zoom) = rig.Planned(time);
+            if (s.Camera != CameraKind.Free && s.Camera != CameraKind.Mount && s.Camera == rig.Kind && !director) (s.Yaw, s.Pitch, s.Zoom) = rig.Viewed;
             s.PlanFrom = s.From; s.PlanTo = s.To; takingAt = Mathf.Clamp(takingAt, 0, edit.Shots.Count); edit.Shots.Insert(takingAt, s); takingAt++; tookShots++; dirty = true;
         }
         private void StopTaking()
@@ -68,7 +68,7 @@ namespace Debrief
         }
         private void Fill(EditShot s, Cut c)
         {
-            s.Camera = c.Camera; s.Unit = rec.Tracks.IndexOf(c.Subject); s.Look = c.Look != null ? rec.Tracks.IndexOf(c.Look) : -1; s.Together = c.Group != null; s.Named = c.Own != null ? c.Own.Name : "";
+            s.Live = false; s.Angle = new Core.Angle { Every = Settings.DynamicShots.Value ? 0f : Settings.ShotLength.Value }; s.Camera = c.Camera; s.Unit = rec.Tracks.IndexOf(c.Subject); s.Look = c.Look != null ? rec.Tracks.IndexOf(c.Look) : -1; s.Together = c.Group != null; s.Named = c.Own != null ? c.Own.Name : "";
             if (c.Shot != null && (c.Camera == CameraKind.Impact || c.Camera == CameraKind.TV)) s.Unit = rec.Tracks.IndexOf(c.Shot.Weapon);
         }
         /// <summary>A shot out of a plan, without having to show it first.</summary>
@@ -91,7 +91,7 @@ namespace Debrief
             }
             var k = UnitOf(s.Unit) ?? rig.Subject; if (kind == s.Camera && s.Yaw == 0f && s.Pitch == 0f && s.Zoom == 1f) return;
             Before(); if (k != null && k.Kind == UnitKind.Missile && (kind == CameraKind.Cockpit || kind == CameraKind.Canopy || kind == CameraKind.Wing || kind == CameraKind.Front) && k.Owner >= 0) k = UnitOf(k.Owner) ?? k;
-            s.Camera = kind; if (k != null) s.Unit = rec.Tracks.IndexOf(k); s.View = s.Goal = null; s.Follow = Core.Follow.Off; s.Named = ""; s.Yaw = s.Pitch = 0f; s.Zoom = 1f; s.Together = false; if (kind != CameraKind.Chase) s.Look = -1; Changed(); Roll(at, picked); Tip("Shot " + (picked + 1) + " is seen by the " + kind + " camera now.");
+            s.Camera = kind; if (k != null) s.Unit = rec.Tracks.IndexOf(k); s.View = s.Goal = null; s.Follow = Core.Follow.Off; s.Named = ""; s.Yaw = s.Pitch = 0f; s.Zoom = 1f; s.Together = false; if (kind == CameraKind.Pair) { if (s.Look < 0 || s.Look == s.Unit) s.Look = Mate(k, (s.From + s.To) / 2f) is Track mate ? rec.Tracks.IndexOf(mate) : -1; } else if (kind != CameraKind.Chase) s.Look = -1; s.Live = !(k != null && k.Kind == UnitKind.Missile && kind == CameraKind.TV); s.Angle = s.Live ? AngleFor(kind, s.From, s.To) : default; Changed(); Roll(at, picked); Tip("Shot " + (picked + 1) + " is seen by the " + kind + " camera now.");
         }
 
         private float keepAt = float.NaN; private Vector3 heldPlace; private Quaternion heldTurn; private float heldLens;
@@ -114,6 +114,31 @@ namespace Debrief
         }
 
         // ---- Track Following ----
+
+        // ---- places on the way ----
+
+        private EditShot.Stop? OnWay => draft != null && side >= 2 && side - 2 < draft.Stops.Length ? draft.Stops[side - 2] : (EditShot.Stop?)null;
+        /// <summary>Whatever the player holds is kept, and the camera goes to one of the places on the way.</summary>
+        private void AtStop(int i) { side = 2 + i; var s = draft.Stops[i]; rolling = playing = false; rig.ShotFrom = rig.ShotTo = float.NaN; time = draft.Time(s.U * draft.Length); jumpedAt = Pulse.Now; Stand(draft.Seen(s.U * draft.Length, UnitOf)); }
+        /// <summary>A new place in the middle of the longest stretch. Until it is flown somewhere else, it lies where the camera passes anyway.</summary>
+        private void AddStop()
+        {
+            if (!GrabSide()) return; if (draft.Stops.Length >= 20) { Tip("Twenty points are the most."); return; } if (draft.Goal == null) return; var u = new List<float> { 0f }; u.AddRange(draft.Stops.Select(q => q.U)); u.Add(1f); int at = 0; for (int i = 1; i + 1 < u.Count; i++) if (u[i + 1] - u[i] > u[at + 1] - u[at] - 0.001f) at = i;
+            float mid = (u[at] + u[at + 1]) / 2f; var all = draft.Stops.ToList(); all.Insert(at, new EditShot.Stop { U = mid, T = draft.Time(mid * draft.Length), View = draft.Seen(mid * draft.Length, UnitOf) }); draft.Stops = all.ToArray(); AtStop(at);
+        }
+        private void DropStop() { int i = side - 2; draft.Stops = draft.Stops.Where((q, n) => n != i).ToArray(); if (draft.Stops.Length > 0) AtStop(Mathf.Min(i, draft.Stops.Length - 1)); else AtEnd(true); }
+        /// <summary>The camera reaches a place earlier or later. Its place beside the unit stays the same.</summary>
+        private void MoveStop(float u)
+        {
+            int i = side - 2; if (!GrabSide()) return; var all = draft.Stops.ToArray(); float low = i > 0 ? all[i - 1].U : 0f, high = i + 1 < all.Length ? all[i + 1].U : 1f; var s = all[i]; float t = draft.Time((u = Mathf.Clamp(u, low + 0.02f, high - 0.02f)) * draft.Length); if (Mathf.Abs(u - s.U) < 0.001f) return;
+            s.View = Following.Same(s.View, draft.Follow, UnitOf(draft.Tracked), s.T, t); s.U = u; s.T = t; all[i] = s; draft.Stops = all; AtStop(i);
+        }
+        private void DrawStops(Rect r)
+        {
+            Write(new Rect(r.x, r.y + 6f, 124f, 24f), "On the way", text, Color.white); float x = r.x + 100f; for (int i = 0; i < draft.Stops.Length; i++) { if (x > r.x + 330f) { break; } int first = Mathf.Max(0, Mathf.Min(side - 4, draft.Stops.Length - 7)), k = i + first; if (k >= draft.Stops.Length) break; if (Press(Spot("Stop " + (k + 1), new Rect(x, r.y, 30f, 34f)), (k + 1).ToString(), side == 2 + k ? Skin.Lit : Skin.Button) && side != 2 + k) { if (GrabSide()) { SnapSide(side); AtStop(k); } return; } x += 34f; }
+            if (Button(Spot("Add a point", new Rect(x, r.y, 116f, 34f)), "Add a point")) { AddStop(); return; } x += 124f; if (!(OnWay is EditShot.Stop now)) return;
+            if (Button(Spot("Remove point", new Rect(x, r.y, 86f, 34f)), "Remove")) { DropStop(); return; } x += 96f; float to = Slider(new Rect(x, r.y + 6f, r.xMax - x - 58f, 22f), now.U, 0.02f, 0.98f, now.U); Write(new Rect(r.xMax - 54f, r.y + 6f, 54f, 24f), Exact(now.U * draft.Length), right, Skin.Muted); if (Mathf.Abs(to - now.U) > 0.004f) MoveStop(to);
+        }
 
         private EditShot draft; private int side = 1; private readonly List<int> ways = new List<int>(); private static readonly string[] trackNames = { "Fly along", "Turn with it", "Sweep the scene" }; private static readonly Core.Follow[] trackModes = { Core.Follow.Along, Core.Follow.Turn, Core.Follow.Off };
 
@@ -146,7 +171,7 @@ namespace Debrief
             ways.AddRange(found.OrderBy(f => f.Worth).Take(12).Select(f => f.I)); if (draft.Tracked >= 0 && draft.Goal != null) { ways.Remove(draft.Tracked); ways.Insert(0, draft.Tracked); }
         }
 
-        private void Stand(View v) { if (draft.Camera == CameraKind.Mount) rig.Fix(U.V(v.At), U.Q(v.Turn), v.Lens); else { rig.Hold(U.V(v.At), U.Q(v.Turn), v.Lens); rig.StartFree(); } stoodAt = v; }
+        private void Stand(View v) { if (draft.Camera == CameraKind.Mount) rig.Fix(U.V(v.At), U.Q(v.Turn), v.Lens); else { rig.Hold(U.V(v.At), U.Q(v.Turn), v.Lens); rig.StartFree(true); } stoodAt = v; }
         private View stoodAt;
         /// <summary>The camera at the end of the shot, in the hands of the player.</summary>
         private void AtEnd(bool keep)
@@ -168,6 +193,7 @@ namespace Debrief
             }
             var q = rig.Rotation; var v = mount ? See() ?? stoodAt : new View { At = U.V(rig.Position), Turn = new Quat(q.x, q.y, q.z, q.w), Lens = rig.Lens }; if (mount) draft.Follow = Core.Follow.Off;
             if (side == 1) { draft.Goal = v; draft.TrackTo = draft.To; }
+            else if (OnWay is EditShot.Stop on2) { if (Moved2(v)) { var all = draft.Stops.ToArray(); on2.View = v; on2.T = time; all[side - 2] = on2; draft.Stops = all; stoodAt = v; } }
             else if (Moved2(v)) { if (draft.Goal == null) { draft.Goal = Following.Same(draft.View ?? default, draft.Follow, UnitOf(draft.Tracked), draft.TrackFrom, draft.To); draft.TrackTo = draft.To; } draft.View = v; draft.TrackFrom = draft.From; }
             return true;
         }
@@ -176,7 +202,7 @@ namespace Debrief
         private void KeepMove(bool show)
         {
             if (seeking != 2 || draft == null || Chosen == null) { seeking = 0; draft = null; return; } if (!GrabSide()) { if (!show) Back(); return; }
-            bool still = draft.View is View first && draft.Goal is View end && draft.Follow == Core.Follow.Off && Same(first, end); if (still && edit.Shots[picked].Goal == null) { Back(); sheet = Sheet.None; if (show) Tip("The camera ends where it starts. Fly it to another place at the end of the shot."); return; }
+            bool still = draft.View is View first && draft.Goal is View end && draft.Follow == Core.Follow.Off && draft.Stops.Length == 0 && Same(first, end); if (still && edit.Shots[picked].Goal == null) { Back(); sheet = Sheet.None; if (show) Tip("The camera ends where it starts. Fly it to another place at the end of the shot."); return; }
             Before(); edit.Shots[picked] = draft; draft = null; seeking = 0; sheet = Sheet.None; Changed(); Pick(picked); if (show) { playing = true; Tip("This is how shot " + (picked + 1) + " looks now."); }
         }
         private void TakeOut() { var s = edit.Shots[picked]; if (s.Goal == null) { Back(); return; } Before(); s.Goal = null; s.Follow = Core.Follow.Off; seeking = 0; draft = null; Changed(); Pick(picked); Tip("The camera stays at its first place now."); }
@@ -187,16 +213,16 @@ namespace Debrief
         {
             if (sheet >= Sheet.Camera && sheet <= Sheet.Speed && (Chosen == null || !InFilm)) { sheet = Sheet.None; return; }
             if (sheet == Sheet.Move && seeking != 2 && draft == null && playing) { sheet = Sheet.None; return; }
-            float w = sheet == Sheet.Camera ? 1612f : sheet == Sheet.Move ? 780f : sheet == Sheet.Speed ? 780f : sheet == Sheet.Moments ? 720f : 520f, h = sheet == Sheet.Camera ? 188f : sheet == Sheet.Move ? draft == null ? 104f : 292f : sheet == Sheet.Speed ? 284f : sheet == Sheet.Moments ? 64f + 38f * Mathf.Clamp(Big().Count, 1, 8) : editHelp ? 330f : 400f;
+            float w = sheet == Sheet.Camera ? 1612f : sheet == Sheet.Angle ? 760f : sheet == Sheet.Move ? 780f : sheet == Sheet.Speed ? 780f : sheet == Sheet.Moments ? 720f : 520f, h = sheet == Sheet.Camera ? 188f : sheet == Sheet.Angle ? Chosen.Live ? 142f : 206f : sheet == Sheet.Move ? draft == null ? 104f : 334f : sheet == Sheet.Speed ? 284f : sheet == Sheet.Moments ? 64f + 38f * Mathf.Clamp(Big().Count, 1, 8) : editHelp ? 330f : 400f;
             string from = sheet == Sheet.Move ? "Movement" : sheet.ToString(); float at = Spots.TryGetValue(from, out var b) ? b.x : dock.x; var r = new Rect(Mathf.Clamp(at, dock.x, dock.xMax - w - 56f), dock.y - 8f - h, w, h); sheetHigh = h + 8f; Panel(r, true); r = new Rect(r.x + 16f, r.y + 14f, r.width - 32f, r.height - 28f);
-            switch (sheet) { case Sheet.Camera: SheetCamera(r); break; case Sheet.Move: SheetMove(r); break; case Sheet.Speed: SheetSpeed(r); break; case Sheet.Moments: SheetMoments(r); break; case Sheet.Film: SheetFilm(r); break; }
+            switch (sheet) { case Sheet.Camera: SheetCamera(r); break; case Sheet.Angle: SheetAngle(r); break; case Sheet.Move: SheetMove(r); break; case Sheet.Speed: SheetSpeed(r); break; case Sheet.Moments: SheetMoments(r); break; case Sheet.Film: SheetFilm(r); break; }
         }
         private void Head(Rect r, string s, string more) { Write(new Rect(r.x, r.y - 2f, r.width - 40f, 26f), s, title, Color.white); float a = title.CalcSize(new GUIContent(s)).x + 18f; Write(new Rect(r.x + a, r.y + 2f, r.width - a, 22f), more, small, Skin.Muted); }
 
-        private static readonly string[] cameraHints = { "Behind it, or around it", "From its nose", "Flies past you", "Fly it yourself", "Beside it", "From ahead", "What the pilot sees", "From the ground", "Over the shoulder", "Fixed to the aircraft" };
+        private static readonly string[] cameraHints = { "Behind it, or around it", "From its nose", "Flies past you", "Fly it yourself", "Beside it", "From ahead", "What the pilot sees", "From the ground", "Over the shoulder", "Two in one picture", "Fixed to the aircraft" };
         private void SheetCamera(Rect r)
         {
-            Head(r, "Camera of shot " + (picked + 1), "One press takes it. Undo brings the old one back. You can also turn it by hand with the right mouse button."); float w = (r.width - 9 * 8f) / 10f, y = r.y + 34f; var s = Chosen;
+            Head(r, "Camera of shot " + (picked + 1), "One press takes it. Undo brings the old one back. You can also turn it by hand with the right mouse button."); float w = (r.width - (cameras.Length - 1) * 8f) / cameras.Length, y = r.y + 34f; var s = Chosen;
             for (int i = 0; i < cameras.Length; i++)
             {
                 var box = Spot("Camera " + cameraNames[i], new Rect(r.x + i * (w + 8f), y, w, 126f)); bool lit = s.Camera == cameras[i]; if (Press(box, "", lit ? Skin.Lit : Skin.Button)) { SetCamera(cameras[i]); return; }
@@ -204,6 +230,37 @@ namespace Debrief
                 Write(new Rect(box.x + 8f, box.y + 84f, w - 12f, 22f), cameraNames[i], text, lit ? Skin.Lit.normal.textColor : Color.white); Write(new Rect(box.x + 8f, box.y + 104f, w - 10f, 20f), cameraHints[i], small, Skin.Muted);
             }
         }
+
+        /// <summary>One place for the whole shot, or a new one every few seconds.</summary>
+        private void SheetAngle(Rect r)
+        {
+            var s = Chosen; bool tv = s.Camera == CameraKind.TV; Head(r, "Angle of shot " + (picked + 1), !Stands(s) ? "This camera always stays with its aircraft, so it holds its angle." : tv ? "The TV crew can stay at one place, or move when the view gets better elsewhere." : "Flyby stands still while the aircraft passes. Hold keeps it at that one place."); float y = r.y + 34f, x = r.x;
+            bool One(string name, bool lit) { float w = text.CalcSize(new GUIContent(Loud(name))).x + 28f; var b = Spot("Angle " + name, new Rect(x, y, w, 36f)); x += w + 7f; return Press(b, Loud(name), lit ? Skin.Lit : Skin.Button); }
+            void Set(Core.Angle a) { Before(); float at = rolling && rolled == picked ? roll : edit.Start(picked); s.Live = true; s.Angle = a; Changed(); Roll(at, picked); }
+            var now = s.Angle; int chase = s.Live ? now.Chase : (int)ChaseStyle.Level;
+            if (Stands(s))
+            {
+                if (One("Hold", s.Live && now.Stays && !(tv && now.Ride))) { Set(!s.Live ? AngleFor(s.Camera, s.From, s.To) : tv ? new Core.Angle { Since = s.From, Chase = chase } : now.Stay(Mathf.Clamp(time, s.From, s.To))); return; }
+                if (tv)
+                {
+                    if (One("Crew moves", s.Live && !now.Stays && !now.Ride)) { var a = Core.Angle.Old(UnitOf(s.Unit), false, chase); Set(a); return; }
+                    if (One("Ride missiles", s.Live && now.Ride)) { Set(Core.Angle.Old(UnitOf(s.Unit), true, chase)); return; }
+                }
+                else
+                {
+                    float every = now.Stays || !s.Live ? Settings.ShotLength.Value : now.Every; if (One("New angle every", s.Live && !now.Stays)) { Set(new Core.Angle { Every = every, Since = s.From, Side = now.Side, Chase = chase }); return; }
+                    if (s.Live && !now.Stays) { if (One("-", false) && every > 3f) { now.Every = Mathf.Max(3f, Mathf.Round(every) - 1f); Set(now); return; } Write(new Rect(x, y + 7f, 52f, 24f), every.ToString("0") + " s", Skin.Middle, Color.white); x += 58f; if (One("+", false) && every < 60f) { now.Every = Mathf.Round(every) + 1f; Set(now); return; } }
+                    if (s.Live && One("Other side", false)) { now.Side++; Set(now); return; }
+                }
+            }
+            else { Write(new Rect(r.x, y + 7f, r.width, 24f), "Use Camera to choose Flyby or TV, or Movement to let it travel.", text, Skin.Muted); }
+            y += 48f; x = r.x; if (s.Live) { Write(new Rect(r.x, y, r.width, 22f), "It plays exactly as you recorded it, until you change something here.", small, Skin.Muted); return; }
+            Write(new Rect(r.x, y, r.width, 40f), "This shot was planned by the director, or made before version 0.16, when a recorded shot was planned anew. If you recorded it by hand, this brings back what you saw:", Skin.WrapSmall, Skin.Muted); y += 46f;
+            if (One("As I recorded it", false)) { Set(Core.Angle.Old(UnitOf(s.Unit), tv && RidesIn(s), (int)Settings.Chase.Value)); Tip(tv ? "If the TV camera did not follow the missiles then, press Hold or Crew moves." : "This is what the camera did while you recorded."); return; }
+            if (One("The same for all shots", false)) { Before(); foreach (var o in edit.Shots) if (!o.Live && o.Camera != CameraKind.Impact) { o.Live = true; o.Angle = Core.Angle.Old(UnitOf(o.Unit), o.Camera == CameraKind.TV && RidesIn(o), (int)Settings.Chase.Value); } Changed(); Pick(picked); return; }
+        }
+        /// <summary>Whether the unit of a shot fires something in it that the crew could follow.</summary>
+        private bool RidesIn(EditShot s) { var k = UnitOf(s.Unit); return k != null && k.Kind != UnitKind.Missile && analysis.Shots.Any(q => q.Shooter == k && q.Launch > s.From - 4f && q.Launch < s.To); }
 
         private void SheetMove(Rect r)
         {
@@ -228,9 +285,10 @@ namespace Debrief
                 Write(new Rect(cx, y + 46f, cw, 20f), "stays with", Skin.SmallMiddle, Skin.Muted); int at = ways.IndexOf(draft.Tracked); if (Button(Spot("Other unit", new Rect(cx, y + 68f, cw, 34f)), Short(UnitOf(draft.Tracked)?.Label ?? "nothing", 24)) && ways.Count > 1) { draft.Tracked = ways[(at + 1) % ways.Count]; draft.Goal = null; AtEnd(false); return; }
                 Write(new Rect(cx, y + 104f, cw, 20f), ways.Count > 1 ? "press for another unit" : "", Skin.SmallMiddle, Skin.Muted);
             }
-            else Write(new Rect(cx + 4f, y + 50f, cw - 8f, 60f), mount ? "The camera moves on the aircraft from one place to the other." : "The camera goes from its first place to the second.", Skin.WrapSmall, Skin.Muted);
+            else Write(new Rect(cx + 4f, y + 50f, cw - 8f, 60f), mount ? "The camera moves on the aircraft from one place to the other." : draft.Stops.Length > 0 ? "The camera swings through all the points below on its way." : "The camera goes from its first place to the second.", Skin.WrapSmall, Skin.Muted);
             float half = (cw - 8f) / 2f; if (Press(Spot("Show it", new Rect(cx, y + high - 4f, half, 34f)), "Show it", Skin.Primary)) { KeepMove(true); return; } if (Button(Spot("Cancel", new Rect(cx + half + 8f, y + high - 4f, half, 34f)), "Cancel")) { sheet = Sheet.None; Back(); return; }
-            Write(new Rect(r.x, y + high + 34f, r.width, 22f), side == 1 ? "Fly the camera to where the shot should end. It is kept by itself." : "Fly the camera to where the shot should begin. It is kept by itself.", small, Color.white);
+            DrawStops(new Rect(r.x, y + high + 38f, r.width, 34f)); if (draft == null || seeking != 2) return;
+            Write(new Rect(r.x, y + high + 78f, r.width, 22f), side >= 2 ? "Fly the camera to where it should pass, turn, roll and zoom it. It is kept by itself. The slider says when it gets there." : side == 1 ? "Fly the camera to where the shot should end. It is kept by itself." : "Fly the camera to where the shot should begin. It is kept by itself.", small, Color.white);
         }
 
         private int paceHeld = -1;

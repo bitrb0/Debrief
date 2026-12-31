@@ -186,7 +186,7 @@ namespace Debrief.Core
     }
 
     /// <summary>Movie is no longer made. It keeps its place, because the others are stored by number.</summary>
-    public enum CameraKind { Chase, Nose, Flyby, Free, Wing, Front, Impact, Cockpit, TV, Canopy, Movie, Mount }
+    public enum CameraKind { Chase, Nose, Flyby, Free, Wing, Front, Impact, Cockpit, TV, Canopy, Movie, Mount, Pair }
 
     /// <summary>A place for the camera around its subject. All zero is the normal place.</summary>
     public struct Framing

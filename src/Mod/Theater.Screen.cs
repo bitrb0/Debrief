@@ -25,12 +25,12 @@ namespace Debrief
         private bool MouseOnPanel { get { var m = Mouse; foreach (var r in covered) if (r.Contains(m)) return true; return false; } }
 
         /// <summary>Whether the controls and the cursor show. In a clean picture both are only there while they are used.</summary>
-        private bool Stirred => panels && (!Film || Typing || setup || lookOpen || map || following || scrubbing || stripping || ends != 0 || hauled >= 0 || editing && !(rolling && playing) || Finished) || Active && !begun || Pulse.Now - mouseMovedAt < 2.5f || PaceFresh;
+        private bool Stirred => panels && (!Film || Typing || setup || lookOpen || skyOpen || map || following || scrubbing || stripping || ends != 0 || hauled >= 0 || editing && !(rolling && playing) || Finished) || Active && !begun || Pulse.Now - mouseMovedAt < 2.5f || PaceFresh;
 
         private void OnGUI()
         {
-            bool menu = !picker && !Active && !Covered && AtMenu;
-            if (!picker && !Active && !Covered && !menu) return;
+            bool menu = !picker && !Active && !Covered && AtMenu, noted = !Active && !Covered && Pulse.Now - markedAt < 2.5f;
+            if (!picker && !Active && !Covered && !menu && !noted) return;
             if (!Skin.Ready) Skin.Make();
             viewH = W * Screen.height / Screen.width;
             GUI.matrix = Matrix4x4.Scale(new Vector3(Screen.width / W, Screen.width / W, 1));
@@ -43,9 +43,10 @@ namespace Debrief
             {
                 if (Active && run != null) { if (run.Step == Phase.Sound && run.Glass) DrawHud(); Glaze(); DrawRun(); return; }
                 if (Active && !picker && !photographing) DrawHud();
+                if (noted) { float wide = text.CalcSize(new GUIContent(marked)).x + 60; var r = new Rect(W / 2 - wide / 2, viewH * 0.16f, wide, 34); Shape(r, Skin.Panel); Sign(new Rect(r.x + 14, r.y + 9, 16, 16), "flag", 16, Skin.Accent); Write(new Rect(r.x + 40, r.y + 6, wide - 44, 24), marked, text, Color.white); }
                 if (menu) DrawMenuButton(); else if (Covered) DrawCover();
                 else if (picker) DrawPicker();
-                else if (Rendering) { var r = new Rect(W / 2 - 480, viewH / 2 - 340, 960, 680); Panel(r, true); DrawRenderSetup(r); }
+                else if (Rendering) { var r = RenderArea; Panel(r, true); DrawRenderSetup(r); }
                 else if (panels)
                 {
                     if (Film)
@@ -53,13 +54,13 @@ namespace Debrief
                         // A clean picture: the controls only show while the mouse moves.
                         if (map && !Viewing) DrawMap();
                         if (Viewing) { if (Stirred || Finished) { DrawEnd(); DrawStrip(); } }
-                        else if (Stirred) { if (following) DrawUnits(); DrawModes(); DrawMounts(); if (setup) DrawSetup(); if (lookOpen) DrawLook(); DrawZoom(); DrawBar(); DrawDock(); }
+                        else if (Stirred) { if (following) DrawUnits(); DrawModes(); DrawMounts(); if (setup) DrawSetup(); if (lookOpen) DrawLook(); DrawZoom(); DrawBar(); DrawDock(); if (skyOpen) DrawSky(); }
                     }
                     else
                     {
                         if (labels > 0) DrawLabels();
                         if (map) DrawMap();
-                        DrawUnits(); DrawReadout(); DrawLists(); DrawModes(); DrawTacticText(); if (setup) DrawSetup(); if (lookOpen) DrawLook(); DrawZoom(); DrawBar();
+                        DrawUnits(); DrawReadout(); DrawLists(); DrawModes(); DrawTacticText(); if (setup) DrawSetup(); if (lookOpen) DrawLook(); DrawZoom(); DrawBar(); if (skyOpen) DrawSky();
                     }
                     if (message != "")
                     {
@@ -198,11 +199,11 @@ namespace Debrief
         /// <summary>A slim slider between the picture and the numbers. Up is closer.</summary>
         private void DrawZoom()
         {
-            if (map || setup) return; if (rig.Flown) { DrawPace(); return; }
+            if (map || setup || skyOpen) return; if (rig.Flown) DrawPace();
             var r = new Rect(Film ? W - 56 : 1492, viewH / 2 - 180, 40, 360);
             if (!Film && Settings.FoldZoom.Value) { r = new Rect(r.x, viewH / 2 - 20, 40, 40); Panel(r); if (Press(r, "", Skin.None)) Settings.FoldZoom.Value = false; Sign(r, "plus", 14, accent); return; }
             Panel(r); if (!Film) { var ear = new Rect(r.x, r.yMax + 4, 40, 28); Panel(ear); if (FoldButton(ear, Settings.FoldZoom)) return; }
-            float near = Mathf.Log(rig.Closest, 2f), far = Mathf.Log(rig.Widest, 2f), now = Mathf.Log(rig.Zoom, 2f);
+            if (rig.Flown) Headed(r, "Zoom"); float near = Mathf.Log(rig.Closest, 2f), far = Mathf.Log(rig.Widest, 2f), now = Mathf.Log(rig.Zoom, 2f);
             if (SignButton(new Rect(r.x + 5, r.y + 5, 30, 30), "plus")) rig.Zoom /= 1.5f;
             if (SignButton(new Rect(r.x + 5, r.yMax - 35, 30, 30), "minus")) rig.Zoom *= 1.5f;
             var track = new Rect(r.x + 12, r.y + 44, 16, r.height - 88); float Along(float v) => track.y + 8 + (track.height - 16) * Mathf.InverseLerp(near, far, v);
@@ -214,20 +215,55 @@ namespace Debrief
             if (Mathf.Abs(to - now) > 0.002f) rig.Zoom = Mathf.Pow(2f, Mathf.Abs(to) < 0.15f ? 0f : to);
         }
 
+        // ---- time of day and weather ----
+
+        private bool skyOpen, skyHeld; private Mood mood;
+        /// <summary>A film has a sky of its own, which is saved with it. Otherwise it is the sky of this replay, until it is closed.</summary>
+        private bool FilmSky => edit != null && (editing || rolling);
+        private Mood Mood { get => FilmSky ? edit.Mood : mood; set { if (!FilmSky) { mood = value; return; } if (edit.Mood.Equals(value)) return; if (!skyHeld) Before(); skyHeld = true; edit.Mood = value; dirty = true; } }
+        private static string Hours(float h) { int m = Mathf.RoundToInt(Mathf.Repeat(h, 24f) * 60f) % 1440; return m / 60 + ":" + (m % 60).ToString("00"); }
+        private static string Cloudy(float c) => c < 0.08f ? "Clear" : c < 0.35f ? "Few clouds" : c < 0.6f ? "Cloudy" : c < 0.8f ? "Overcast" : "Storm";
+        private static readonly string[] hourNames = { "Dawn", "Morning", "Noon", "Sunset", "Night" }; private static readonly float[] hourTimes = { 6.3f, 9f, 12f, 17.6f, 22f };
+        private static readonly string[] skyNames = { "Clear", "Few clouds", "Cloudy", "Overcast", "Storm" }; private static readonly float[] skyAmounts = { 0f, 0.25f, 0.5f, 0.7f, 0.95f };
+        private void DrawSky()
+        {
+            if (rec == null || rec.Skies.Count == 0) { skyOpen = false; return; } if (!Input.GetMouseButton(0)) skyHeld = false;
+            var real = rec.RecordedSky(time); var m = Mood; var now = m.Over(real); float high = 330f; var r = new Rect(W - 16 - 520, viewH - 24 - barHigh - (Film ? StripHigh + (StripHigh > 0f ? 8f : 0f) : 0f) - high, 520, high); Panel(r, true); float x = r.x + 20, w = r.width - 40, y = r.y + 14;
+            Write(new Rect(x, y, 380, 28), "Time and weather", title, Color.white); if (SignButton(new Rect(r.xMax - 44, r.y + 12, 30, 30), "cross")) { skyOpen = false; return; } y += 30;
+            Write(new Rect(x, y, w, 20), FilmSky ? "Saved with this cinematic, and used in its video." : "For this replay, until you close it.", small, Skin.Muted); y += 28;
+            void Line(string name, string value, bool own) { Write(new Rect(x, y, 200, 24), name, text, Color.white); Write(new Rect(x + w - 260, y, 260, 24), value + (own ? "" : "  (recorded)"), right, own ? Color.white : Skin.Muted); y += 24; }
+            Line("Time of day", Hours(now.Hour), m.Hour.HasValue); float hour = Slider(new Rect(x, y, w, 22), now.Hour, 0f, 23.99f, real.Hour); if (Mathf.Abs(hour - now.Hour) > 0.01f) m.Hour = hour; y += 26;
+            int day = Tabs(new Rect(x, y, w, 32), m.Hour is float h0 ? Array.FindIndex(hourTimes, t => Mathf.Abs(t - h0) < 0.02f) : -1, hourNames); if (day >= 0 && !(m.Hour is float h1 && Mathf.Abs(h1 - hourTimes[day]) < 0.02f)) m.Hour = hourTimes[day]; y += 42;
+            Line("Clouds", Cloudy(now.Clouds), m.Clouds.HasValue); float cloud = Slider(new Rect(x, y, w, 22), now.Clouds, 0f, 1f, real.Clouds); if (Mathf.Abs(cloud - now.Clouds) > 0.002f) m.Clouds = cloud; y += 26;
+            Line("Cloud height", Height(now.CloudHeight), m.Height.HasValue); float up = Slider(new Rect(x, y, w, 22), now.CloudHeight, 500f, 5000f, real.CloudHeight); if (Mathf.Abs(up - now.CloudHeight) > 3f && !(now.CloudHeight < 500f && up <= 500f) && !(now.CloudHeight > 5000f && up >= 5000f)) m.Height = up; y += 32;
+            if (Press(new Rect(x, y, 200, 36), "Back to recorded", m.Any ? Skin.Primary : Skin.Button) && m.Any) m = default; if (Plain) Write(new Rect(x + 212, y + 1, w - 212, 36), "Clear view hides clouds in Tactical. Cinematic shows them.", Skin.WrapSmall, Skin.Muted);
+            if (!m.Equals(Mood)) Mood = m;
+        }
+
         // ---- how fast the free camera flies ----
 
+        /// <summary>With two sliders side by side, each says what it is.</summary>
+        private static void Headed(Rect r, string s) { var b = new Rect(r.x - 4, r.y - 25, r.width + 8, 21); Shape(b, Skin.Panel); Write(b, s, Skin.SmallMiddle, Color.white); }
         /// <summary>The wheel has just changed the speed.</summary>
         private bool PaceFresh => rig.Flown && !rolling && Pulse.Now - rig.PacedAt < 2f;
         private string PaceText => rig.Pace < 10f ? rig.Pace.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " m/s" : rig.Pace < 1000f ? rig.Pace.ToString("0") + " m/s" : (rig.Pace / 1000f).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " km/s";
         /// <summary>Stands where the zoom is for the other cameras: slow at the bottom and fast at the top. It can be dragged.</summary>
         private void DrawPace()
         {
-            var r = new Rect(Film ? W - 56 : 1492, viewH / 2 - 180, 40, 360); Panel(r); var (slow, fast) = rig.PaceEnds; float low = Mathf.Log(slow, 2f), high = Mathf.Log(fast, 2f), now = Mathf.Log(rig.Pace, 2f);
+            var r = new Rect((Film ? W - 56 : 1492) - 48, viewH / 2 - 180, 40, 360); Panel(r); var (slow, fast) = rig.PaceEnds; float low = Mathf.Log(slow, 2f), high = Mathf.Log(fast, 2f), now = Mathf.Log(rig.Pace, 2f);
             if (SignButton(new Rect(r.x + 5, r.y + 5, 30, 30), "plus")) rig.Pace *= 1.25f; if (SignButton(new Rect(r.x + 5, r.yMax - 35, 30, 30), "minus")) rig.Pace /= 1.25f;
             var track = new Rect(r.x + 12, r.y + 44, 16, r.height - 88); float b = Mathf.Lerp(track.yMax - 8, track.y + 8, Mathf.InverseLerp(low, high, now));
             Shape(new Rect(track.center.x - 2, track.y, 4, track.height), Skin.Track, Skin.Edge); if (track.yMax - b > 6) Shape(new Rect(track.center.x - 2, b, 4, track.yMax - b), Skin.Track, accent);
             float to = GUI.VerticalSlider(track, now, high, low, Skin.None, Skin.Thumb); if (Mathf.Abs(to - now) > 0.002f) rig.Pace = Mathf.Pow(2f, to);
-            var tag = new Rect(r.x - 104, r.y + 160, 98, 40); Panel(tag); Write(new Rect(tag.x, tag.y, tag.width, 39), PaceText, Skin.Middle, Color.white);
+            Headed(r, "Speed"); DrawLean(new Rect(r.x, r.y - 60, 88, 31)); var tag = new Rect(r.x - 104, r.y + 160, 98, 40); Panel(tag); Write(new Rect(tag.x, tag.y, tag.width, 39), PaceText, Skin.Middle, Color.white);
+        }
+        private float leanedAt;
+        /// <summary>Two small arrows that tip the free camera to the side while they are held, and between them how far. A press on the number levels it. Also the keys [ and ].</summary>
+        private void DrawLean(Rect r)
+        {
+            Panel(r); float way = 0f; if (GUI.RepeatButton(new Rect(r.x + 2, r.y + 2, 25, 27), "", Skin.Tab)) way = 1f; if (GUI.RepeatButton(new Rect(r.xMax - 27, r.y + 2, 25, 27), "", Skin.Tab)) way = -1f; Sign(new Rect(r.x + 2, r.y + 2, 25, 27), "tipleft", 15, Skin.Ink); Sign(new Rect(r.xMax - 27, r.y + 2, 25, 27), "tipright", 15, Skin.Ink);
+            if (Press(new Rect(r.x + 27, r.y + 2, 34, 27), "", Skin.Tab)) rig.Level(); Write(new Rect(r.x + 27, r.y + 6, 34, 20), Mathf.RoundToInt(rig.Tipped) + "\u00b0", Skin.SmallMiddle, Mathf.Abs(rig.Tipped) < 0.5f ? Skin.Muted : Color.white);
+            if (way != 0f) { float now = Pulse.Now; rig.TipBy(way * 40f * Mathf.Clamp(now - leanedAt, 0f, 0.05f)); GUIUtility.keyboardControl = 0; } leanedAt = Pulse.Now;
         }
         /// <summary>In the middle of the picture while the wheel turns, because there the eyes are.</summary>
         private void DrawPaceNote()
@@ -383,11 +419,12 @@ namespace Debrief
 
         // ---- file list ----
 
+        private Rect RenderArea => new Rect(W / 2 - 480, viewH / 2 - 375, 960, 750);
         private void DrawPicker()
         {
-            var r = new Rect(W / 2 - 480, viewH / 2 - 340, 960, 680);
+            var r = Rendering ? RenderArea : new Rect(W / 2 - 480, viewH / 2 - 340, 960, 680);
             Panel(r, true);
-            GUI.Label(new Rect(r.x + 24, r.y + 18, 500, 34), "Debrief", Skin.Big);
+            if (!Rendering) GUI.Label(new Rect(r.x + 24, r.y + 18, 500, 34), "Debrief", Skin.Big);
             // Always the version that is running, from the plugin itself.
             Write(new Rect(r.xMax - 174, r.yMax - 23, 160, 18), "Debrief " + Plugin.Version, new GUIStyle(small) { alignment = TextAnchor.MiddleRight }, Skin.Muted);
             if (Rendering) { DrawRenderSetup(r); return; }
@@ -581,6 +618,24 @@ namespace Debrief
 
         // ---- bottom bar ----
 
+        private int snapHint = -1; private static readonly string[] snapSigns = { "first", "cutback", "cuton", "last" }, snapNames = { "To the beginning", "To the previous cut or bookmark", "To the next cut or bookmark", "To the end" };
+        /// <summary>Where one shot goes over into the next: in the film, in the plan of the director, or of the film on the whole recording.</summary>
+        private IEnumerable<float> Seams()
+        {
+            if (edit == null || !InFilm) foreach (float m in marks) yield return m;
+            if (edit != null && InFilm) { for (int i = 1; i < edit.Shots.Count; i++) yield return edit.Start(i); }
+            else if (director && cuts != null) { foreach (var c in cuts) yield return c.Start; }
+            else if (edit != null) foreach (var s in edit.Shots) { yield return s.From; yield return s.To; }
+        }
+        /// <summary>The four buttons: beginning, previous cut, next cut, end.</summary>
+        private void Snap(int which)
+        {
+            bool film = edit != null && InFilm && edit.Shots.Count > 0; if (film) Settle(); float end = film ? edit.Length : rec.Duration, now = film ? roll : time, to = which == 0 ? 0f : end;
+            // While it plays, a second press soon after a cut goes on to the one before.
+            float slack = playing ? 0.6f : 0.05f; if (which == 1) to = Seams().Where(t => t < now - slack).DefaultIfEmpty(0f).Max(); else if (which == 2) to = Seams().Where(t => t > now + 0.05f).DefaultIfEmpty(end).Min();
+            if (!film) { Jump(to); return; } bool ran = playing; int shot = edit.At(to + (which == 3 ? 0f : 0.0005f)).Shot; if (editing) Pick(shot, which == 3 ? 1f : 0f); else Roll(which == 3 ? end : to + 0.0005f); playing = ran && which != 3;
+        }
+
         private void DrawBar()
         {
             bool slim = barHigh < 100f; var bar = new Rect(16, viewH - 16 - barHigh, W - 32, barHigh); Panel(bar);
@@ -596,16 +651,18 @@ namespace Debrief
                 if (e.Kind == EventKind.Launch) Fill(new Rect(line.x + line.width * e.T / rec.Duration, line.yMax + 3, 1.5f, 6), Skin.Amber);
                 else if (e.Subject.IsFlyer) Sign(new Rect(line.x + line.width * e.T / rec.Duration - 6, line.y - 13, 12, 12), "diamond", 11, Palette.Of(e.Subject.Side));
             }
-            if (Film) DrawSpans(line);
-            Shape(new Rect(head - 8, line.center.y - 8, 16, 16), Skin.Knob);
-            var grab = new Rect(line.x, line.y - 14, line.width, 34); var ev = Event.current;
+            if (Film) DrawSpans(line); foreach (float m in marks) { float at = line.x + line.width * m / rec.Duration; Fill(new Rect(at - 1, line.y - 11, 2, 21), Skin.Accent); Sign(new Rect(at - 1, line.y - 15, 13, 13), "flag", 13, Skin.Accent); }
+            // The handle stands on top of the line, where no mark and no numbered piece can hide it.
+            Fill(new Rect(head - 1.5f, line.y - 8, 3, line.height + 13), Needle); Shape(new Rect(head - 9, line.y - 21, 18, 18), Skin.Knob);
+            var grab = new Rect(line.x - 9, line.y - 21, line.width + 18, 41); var ev = Event.current;
             if (ev.type == EventType.MouseDown && ev.button == 0 && grab.Contains(ev.mousePosition)) { scrubbing = true; PressLine((ev.mousePosition.x - line.x) / line.width * rec.Duration); ev.Use(); }
-            if (scrubbing) { Jump((Mouse.x - line.x) / line.width * rec.Duration); if (!Input.GetMouseButton(0)) scrubbing = false; }
+            float Caught(float t) { float reach = rec.Duration * 5f / line.width; foreach (float m in marks) if (Mathf.Abs(m - t) < reach) return m; return t; }
+            if (scrubbing) { Jump(Caught((Mouse.x - line.x) / line.width * rec.Duration)); if (!Input.GetMouseButton(0)) scrubbing = false; }
             else if (grab.Contains(ev.mousePosition))
             {
                 float at = (ev.mousePosition.x - line.x) / line.width * rec.Duration, reach = rec.Duration * 6f / line.width;
                 var near = analysis.Events.Where(e => Mathf.Abs(e.T - at) < reach && (e.Kind == EventKind.Launch || e.Subject.IsFlyer)).OrderBy(e => e.Kind == EventKind.Launch).ThenBy(e => Mathf.Abs(e.T - at)).FirstOrDefault();
-                string tip = Clock(at) + (near != null ? "   " + near.Text : ""); float w = text.CalcSize(new GUIContent(tip)).x + 20;
+                string tip = (marks.Contains(Caught(at)) ? "Bookmark  " : "") + Clock(Caught(at)) + (near != null ? "   " + near.Text : ""); float w = text.CalcSize(new GUIContent(tip)).x + 20;
                 var box = new Rect(Mathf.Clamp(ev.mousePosition.x - w / 2, 16, W - w - 16), bar.y - 38, w, 32);
                 Shape(box, Skin.Panel); GUI.Label(box, tip, Skin.Middle);
             }
@@ -629,6 +686,7 @@ namespace Debrief
             if (Button(At(84, 10), "Director", director)) ToggleDirector();
             int seenBy = editing && InFilm && Chosen != null && seeking == 0 ? Array.IndexOf(cameras, Chosen.Camera) : director || rolling ? -1 : Array.IndexOf(cameras, rig.Kind), camera = Fitted(At(570), seenBy, cameraNames); if (camera >= 0 && (tabbed || !director && !rolling && cameras[camera] != rig.Kind)) Use(cameras[camera]);
             }
+            if (!Film) { x = W / 2 - 258 - 80; if (Button(Spot("Sky", At(64)), "Sky", skyOpen || Mood.Any)) skyOpen = !skyOpen; }
             // Middle: playing.
             x = W / 2 - 258;
             if (Button(At(58), "\u2212" + "10 s")) Jump(time - 10);
@@ -643,6 +701,9 @@ namespace Debrief
             if (SignButton(At(34, 22), "plus")) speed = Mathf.Min(speeds.Length - 1, speed + 1);
             var kill = At(110); if (Press(kill, "", Skin.Button)) NextEvent();
             Write(new Rect(kill.x + 8, kill.y, 72, 35), Loud("Next kill"), Skin.Middle, Color.white); Sign(new Rect(kill.xMax - 30, kill.y, 24, 36), "next", 16, Skin.Ink);
+            float room = Film ? 6 : 2, each = Film ? 38 : 33; x += Film ? 16 : 2; for (int i = 0; i < 4; i++) { var b = At(each, room); if (SignButton(Spot("Snap " + i, b), snapSigns[i])) Snap(i); if (b.Contains(ev.mousePosition)) snapHint = i; }
+            if (snapHint >= 0) { string tip = snapNames[snapHint]; float w = text.CalcSize(new GUIContent(tip)).x + 20; var box = new Rect(Spots["Snap " + snapHint].center.x - w / 2, bar.y - 38, w, 32); Shape(box, Skin.Panel); GUI.Label(box, tip, Skin.Middle); snapHint = -1; }
+            if (Film) { x += 16; if (Button(Spot("Sky", At(64)), "Sky", skyOpen || Mood.Any)) skyOpen = !skyOpen; }
             // Right: what is shown.
             x = bar.xMax - 12 - (Film ? 60 + 90 + 76 + 12 : 60 + 104 + 72 + 90 + 76 + 24);
             if (Button(At(60), "Map", map)) map = !map;
@@ -652,7 +713,7 @@ namespace Debrief
             if (Button(At(76), "Exit")) { Leave(); GUIUtility.ExitGUI(); }
         }
 
-        private static readonly CameraKind[] cameras = { CameraKind.Chase, CameraKind.Nose, CameraKind.Flyby, CameraKind.Free, CameraKind.Wing, CameraKind.Front, CameraKind.Cockpit, CameraKind.TV, CameraKind.Canopy, CameraKind.Mount };
+        private static readonly CameraKind[] cameras = { CameraKind.Chase, CameraKind.Nose, CameraKind.Flyby, CameraKind.Free, CameraKind.Wing, CameraKind.Front, CameraKind.Cockpit, CameraKind.TV, CameraKind.Canopy, CameraKind.Pair, CameraKind.Mount };
         private static readonly string[] cameraNames = cameras.Select(k => k == CameraKind.Mount ? "Custom" : k.ToString()).ToArray();
 
         // ---- left: units ----

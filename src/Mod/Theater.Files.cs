@@ -43,7 +43,7 @@ namespace Debrief
                 string folder = f.Saved ? Plugin.Folder : SavedFolder;
                 Directory.CreateDirectory(folder);
                 string to = Free(folder, f.Title);
-                File.Move(f.Path, to); Renamed(f.Title, Path.GetFileNameWithoutExtension(to));
+                File.Move(f.Path, to); Bookmarks.Follow(f.Path, to); Renamed(f.Title, Path.GetFileNameWithoutExtension(to));
                 // An old recording that is unlocked gets its full time again, and does not vanish at the next start.
                 if (f.Saved) File.SetCreationTime(to, DateTime.Now);
                 message = f.Saved ? NameOf(f) + " is unlocked." : NameOf(f) + " is locked. It is under Saved Recordings now.";
@@ -57,7 +57,7 @@ namespace Debrief
             renaming = null;
             name = Recorder.Safe(name).Trim().TrimEnd('.').Trim();
             if (name == "" || name == NameOf(f)) return;
-            try { string to = Free(Path.GetDirectoryName(f.Path), f.From.ToString(Stamp, System.Globalization.CultureInfo.InvariantCulture) + " " + name); File.Move(f.Path, to); Renamed(f.Title, Path.GetFileNameWithoutExtension(to)); message = "Renamed to " + name + "."; }
+            try { string to = Free(Path.GetDirectoryName(f.Path), f.From.ToString(Stamp, System.Globalization.CultureInfo.InvariantCulture) + " " + name); File.Move(f.Path, to); Bookmarks.Follow(f.Path, to); Renamed(f.Title, Path.GetFileNameWithoutExtension(to)); message = "Renamed to " + name + "."; }
             catch (Exception e) { message = "Could not rename it: " + e.Message; }
             ListFiles();
         }
@@ -79,7 +79,7 @@ namespace Debrief
                 {
                     if (needed.Contains(Path.GetFileNameWithoutExtension(f.Name))) continue; if ((DateTime.Now - AgeFrom(f)).TotalDays <= days) continue;
                     ReplayFile.LoadHeader(f.FullName);   // nothing but our own recordings
-                    f.Delete(); Plugin.Log.LogInfo("Deleted " + f.Name + ", which was older than " + days + " days and not locked.");
+                    f.Delete(); Bookmarks.Forget(f.FullName); Plugin.Log.LogInfo("Deleted " + f.Name + ", which was older than " + days + " days and not locked.");
                 }
                 catch (Exception e) { Plugin.Log.LogWarning("Left " + f.Name + " alone: " + e.Message); }
         }

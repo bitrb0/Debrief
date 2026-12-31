@@ -181,11 +181,13 @@ namespace Debrief
         /// <param name="warned">Whose warnings are heard: the aircraft that the camera is in.</param>
         /// <param name="over">How high that one is above the ground.</param>
         /// <param name="dead">For how long the camera has been without a signal, or less than 0.</param>
+        /// <summary>The aircraft that the camera shows. Others far away must not drown it out.</summary>
+        private Track followed;
         public void Show(float t, float pace, Vector3 origin, Vector3 ear, Track seat, Track shown, bool attached, float dead, Breath pilot = null, bool nose = false, Track warned = null, float over = 0f, bool muted = false)
         {
             Cost.Begin(); this.muted = muted; if (Static(dead, pace)) { Hush(); alarms?.Mute(); wheels?.Mute(); gates?.Show(t, 0f, 0f, ear, Speaker); last = t; return; }
             // The game has recordings of its own for the pilot's seat, and lets the canopy take the edge off what comes from outside.
-            inside = seat; Hear(seat != null ? 1 : nose ? 2 : 0);
+            inside = seat; followed = shown; Hear(seat != null ? 1 : nose ? 2 : 0);
             float volume = muted ? 0f : Settings.Volume.Value, dt = t - last;
             bool quiet = volume < 0.01f || pace <= 0f || pace > 4.1f, jumped = !(dt >= 0f && dt < 0.5f);
             // Two pictures can fall on the same moment. Nothing has stopped then, and speeds are what they were.
@@ -342,7 +344,7 @@ namespace Debrief
             foreach (var l in LoopsOf(k, k == inside))
             {
                 if (distance > l.Like.maxDistance * l.Far) continue;
-                var (loud, pitch) = l.Play(k, then, here); if (loud < 0.004f) continue;
+                var (loud, pitch) = l.Play(k, then, here); if (k.IsFlyer && k != followed && k != inside) loud *= Hearing.Engine(distance); if (loud < 0.004f) continue;
                 float worth = loud * Mathf.Min(l.Boost, 3f) * Fades(l, distance); if (worth < 0.0006f) continue;
                 // What plays already goes on, unless something clearly louder needs its place. Otherwise two that are equally loud would take turns.
                 if (voices.Exists(v => v.Track == k && v.Loop == l)) worth *= 1.7f; if (l.Shots != null) worth *= 1.5f;
@@ -506,7 +508,7 @@ namespace Debrief
             if (clip == null || after * Speed > like.maxDistance || late > clip.length * 0.8f) return;
             var s = shots.Find(x => !x.isPlaying);
             if (s == null && shots.Count < Bangs) { shots.Add(s = Speaker("Bang")); s.gameObject.AddComponent<AudioLowPassFilter>(); s.gameObject.AddComponent<Boost>(); }
-            if (s == null) s = shots[nextShot++ % shots.Count];
+            if (s == null) s = shots[nextShot++ % shots.Count]; if (boost < 8f) loud *= Hearing.Blast(after * Speed);
             // Air takes the high tones out of a far bang.
             s.GetComponent<AudioLowPassFilter>().cutoffFrequency = Mathf.Clamp(22000f / Mathf.Max(after, 0.01f), 1600f, 22000f); s.bypassListenerEffects = !Microphone.On; s.GetComponent<Boost>().Gain = boost;
             Copy(like, s, false); if (boost > 1f && like != close && like != far) s.minDistance *= 2.5f; s.transform.position = at; s.clip = clip;

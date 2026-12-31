@@ -49,6 +49,8 @@ namespace Debrief
             }
         }
 
+        /// <summary>A bookmark for this moment. Gives its time, or nothing when nothing is being recorded.</summary>
+        public float? Mark() { if (writer == null || Paused || CurrentFile == null) return null; Bookmarks.Add(CurrentFile, clock); return clock; }
         public void Pause() { Paused = true; if (writer != null) writer.Sync(); }
         public void Resume() => Paused = false;
 

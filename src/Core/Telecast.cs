@@ -209,6 +209,27 @@ namespace Debrief.Core
             return Of(all, t);
         }
 
+        private readonly Dictionary<(Track, float), Stand> kept = new Dictionary<(Track, float), Stand>();
+        /// <summary>How long somebody who has been told to stay is counted on to stay. The next one after that takes over at the same place.</summary>
+        private const float Patient = 90f;
+        /// <summary>
+        /// The live camera of a player: the unit's own plan, with or without what it fires, or one crew that stays where it is. The way it is asked here
+        /// is the same while a shot is recorded and when it is played again, so both show the same.
+        /// </summary>
+        public Stand At(Track k, float t, Angle angle)
+        {
+            if (!angle.Stays || angle.Ride) return At(k, t, angle.Ride);
+            float from = Math.Max(k.Start, Math.Min(angle.Since, Math.Max(k.Start, k.LastSample - 1f))); int n = Math.Max(0, (int)Math.Floor((t - from) / Patient)); var first = Keeps(k, from, from, null); for (int i = 1; i <= n; i++) first = Keeps(k, from + i * Patient, from, first); return first;
+        }
+        private Stand Keeps(Track k, float from, float since, Stand last)
+        {
+            if (kept.TryGetValue((k, from), out var s)) return s; float to = Math.Max(from + 1f, Math.Min(k.LastSample, from + Patient));
+            if (last != null) s = new Stand { From = from, To = to, Subject = k, Place = last.Place, Deck = last.Deck, Aboard = last.Aboard, Seen = 1f, Same = last };
+            // The next half minute decides where it is good to stand. What comes later is far away in any case.
+            else { var here = Along(k, from, Math.Max(from + 1f, Math.Min(to, from + 20f))); heights.Clear(); sights.Clear(); s = new Stand { From = from, To = to, Subject = k, Place = here.Place, Deck = here.Deck, Aboard = here.Aboard, Seen = here.Seen }; }
+            return kept[(k, from)] = s;
+        }
+
         private static Stand Of(List<Stand> all, float t) { for (int i = all.Count - 1; i > 0; i--) if (t >= all[i].From) return all[i]; return all[0]; }
 
         /// <param name="stays">Where the crew stands already. It only moves when it has to.</param>

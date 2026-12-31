@@ -12,7 +12,7 @@ namespace Debrief
     /// </summary>
     internal sealed partial class Theater
     {
-        private enum Sheet { None, Camera, Move, Speed, Moments, Film }
+        private enum Sheet { None, Camera, Angle, Move, Speed, Moments, Film }
         private const float DockHigh = 158f, FilmHigh = 82f, NextWide = 170f;
         private Sheet sheet; private float sheetHigh, stripScroll; private string hint = ""; private bool editHelp;
         /// <summary>Where the buttons of the editor are, by their names, for the self-test.</summary>
@@ -29,7 +29,7 @@ namespace Debrief
         private bool Tool(ref float x, float y, string sign, string name, string value, string what, GUIStyle style = null, bool lit = false, bool off = false)
         {
             style = style ?? (lit ? Skin.Lit : Skin.Button); float a = name == "" ? 0f : text.CalcSize(new GUIContent(Loud(name))).x, b = value == null ? 0f : text.CalcSize(new GUIContent(value)).x + 24f;
-            var r = Say(new Rect(x, y, 10f + (sign == "" ? 0f : 22f) + (a > 0f ? a + (b > 24f ? 12f : 8f) : 0f) + b + 6f, 36f), what); x = r.xMax + 7f; Spots[name == "" ? sign : name] = r;
+            var r = Say(new Rect(x, y, 10f + (sign == "" ? 0f : 22f) + (a > 0f ? a + (b > 24f ? 12f : 8f) : 0f) + b + 6f, 36f), what); x = r.xMax + 7f; Spots[name == "" ? sign : name] = r; if (name == "") Spots[sign == "cut" ? "Split" : sign == "copy" ? "Copy" : sign == "bin" ? "Delete" : sign] = r;
             bool hit = Press(r, "", style); var ink = off ? Skin.Muted : style == Skin.Button ? Skin.Ink : style.normal.textColor; float at = r.x + 10f;
             if (sign != "") { Sign(new Rect(at - 2f, r.y, 20f, 36f), sign, 17, ink); at += 22f; } if (a > 0f) { var words = new Rect(at, r.y + 7f, a + 8f, 24f); if (style == Skin.Button) Write(words, Loud(name), text, off ? Skin.Muted : Color.white); else Paint(words, Loud(name), text, off ? Skin.Muted : ink); at += a + 12f; }
             if (value != null) { if (lit) Paint(new Rect(at, r.y + 7f, b, 24f), value, text, ink); else Write(new Rect(at, r.y + 7f, b, 24f), value, text, Skin.Muted); Sign(new Rect(r.xMax - 24f, r.y, 20f, 36f), "open", 12, Skin.Muted); }
@@ -46,6 +46,8 @@ namespace Debrief
             float x = r.x + 12f, y = r.y + 9f; int lane = InFilm ? 1 : 0, to = Tabs(Say(new Rect(x, y, 206f, 36f), lane == 0 ? "You are watching the whole recording. Cinematic shows your film." : "You are watching your film. Recording shows everything that happened."), lane, "Recording", "Cinematic");
             Spots["Recording"] = new Rect(x, y, 103f, 36f); Spots["Cinematic"] = new Rect(x + 103f, y, 103f, 36f);
             if (to != lane) { if (to == 0) ToRecording(); else ToFilm(); return; }
+            // Placed from the right end, so it is measured first.
+            string name = Short(edit.Name, 21), length = Exact(edit.Length); float Wide(string s) => text.CalcSize(new GUIContent(s)).x; float all = 38f + 7f + 38f + 7f + 14f + 10f + Wide(name) + 6f + 24f + 6f + 7f + 66f + 10f + Wide(Loud("Render")) + 12f + 7f + 36f;
             x += 212f; Rule(ref x, y); var shot = InFilm ? Chosen : null;
             if (taking != null)
             {
@@ -56,21 +58,24 @@ namespace Debrief
             {
                 if (Tool(ref x, y, "record", "Record", null, "Plays the recording and takes what you see, until you press it again. Another camera begins another shot. Also the key R.", Skin.Danger)) { StartTaking(); return; }
                 if (Tool(ref x, y, "plus", "Add this moment", null, director ? "Adds the whole shot of the director that you see now." : "Adds the next 8 seconds, from the camera that you see now.", Skin.Primary)) { AddShot(); return; }
+                if (!director && (rig.Kind == CameraKind.Flyby || rig.Kind == CameraKind.TV)) { bool ride = rig.Kind == CameraKind.TV && Settings.RideMissiles.Value; if (Tool(ref x, y, "clock", "Angle", ride ? "Rides missiles" : Settings.HoldAngle.Value ? "Hold" : rig.Kind == CameraKind.TV ? "Crew moves" : "Every " + Settings.ShotLength.Value.ToString("0") + " s", ride ? "The TV camera follows what is fired, so it changes its place by itself. Turn off \"Ride missiles\" (B) to hold one place." : "Hold: the camera stays at this place for as long as you record. Press to change it.", null, false, ride)) { Settings.HoldAngle.Value = !Settings.HoldAngle.Value; return; } }
                 if (Tool(ref x, y, "star", "Moments", "", "Kills, crashes and ejections of this recording.", null, sheet == Sheet.Moments)) { Open(Sheet.Moments); return; }
             }
             else
             {
                 string head = "Shot " + (picked + 1); Write(new Rect(x, y + 7f, 70f, 24f), head, title, Color.white); x += title.CalcSize(new GUIContent(head)).x + 12f;
                 if (Tool(ref x, y, "camera", "Camera", CameraName(draft ?? shot), "Shows this shot from another camera.", null, sheet == Sheet.Camera)) { Open(Sheet.Camera); return; }
+                if (Tool(ref x, y, "clock", "Angle", AngleName(shot), "How long the camera stays at one place, and whether it does what it did while you recorded.", null, sheet == Sheet.Angle)) { Open(Sheet.Angle); return; }
                 if (Tool(ref x, y, "move", "Movement", MoveName(draft ?? shot, draft != null), "Lets the camera move from one place to another during the shot. This is Track Following.", null, sheet == Sheet.Move || shot.Goal != null)) { Open(Sheet.Move); return; }
                 if (Tool(ref x, y, "gauge", "Speed", PaceName(shot), "Slow motion, and faster than it was.", null, sheet == Sheet.Speed)) { Open(Sheet.Speed); return; }
-                Rule(ref x, y);
-                if (Tool(ref x, y, "cut", "Split", null, "Cuts this shot in two at the white line.")) { Settle(); Split(edit.Shots[picked]); return; }
-                if (Tool(ref x, y, "copy", "Copy", null, "Puts the same shot after this one, for example to show it from another camera.")) { Settle(); Before(); edit.Shots.Insert(picked + 1, edit.Shots[picked].Copy()); Changed(); Pick(picked + 1); return; }
-                if (Tool(ref x, y, "bin", "Delete", null, "Takes this shot out. Undo brings it back.")) { DeleteShot(); return; }
+                // Not enough room for all the words: these three have signs that say it as well.
+                Rule(ref x, y); float Word(string w0) => text.CalcSize(new GUIContent(Loud(w0))).x + 53f; bool tight = x + Word("Split") + Word("Copy") + Word("Delete") > r.xMax - 20f - all;
+                if (Tool(ref x, y, "cut", tight ? "" : "Split", null, "Cuts this shot in two at the white line.")) { Settle(); Split(edit.Shots[picked]); return; }
+                if (Tool(ref x, y, "copy", tight ? "" : "Copy", null, "Puts the same shot after this one, for example to show it from another camera.")) { Settle(); Before(); edit.Shots.Insert(picked + 1, edit.Shots[picked].Copy()); Changed(); Pick(picked + 1); return; }
+                if (Tool(ref x, y, "bin", tight ? "" : "Delete", null, "Takes this shot out. Undo brings it back.")) { DeleteShot(); return; }
             }
-            // Right: the film as a whole. Placed from the right end, so it is measured first.
-            string name = Short(edit.Name, 21), length = Exact(edit.Length); float Wide(string s) => text.CalcSize(new GUIContent(s)).x; float all = 38f + 7f + 38f + 7f + 14f + 10f + Wide(name) + 6f + 24f + 6f + 7f + 66f + 10f + Wide(Loud("Render")) + 12f + 7f + 36f; x = r.xMax - 12f - all;
+            // Right: the film as a whole.
+            x = r.xMax - 12f - all;
             if (Tool(ref x, y, "undo", "", null, "Takes back the last change. Also Ctrl+Z.", null, false, !CanUndo)) { Undo(); return; } x = Spots["undo"].x + 45f;
             if (Tool(ref x, y, "redo", "", null, "Does it again after all. Also Ctrl+Y.", null, false, redo.Count == 0)) { Redo(); return; } x = Spots["redo"].x + 45f; Rule(ref x, y);
             if (Tool(ref x, y, "", name, "", "New, open, rename, and help.", null, sheet == Sheet.Film)) { Open(Sheet.Film); return; } Spots["Film"] = Spots[name];
@@ -82,7 +87,9 @@ namespace Debrief
         }
 
         private static string Short(string s, int most) => s.Length <= most ? s : s.Substring(0, most - 1).TrimEnd() + "\u2026";
-        private static string MoveName(EditShot s, bool open = false) => s.Goal == null && !open ? "None" : s.Camera == CameraKind.Mount ? "On the aircraft" : trackNames[Array.IndexOf(trackModes, s.Follow)];
+        private static string MoveName(EditShot s, bool open = false) => s.Goal == null && !open ? "None" : s.Camera == CameraKind.Mount ? "On the aircraft" : s.Stops.Length > 0 ? "Path, " + (s.Stops.Length + 2) : trackNames[Array.IndexOf(trackModes, s.Follow)];
+        private static bool Stands(EditShot s) => s.Camera == CameraKind.Flyby || s.Camera == CameraKind.TV;
+        private string AngleName(EditShot s) => !Stands(s) ? "Hold" : !s.Live ? "Planned" : s.Camera == CameraKind.TV ? s.Angle.Ride ? "Rides missiles" : s.Angle.Stays ? "Hold" : "Crew moves" : s.Angle.Stays ? "Hold" : "Every " + s.Angle.Every.ToString("0") + " s";
         private static string PaceName(EditShot s) => s.Points.Length > 0 ? s.Points.Length == 4 ? "Slow at the hit" : "Changes" : s.PaceTo != s.Pace ? s.PaceTo > s.Pace ? "Speeds up" : "Slows down" : s.Pace == 1f ? "Normal" : s.Pace.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "x";
 
         /// <summary>One line above the bar: what the button under the mouse does, or what is going on.</summary>
@@ -132,7 +139,7 @@ namespace Debrief
             if (revealed != picked && ends == 0 && hauled < 0) { revealed = picked; float a = 0f; for (int i = 0; i < picked && i < n; i++) a += WideOf(edit.Shots[i], scale); if (picked >= 0 && picked < n) { float b = a + WideOf(edit.Shots[picked], scale); if (b + 60f > stripScroll + r.width) stripScroll = b + 60f - r.width; if (a - 60f < stripScroll) stripScroll = a - 60f; } }
             if (taking != null) { float a = extra; for (int i = 0; i < takingAt && i < n; i++) a += WideOf(edit.Shots[i], scale); stripScroll = a + 40f - r.width; } if (ends == 0) stripScroll = Mathf.Clamp(stripScroll, 0f, most);
             // The strip may be longer than the bar is wide. What sticks out is cut off.
-            GUI.BeginGroup(r); var mouse = ev.mousePosition; float x = Pad - stripScroll + (ends == 1 ? heldShift : 0f), top = 14f; int over = n; float overX = 0f; bool found = false;
+            GUI.BeginGroup(r); var mouse = ev.mousePosition; float x = Pad - stripScroll + (ends == 1 ? heldShift : 0f), top = 14f; int over = n; float overX = 0f; bool found = false; float needleAt = float.NaN;
             bool inside = mouse.x >= 0f && mouse.x <= r.width && mouse.y >= 0f && mouse.y <= r.height;
             for (int i = 0; i <= n; i++)
             {
@@ -143,7 +150,7 @@ namespace Debrief
                 Shape(new Rect(box.x - 2f, box.y - 2f, box.width + 4f, box.height + 4f), Skin.Tile, lit ? Skin.Accent : Skin.Edge); Fill(box, Skin.Well); Photograph(s, box, hauling && hauled == i ? 0.35f : 1f);
                 Tag(new Rect(box.x + 5f, box.y + 5f, i > 8 ? 30f : 24f, 20f), (i + 1 + (taking != null && i >= takingAt ? 1 : 0)).ToString(), Shade); string last = s.Length.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " s", cam = CameraName(s) + (s.Goal != null ? "  \u2197" : "");
                 float lw = small.CalcSize(new GUIContent(last)).x + 10f, cw = small.CalcSize(new GUIContent(cam)).x + 12f; Tag(new Rect(box.xMax - lw - 5f, box.yMax - 24f, lw, 19f), last, Shade); if (cw + lw + 16f < box.width) Tag(new Rect(box.x + 5f, box.yMax - 24f, cw, 19f), cam, Shade);
-                if (rolling && i == rolled) { float at = box.x + box.width * Mathf.Clamp01((roll - edit.Start(i)) / Mathf.Max(0.01f, s.Length)); Fill(new Rect(at - 1f, 2f, 3f, FilmHigh + 18f), Needle); }
+                if (rolling && i == rolled) { float at = box.x + box.width * Mathf.Clamp01((roll - edit.Start(i)) / Mathf.Max(0.01f, s.Length)); needleAt = at; }
                 if (!lit || playing || taking != null) continue;
                 // The two ends of the chosen shot.
                 var left = new Rect(box.x - 7f, box.y - 4f, 13f, box.height + 8f); var right = new Rect(box.xMax - 6f, box.y - 4f, 13f, box.height + 8f); foreach (var h in new[] { left, right }) { Shape(h, Skin.Tile, Skin.Accent); Fill(new Rect(h.x + 5f, h.center.y - 11f, 3f, 22f), Skin.OnAccent); }
@@ -157,6 +164,7 @@ namespace Debrief
                 if (GUI.Button(next, "", Skin.Button)) { GUIUtility.keyboardControl = 0; GUI.EndGroup(); ToRecording(); if (rolling) return; picked = n - 1; if (n > 0) Jump(edit.Shots[n - 1].To); playing = false; Tip("This is where your last shot ends. Go on from here or find another moment, then press Record or Add this moment."); return; }
                 Sign(new Rect(next.x + 22f, next.y, 24f, next.height), "plus", 18, accent); Write(new Rect(next.x + 52f, next.y + FilmHigh / 2f - 12f, 100f, 24f), "Next shot", text, Color.white);
             }
+            if (!float.IsNaN(needleAt)) { Fill(new Rect(needleAt - 1f, 6f, 3f, FilmHigh + 14f), Needle); Shape(new Rect(needleAt - 8f, 0f, 16f, 16f), Skin.Knob); Spots["Needle"] = new Rect(r.x + needleAt - 8f, r.y - 1f, 16f, 16f); }
             if (hauling && Painting) Fill(new Rect(overX - 2f, 4f, 4f, FilmHigh + 14f), Skin.Accent);
             // A press on a shot chooses it. Moving the mouse with the button down takes it along. The narrow line above the pictures moves through the film.
             if (ev.type == EventType.MouseDown && ev.button == 0 && inside && mouse.x < x && taking == null && n > 0)

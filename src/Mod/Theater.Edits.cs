@@ -85,7 +85,7 @@ namespace Debrief
         private void Redo() { if (edit == null || taking != null) return; if (redo.Count == 0) { Tip("There is nothing to do again."); return; } var to = redo[redo.Count - 1]; redo.RemoveAt(redo.Count - 1); undo.Add(edit.Write()); Put(to); Tip("Done again."); }
         private void Put(string[] to)
         {
-            seeking = 0; draft = null; taking = null; sheet = sheet == Sheet.Speed ? sheet : Sheet.None; var was = Edit.Read(to); edit.Shots.Clear(); edit.Shots.AddRange(was.Shots); rolling = playing = false; rig.ShotFrom = rig.ShotTo = float.NaN; Changed(); Pick(Mathf.Clamp(picked, edit.Shots.Count > 0 ? 0 : -1, edit.Shots.Count - 1));
+            seeking = 0; draft = null; taking = null; sheet = sheet == Sheet.Speed ? sheet : Sheet.None; var was = Edit.Read(to); edit.Shots.Clear(); edit.Shots.AddRange(was.Shots); edit.Mood = was.Mood; rolling = playing = false; rig.ShotFrom = rig.ShotTo = float.NaN; Changed(); Pick(Mathf.Clamp(picked, edit.Shots.Count > 0 ? 0 : -1, edit.Shots.Count - 1));
         }
 
         // ---- files ----
@@ -181,23 +181,51 @@ namespace Debrief
             var (i, into) = edit.At(roll); if (only >= 0 && i != only) { into = roll < RollTo - 0.001f ? 0f : edit.Shots[only].Length; i = only; } var s = edit.Shots[i];
             if (i != rolled)
             {
-                rolled = i; rolledCut = CutOf(s); jumpedAt = Pulse.Now; rig.ShotFrom = float.NaN; if (rolledCut.Subject != null) anchor = rolledCut.Subject;
+                rolled = i; rolledCut = CutOf(s); jumpedAt = Pulse.Now; rig.ShotFrom = float.NaN; liveShown = null; if (rolledCut.Subject != null) anchor = rolledCut.Subject;
             }
             Pose(s, into); if (editing && only < 0 && ends == 0) picked = i;
         }
         private void Pose(EditShot s, float into)
         {
-            time = Mathf.Clamp(s.Time(into), 0f, rec.Duration); Show(rolledCut); rig.View(s.Yaw, s.Pitch, s.Zoom);
+            time = Mathf.Clamp(s.Time(into), 0f, rec.Duration); if (s.Live) ShowLive(s, rolledCut); else { liveShown = null; Show(rolledCut); } rig.View(s.Yaw, s.Pitch, s.Zoom);
             if (s.View == null) return; var v = s.Seen(into, UnitOf);
             if (s.Camera == CameraKind.Free) rig.Hold(U.V(v.At), U.Q(v.Turn), v.Lens); else if (s.Camera == CameraKind.Mount) rig.Fix(U.V(v.At), U.Q(v.Turn), v.Lens);
         }
-        private Cut rolledCut;
+        private Cut rolledCut; private EditShot liveShown;
+        /// <summary>A shot that was recorded by hand: the camera works as it does in the hands of the player, not as the director would plan it.</summary>
+        private void ShowLive(EditShot s, Cut c)
+        {
+            showing = null; cutLook = c.Look; rig.Framing = default; rig.Group = null; rig.ShotFrom = rig.ShotTo = float.NaN; rig.Angle = s.Angle; if (liveShown == s && rig.Subject == c.Subject && rig.Kind == c.Camera) return;
+            liveShown = s; rig.Subject = c.Subject; rig.Kind = c.Camera; rig.ResetView(); rig.Snap();
+        }
+        /// <summary>Whether the camera for a shot knows where to stand. Looking for a place takes many pictures.</summary>
+        private bool ScoutShot(EditShot s, Cut c) => c.Camera != CameraKind.TV || c.Subject == null || (s.Live ? rig.Scout(c.Subject, s.From, s.To, s.Angle) : rig.Scout(s.From, c));
+
+        // ---- one place or several ----
+
+        private Core.Angle held; private Track heldOf; private CameraKind heldKind; private float heldUntil; private bool elsewhere;
+        /// <summary>
+        /// Where the camera stands while the player is in charge. In the editor it stays at its place for as long as the replay runs, unless the player
+        /// wants something else. Elsewhere it takes a new one as often as the shot length says.
+        /// </summary>
+        private void WatchAngle()
+        {
+            var k = rig.Subject; if (k == null) return; bool ride = Settings.RideMissiles.Value; int chase = (int)Settings.Chase.Value;
+            if (seeking == 1 && Chosen is EditShot s) { rig.Angle = s.Live ? s.Angle : AngleFor(s.Camera, s.From, s.To); if (!s.Live) rig.Angle.Chase = (int)ChaseStyle.Level; return; }
+            if (!editing || !Settings.HoldAngle.Value || ride && rig.Kind == CameraKind.TV) { rig.Angle = new Core.Angle { Every = Mathf.Max(3f, Settings.ShotLength.Value), Since = k.Start, Ride = ride, Chase = chase }; heldOf = null; elsewhere = false; return; }
+            if (heldOf != k || heldKind != rig.Kind || elsewhere) { held = new Core.Angle { Since = time, Side = elsewhere ? held.Side + 1 : (int)time & 1 }; heldUntil = time; elsewhere = false; }
+            // Somewhere else in the recording. While the line is dragged there is one place for every eight seconds, so that the picture does not run away.
+            else if (time < held.Since - 0.5f || time > heldUntil + Mathf.Max(0.6f, speeds[speed] * 0.3f)) { float part = Mathf.Floor((time - k.Start) / 8f); held = new Core.Angle { Since = k.Start + part * 8f, Side = Mathf.Abs((int)part) }; heldUntil = time; }
+            heldOf = k; heldKind = rig.Kind; heldUntil = Mathf.Max(heldUntil, time); held.Ride = ride; held.Chase = chase; rig.Angle = held;
+        }
+        /// <summary>One place for a whole shot. The crew on the ground has to be there from the beginning, the others where the unit comes past.</summary>
+        private static Core.Angle AngleFor(CameraKind kind, float from, float to) => kind == CameraKind.TV ? new Core.Angle { Since = from, Chase = (int)Settings.Chase.Value } : Core.Angle.Held(from, to, false, (int)Settings.Chase.Value);
 
         /// <summary>What the next shot of the film needs, a few seconds before it. True while there is more to do.</summary>
         private bool RollAhead()
         {
             if (only >= 0 || rolled < 0 || rolled + 1 >= edit.Shots.Count || edit.Start(rolled + 1) - roll > 12f) return false; var s = edit.Shots[rolled + 1]; var c = CutOf(s);
-            if (c.Camera == CameraKind.TV && c.Subject != null && !rig.Scout(s.From, c)) return true;
+            if (!ScoutShot(s, c)) return true;
             if (c.Camera == CameraKind.Impact && !rig.Scout(StrikeOf(c.Shot))) return true;
             return puppets.Ahead(rec, s.From, begun && playing);
         }
@@ -207,11 +235,11 @@ namespace Debrief
         /// <summary>Takes over the camera that is on the screen now.</summary>
         private void Take(EditShot s)
         {
-            s.Camera = rig.Kind; s.Unit = rig.Subject != null ? rec.Tracks.IndexOf(rig.Subject) : -1; s.Look = -1; s.Named = ""; s.Together = false; s.Goal = null; s.Follow = Core.Follow.Off; s.View = See(); s.PlanFrom = s.From; s.PlanTo = s.To;
-            (s.Yaw, s.Pitch, s.Zoom) = rig.Planned(time); if (s.Camera == CameraKind.Free || s.Camera == CameraKind.Mount) { s.Yaw = s.Pitch = 0f; s.Zoom = 1f; }
+            s.Camera = rig.Kind; s.Unit = rig.Subject != null ? rec.Tracks.IndexOf(rig.Subject) : -1; s.Look = -1; s.Named = ""; s.Together = false; s.Goal = null; s.Follow = Core.Follow.Off; s.View = See(); s.PlanFrom = s.From; s.PlanTo = s.To; s.Live = true; s.Angle = rig.Angle;
+            (s.Yaw, s.Pitch, s.Zoom) = rig.Viewed; if (s.Camera == CameraKind.Free || s.Camera == CameraKind.Mount) { s.Yaw = s.Pitch = 0f; s.Zoom = 1f; }
             if (s.Camera == CameraKind.Mount && mountNow != null && !director) s.Named = mountNow.Name; if (LookedAt is Track l) s.Look = rec.Tracks.IndexOf(l);
             // When a missile arrives in this moment, the picture is that of the impact camera.
-            if (rig.Strike != null && rig.Kind != CameraKind.TV) { s.Camera = CameraKind.Impact; s.Unit = rec.Tracks.IndexOf(rig.Strike.Shot.Weapon); }
+            if (rig.Strike != null && rig.Kind != CameraKind.TV) { s.Camera = CameraKind.Impact; s.Unit = rec.Tracks.IndexOf(rig.Strike.Shot.Weapon); s.Live = false; }
         }
         private View? See()
         {
@@ -260,7 +288,7 @@ namespace Debrief
             if (!(time > s.From + EditShot.Shortest && time < s.To - EditShot.Shortest)) { message = "Stop somewhere inside the shot first, then split it there."; return; }
             // Both halves play on just as the whole one did.
             Before(); message = ""; var second = s.Copy(); float pace = s.PaceAt(time);
-            if (s.Goal != null && s.View != null) { float f = 0f; while (f < s.Length && s.Time(f) < time) f += 0.02f; var half = s.Seen(f, UnitOf); s.Goal = half; second.View = half; s.TrackTo = second.TrackFrom = time; }
+            if (s.Goal != null && s.View != null) { float f = s.Film(time); var half = s.Seen(f, UnitOf); float cut = f / s.Length; var stops = s.Stops; s.Goal = half; second.View = half; s.TrackTo = second.TrackFrom = time; s.Stops = stops.Where(o => o.U < cut - 0.02f).Select(o => new EditShot.Stop { U = o.U / cut, T = o.T, View = o.View }).ToArray(); second.Stops = stops.Where(o => o.U > cut + 0.02f).Select(o => new EditShot.Stop { U = (o.U - cut) / (1f - cut), T = o.T, View = o.View }).ToArray(); }
             s.To = time; s.PaceTo = pace; second.From = time; second.Pace = pace; edit.Shots.Insert(picked + 1, second); Changed(); Pick(picked + 1);
         }
 
@@ -305,8 +333,8 @@ namespace Debrief
                 float w = wide * edit.Shots[i].Length / whole; var box = new Rect(x, line.y + 3, Mathf.Max(2f, w - 2f), line.height - 6); x += w; bool lit = rolling ? i == rolled : i == picked;
                 Shape(box, Skin.Tile, lit ? Skin.Chosen : Skin.Card); if (w > 26f) Write(new Rect(box.x + 8, box.y + 4, box.width - 12, 24), (i + 1) + (w > 90f ? "  " + CameraName(edit.Shots[i]) : ""), text, lit ? Color.white : Skin.Muted);
             }
-            if (at >= 0f) Fill(new Rect(line.x + 3 + wide * at / whole - 1, line.y, 2, line.height), Color.white);
-            if (ev.type == EventType.MouseDown && ev.button == 0 && line.Contains(ev.mousePosition)) { stripping = true; ev.Use(); }
+            if (at >= 0f) { float head = line.x + 3 + wide * at / whole; Fill(new Rect(head - 1, line.y - 2, 3, line.height + 3), Needle); Shape(new Rect(head - 8, line.y - 8, 16, 16), Skin.Knob); }
+            if (ev.type == EventType.MouseDown && ev.button == 0 && new Rect(line.x - 8, line.y - 8, line.width + 16, line.height + 8).Contains(ev.mousePosition)) { stripping = true; ev.Use(); }
             if (!stripping) return; if (!Input.GetMouseButton(0)) { stripping = false; return; }
             float to = Mathf.Clamp01((Mouse.x - line.x - 3) / wide) * whole; if (!rolling || only >= 0 || Mathf.Abs(to - roll) > 0.01f) { bool was = playing; Roll(to); playing = was; picked = rolled; }
         }

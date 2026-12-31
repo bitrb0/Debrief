@@ -32,7 +32,7 @@ namespace Debrief.Core
     public sealed class Mist
     {
         private const int Wide = 112, Deep = 176, Along = 128, Lx = 44, Ly = 22, Lz = 44;
-        private readonly float[] strong = new float[2 * Wide * Deep], grain = new float[2 * Wide * Deep], tall = new float[Wide], floor = new float[Wide], lead = new float[Wide], trail = new float[Wide], shade = new float[Lx * Ly * Lz], above = new float[Lx * Ly * Lz];
+        private readonly float[] strong = new float[2 * Wide * Deep], grain = new float[2 * Wide * Deep], tall = new float[Wide], floor = new float[Wide], lead = new float[Wide], trail = new float[Wide], under = new float[Wide], shade = new float[Lx * Ly * Lz], above = new float[Lx * Ly * Lz];
         private readonly float[] rx = new float[2 * Along], ry = new float[2 * Along], rr = new float[2 * Along], rs = new float[2 * Along], rc = new float[2 * Along], rn = new float[2 * Along], rb = new float[2 * Along];
         private float x1, za, zb, sheet, ropeFrom, ropeFar, rope, cone, size, thick, rear, egg, tail, tailAt, tailSize, t, own;
         private Slipstream air; private float wet, layerWay, lumpWay, wispWay, shake, tear, lift, most, cold;
@@ -46,6 +46,8 @@ namespace Debrief.Core
 
         /// <summary>How much quicker than the first version everything in the mist moves. Air over a wing passes it in a tenth of a second.</summary>
         public const float Pace = 2f;
+        /// <summary>How fast the shapes drifted at 240 m/s when the pace of the small streaks was chosen.</summary>
+        private const double Usual = 31.2;
         private static float Rise(float a, float b, float x) { x = (x - a) / (b - a); return x <= 0f ? 0f : x >= 1f ? 1f : x * x * (3f - 2f * x); }
 
         /// <summary>Works out where the droplets are at one moment, in calm and level flight.</summary>
@@ -53,9 +55,9 @@ namespace Debrief.Core
         /// <summary>Works out where the droplets are at one moment.</summary>
         public void Make(Outline o, Damp d, float time, int seed, Slipstream stream)
         {
-            air = stream; t = time * Pace % 4096f; own = (seed * 7.31f) % 61f; sheet = d.Sheet < 0.01f ? 0f : d.Sheet; rope = d.Rope < 0.01f ? 0f : d.Rope; cone = d.Cone < 0.01f ? 0f : d.Cone * (1f - 0.35f * d.Sheet); Any = sheet > 0f || rope > 0f || cone > 0f; if (!Any) return;
+            air = stream; t = (float)(stream.Flow / Usual * Pace % 4096.0); own = (seed * 7.31f) % 61f; sheet = d.Sheet < 0.01f ? 0f : d.Sheet; rope = d.Rope < 0.01f ? 0f : d.Rope; cone = d.Cone < 0.01f ? 0f : d.Cone * (1f - 0.35f * d.Sheet); Any = sheet > 0f || rope > 0f || cone > 0f; if (!Any) return;
             int last = o.X.Length - 1; x1 = o.X[last] + 0.5f; za = float.MinValue; zb = float.MaxValue; float y0 = 0f, y1 = 0f, root = o.Front[0] - o.Rear[0]; for (int i = 0; i <= last; i++) { za = Math.Max(za, o.Front[i]); zb = Math.Min(zb, o.Rear[i]); y0 = Math.Min(y0, o.Y[i]); y1 = Math.Max(y1, o.Y[i]); }
-            za += 0.1f; zb -= 0.35f * Math.Min(root, 6f); if (sheet > 0f || cone > 0f) Weather(); if (sheet > 0f) Parallel.For(0, 2, s => Sheets(o, d, s));
+            ropeSkin = y0; ropeTail = o.Tail; za += 0.1f; zb -= 0.35f * Math.Min(root, 6f); if (sheet > 0f || cone > 0f) Weather(); if (sheet > 0f) Parallel.For(0, 2, s => Sheets(o, d, s));
             bx = 0.5f; by0 = y0 - 0.2f; by1 = y1 + 0.5f; bz0 = 0f; bz1 = 0f; if (sheet > 0f) { bx = x1; by1 = y1 + 0.42f * Math.Min(root, 6f) + 0.3f; bz0 = zb; bz1 = za; }
             if (rope > 0f) { Ropes(o); bx = Math.Max(bx, o.X[0] + 2.6f); by1 = Math.Max(by1, y1 + 3f); by0 = Math.Min(by0, y0 - 0.6f); bz0 = Math.Min(bz0, ropeFrom - ropeFar); bz1 = Math.Max(bz1, ropeFrom + 0.2f); }
             if (cone > 0f)
@@ -71,7 +73,7 @@ namespace Debrief.Core
             float far = o.X[o.X.Length - 1], root = o.X[0], quick = d.Swift, much = sheet, mine = own + s * 13.7f, pulse = 0.94f + 0.12f * Grain.At(t * 1.9f, mine, 2f), way = s == 0 ? -1f : 1f;
             for (int i = 0; i < Wide; i++)
             {
-                float x = x1 * i / (Wide - 1f), u = (x - root) / (far - root); var (_, front, back, y) = o.At(u); float chord = Math.Max(0.3f, front - back); if (s == 0) { floor[i] = y; tall[i] = 0.215f * Math.Min(chord, 5.5f); lead[i] = front; trail[i] = back; }
+                float x = x1 * i / (Wide - 1f), u = (x - root) / (far - root); var (_, front, back, y) = o.At(u); float chord = Math.Max(0.3f, front - back); if (s == 0) { floor[i] = y; under[i] = o.Under == null ? y - 9f : o.Under[Math.Max(0, Math.Min(o.Under.Length - 1, (int)(u * (o.Under.Length - 1) + 0.5f)))]; tall[i] = 0.215f * Math.Min(chord, 5.5f); lead[i] = front; trail[i] = back; }
                 // Lift is strongest inside and goes to nothing at the tip. Along the body the flow is slower.
                 float lift = u >= 1f ? 0f : (float)Math.Pow(1f - Math.Max(0f, u) * Math.Max(0f, u), 0.42f) * (0.62f + 0.38f * Rise(-0.02f, 0.16f, u)); if (x < root) lift *= Rise(root - 0.5f, root, x);
                 float slow = 0.13f * tear * (Grain.At(x * 0.75f, t * 1.3f, mine) - 0.5f) + 0.10f * tear * (Grain.At(x * 2.1f, t * 2.9f, mine + 5f) - 0.5f);
@@ -112,7 +114,7 @@ namespace Debrief.Core
             if (sheet > 0f && !bare && ax < x1 && z > zb && z < za)
             {
                 float fx = ax / x1 * (Wide - 1), fz = (z - zb) / (za - zb) * (Deep - 1); int i = (int)fx, j = (int)fz; if (i > Wide - 2) i = Wide - 2; if (j > Deep - 2) j = Deep - 2; float u = fx - i, v = fz - j, high = y - (floor[i] + (floor[i + 1] - floor[i]) * u), scale = tall[i] + (tall[i + 1] - tall[i]) * u;
-                if (high > 0f && high < scale * 1.75f)
+                if (high > 0f && high < scale * 1.75f && y > under[i])
                 {
                     int n = (s * Wide + i) * Deep + j, m = n + Deep; float a = strong[n] + (strong[n + 1] - strong[n]) * v, b = strong[m] + (strong[m + 1] - strong[m]) * v, power = a + (b - a) * u;
                     if (power > 0.9f)
@@ -124,7 +126,8 @@ namespace Debrief.Core
                     }
                 }
             }
-            if (rope > 0f)
+            // The ropes lie on top as well. They swell on their way back, and without this they came out below the wing and hung in front of the belly.
+            if (rope > 0f && !(bare && z > ropeTail))
             {
                 float f = (ropeFrom - z) / ropeFar * (Along - 1);
                 if (f > 0f && f < Along - 1)
@@ -133,7 +136,7 @@ namespace Debrief.Core
                     if (q < 5f)
                     {
                         float body = (float)Math.Exp(-q * 1.1f), whole = rb[n]; if (fine) { float a = (dx * rc[n] + dy * rs[n]) / r, b = (dy * rc[n] - dx * rs[n]) / r; body *= Math.Max(0f, 0.15f + 1.7f * Grain.At(a * 1.1f + own, b * 1.1f, z * 0.35f + t * 3f) - 0.35f * (1f - whole)); }
-                        sum += (rn[n] + (rn[n + 1] - rn[n]) * f) * (2.6f * body + 5.5f * whole * (float)Math.Exp(-q * 11f)) * Math.Min(1.6f, 0.45f / (0.12f + r));
+                        sum += (rn[n] + (rn[n + 1] - rn[n]) * f) * (2.6f * body + 5.5f * whole * (float)Math.Exp(-q * 11f)) * Math.Min(1.6f, 0.45f / (0.12f + r)) * Topside(y, z);
                     }
                 }
             }
@@ -144,6 +147,10 @@ namespace Debrief.Core
             return sum;
         }
 
+        private float ropeSkin, ropeTail;
+        /// <summary>1 above the wing, 0 below it. Behind the aircraft nothing is in the way any more.</summary>
+        private float Topside(float y, float z) { float up = Rise(0f, 0.32f, y - ropeSkin); return z > ropeTail ? up : up + (1f - up) * Rise(0f, 4f, ropeTail - z); }
+
         /// <summary>
         /// What the air is like where the aircraft is now. Air is damp in patches of every size: patches of hundreds of metres make a cone come and go, layers a few
         /// metres high leave it only above or only below the aircraft, and small lumps tear it.
@@ -153,7 +160,7 @@ namespace Debrief.Core
             // The noise repeats after 16 lumps. Cutting whole rounds off keeps the numbers small and exact.
             float Lap(double lumps) => (float)(lumps - Math.Floor(lumps / 16.0) * 16.0); double w = air.Way;
             float slow = Grain.At(Lap(w / 540.0), own, 1.3f) - 0.5f, middle = Grain.At(Lap(w / 190.0), own, 6.1f) - 0.5f, quick = Grain.At(Lap(w / 45.0), own, 11.7f) - 0.5f;
-            wet = 0.62f * slow + 0.46f * middle + 0.16f * quick; if (wet > 0f) wet *= 0.5f; layerWay = Lap(w / 300.0); lumpWay = Lap(w * 0.13 / 4.2); wispWay = Lap(w * 0.13 / 1.5);
+            wet = 0.62f * slow + 0.46f * middle + 0.16f * quick; if (wet > 0f) wet *= 0.5f; layerWay = Lap(w / 300.0); lumpWay = Lap(air.Flow / 4.2); wispWay = Lap(air.Flow / 1.5);
             // The damper the air, the fuller the cloud. The shock behind it never stands quite still.
             egg = Rise(-0.10f, 0.22f, wet); shake = 2f * (Grain.At(Lap(w / 60.0), own, 3.9f) - 0.5f); tear = 0.75f + 0.95f * air.Rough; most = 0.525f + 0.17f * tear;
         }
@@ -235,6 +242,7 @@ namespace Debrief.Core
                     split[n] = d; both[n] = edge; share[n] = off <= 0f ? 1f : Parted(off, Rim); if (share[n] <= 0f) split[n] = None;
                 }
             });
+            if (known && (sheet > 0f || rope > 0f)) Faces(eye, right, over, ahead, w, tile, solid, Rim);
             ushort er = Half(g.High.X * 0.6f + g.Sun.X * 0.3f), eg = Half(g.High.Y * 0.6f + g.Sun.Y * 0.3f), eb = Half(g.High.Z * 0.6f + g.Sun.Z * 0.3f); float dx = (w.R - w.L) / tile, dy = (w.T - w.B) / tile, fine = sheet > 0f ? 0.055f : rope > 0f ? 0.07f : 0.12f, coarse = fine * 3f;
             Parallel.For(0, tile, y =>
             {
@@ -246,7 +254,7 @@ namespace Debrief.Core
                     // Droplets throw most light onward, so mist glows against the sun. Light that bounces around inside reaches deeper than straight light.
                     float glow = 0.47f * (0.62f + 0.38f * Math.Min(5f, 0.64f / (float)Math.Pow(1.36f - 1.2f * cos, 1.5f)));
                     // Seen from below, the wing hides what lies on it. Where exactly its skin is, is only known to a hand's breadth, so there nothing of the layer on top counts.
-                    var skin = eye + way * cut; bool under = cut < None && way.Y > 0f && Over(skin.X, skin.Y, skin.Z) < 0.45f, hidden = Through(eye, way);
+                    var skin = eye + way * cut; bool below = cut < None && way.Y > 0f && Over(skin.X, skin.Y, skin.Z) < 0.45f, hidden = Through(eye, way); if (cut < None && (sheet > 0f || rope > 0f)) below |= Belly(face[n], way.Y / len, Over(skin.X, skin.Y, skin.Z));
                     // A different start for every line, or all lines would have their steps at the same places.
                     float start = 52.9829189f * ((0.06711056f * x + 0.00583715f * y) % 1f); start -= (float)Math.Floor(start);
                     float ds = fine / len, step = coarse / len, s = a - start * step, r = 0f, gr = 0f, bl = 0f, left = 1f; int empty = 0; bool parted = false, dense = false; float fr = 0f, fg = 0f, fb = 0f, fl = 1f; int limit = 900; if ((b - a) / ds > 420f) { ds = (b - a) / 420f; step = ds * 3f; }
@@ -255,7 +263,7 @@ namespace Debrief.Core
                         float now = dense ? ds : step, to = s + now; if (!parted && to >= cut) to = cut; if (to > b) to = b; float mid = Math.Max(a, (s + to) * 0.5f), part = (to - Math.Max(s, a)) * len;
                         if (part > 0f)
                         {
-                            float px = eye.X + way.X * mid, py = eye.Y + way.Y * mid, pz = eye.Z + way.Z * mid, q = Thick(px, py, pz, true, hidden || under && !parted);
+                            float px = eye.X + way.X * mid, py = eye.Y + way.Y * mid, pz = eye.Z + way.Z * mid, q = Thick(px, py, pz, true, hidden || below && !parted);
                             if (q > 0f && !dense) { dense = true; empty = 0; s = Math.Max(s - step + ds, a - ds); if (parted && s < cut) s = cut; continue; }
                             if (q > 0f)
                             {
@@ -277,6 +285,35 @@ namespace Debrief.Core
                     Put(paint, front, fr, fg, fb, 1f - fl, cos); Put(paint, back, r, gr, bl, 1f - left, cos);
                 }
             });
+        }
+        /// <summary>
+        /// Whether the aircraft shows its underside at a point. The wing's height is measured on its outer part, so beside deep intakes the layer on top of the wing
+        /// may start below the skin. Whatever shows a downward side to the eye hides that layer, no matter how high the skin is there.
+        /// </summary>
+        private static bool Belly(float facing, float rising, float high) => facing < -0.2f || rising > 0.25f && facing < 0.35f && high < 1.6f;
+        private float[] face, faceSum; private int[] faceCount;
+        /// <summary>Which way the skin faces at every point, from -1 for straight down to 1 for straight up, as the aircraft sees it. Beside the aircraft it is that of the skin nearby.</summary>
+        private void Faces(Vec3 eye, Vec3 right, Vec3 over, Vec3 ahead, Window w, int tile, float[] solid, int rim)
+        {
+            const float None = 1e8f; int all = tile * tile; if (face == null || face.Length != all) { face = new float[all]; faceSum = new float[all]; faceCount = new int[all]; } float dx = (w.R - w.L) / tile, dy = (w.T - w.B) / tile; var raw = face;
+            Parallel.For(0, tile, y =>
+            {
+                float sum = 0f; int count = 0; var own = new float[tile]; for (int x = 0; x < tile; x++)
+                {
+                    own[x] = 2f; int n = y * tile + x; float d = solid[n]; if (d >= None) continue; float near = d * (dx + dy) * 6f + 0.12f; int a = x >= 2 && Math.Abs(solid[n - 2] - d) < near ? -2 : 0, b = x < tile - 2 && Math.Abs(solid[n + 2] - d) < near ? 2 : 0, c = y >= 2 && Math.Abs(solid[n - 2 * tile] - d) < near ? -2 : 0, e = y < tile - 2 && Math.Abs(solid[n + 2 * tile] - d) < near ? 2 : 0; if (a == b || c == e) continue;
+                    Vec3 P(int i, int j) => (ahead + right * (w.L + (x + i + 0.5f) * dx) + over * (w.B + (y + j + 0.5f) * dy)) * solid[n + i + j * tile]; var q = Vec3.Cross(P(b, 0) - P(a, 0), P(0, e) - P(0, c)); float len = q.Length; if (len < 1e-9f) continue; if (Vec3.Dot(q, P(0, 0)) > 0f) len = -len; own[x] = q.Y / len;
+                }
+                for (int x = 0; x < Math.Min(tile, rim); x++) if (own[x] <= 1f) { sum += own[x]; count++; }
+                for (int x = 0; x < tile; x++) { int i = x + rim, j = x - rim - 1; if (i < tile && own[i] <= 1f) { sum += own[i]; count++; } if (j >= 0 && own[j] <= 1f) { sum -= own[j]; count--; } faceSum[y * tile + x] = sum; faceCount[y * tile + x] = count; }
+                for (int x = 0; x < tile; x++) raw[y * tile + x] = own[x];
+            });
+            var wide = new float[all]; Parallel.For(0, tile, x =>
+            {
+                float sum = 0f; int count = 0; for (int y = 0; y < Math.Min(tile, rim); y++) { sum += faceSum[y * tile + x]; count += faceCount[y * tile + x]; }
+                for (int y = 0; y < tile; y++) { int i = y + rim, j = y - rim - 1; if (i < tile) { sum += faceSum[i * tile + x]; count += faceCount[i * tile + x]; } if (j >= 0) { sum -= faceSum[j * tile + x]; count -= faceCount[j * tile + x]; } wide[y * tile + x] = count > 0 ? sum / count : 1f; }
+            });
+            // On the aircraft itself a small neighbourhood counts, so that single edges and panels make no specks.
+            Parallel.For(0, tile, y => { for (int x = 0; x < tile; x++) { int n = y * tile + x; if (solid[n] >= None) continue; float sum = 0f; int count = 0; for (int v = Math.Max(0, y - 2); v <= Math.Min(tile - 1, y + 2); v++) for (int u = Math.Max(0, x - 2); u <= Math.Min(tile - 1, x + 2); u++) { float q = raw[v * tile + u]; if (q <= 1f) { sum += q; count++; } } if (count > 2) wide[n] = sum / count; } }); face = wide;
         }
         /// <summary>How much of the mist in front is still in front, by how many points it is away from the aircraft: all of it close by, nothing at the end of the rim.</summary>
         public static float Parted(float off, int rim) { float t = (off - rim * 0.45f) / (rim * 0.55f + 1f); if (t <= 0f) return 1f; if (t >= 1f) return 0f; return 1f - t * t * (3f - 2f * t); }

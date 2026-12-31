@@ -20,6 +20,8 @@ namespace Debrief
         private static Smog smog; private static bool smogFailed;
         /// <summary>Whether smoke is drawn anew, which also takes care of the air that aircraft stir up.</summary>
         public static bool Smokes => On && smog != null && !smogFailed;
+        /// <summary>For the test: the folder where the mist is written down.</summary>
+        public static string Dumps; public static bool Blank; private static int dumped;
         public static bool Hides(Veil v) => On && (v == Veil.Wing && Settings.RenderVapor.Value || v == Veil.Cone && Settings.RenderCone.Value);
 
         private sealed class Cloud
@@ -40,6 +42,19 @@ namespace Debrief
                 shell = new GameObject(name) { hideFlags = HideFlags.HideAndDontSave }; shell.AddComponent<MeshFilter>().sharedMesh = mesh; var r = shell.AddComponent<MeshRenderer>(); r.sharedMaterial = look; r.shadowCastingMode = ShadowCastingMode.Off; r.receiveShadows = false; r.lightProbeUsage = LightProbeUsage.Off; return mesh;
             }
 
+            public object[] world2;
+            /// <summary>For the test: everything the mist is painted from, so that a picture can be made again outside the game.</summary>
+            private void Dump(Vector3 eye, Vector3 r, Vector3 u, Vector3 f, Mist.Window w, Mist.Glow g, int tile, float[] solid)
+            {
+                using (var to = new System.IO.BinaryWriter(System.IO.File.Create(System.IO.Path.Combine(Dumps, "mist " + (dumped++ % 40).ToString("000") + ".bin"))))
+                {
+                    void V(Vec3 v) { to.Write(v.X); to.Write(v.Y); to.Write(v.Z); } void A(float[] a) { to.Write(a?.Length ?? 0); if (a != null) foreach (float x in a) to.Write(x); }
+                    var o = (Outline)world2[0]; var d = (Damp)world2[1]; var s = (Slipstream)world2[4]; to.Write((float)world2[2]); to.Write((int)world2[3]); A(o.X); A(o.Front); A(o.Rear); A(o.Y); A(o.Under); to.Write(o.Length); to.Write(o.Nose); to.Write(o.Tail);
+                    foreach (float x in new[] { d.Sheet, d.Rope, d.Tip, d.Cone, d.Swift, d.Lift }) to.Write(x); V(s.Ahead); V(s.Side); V(s.Over); V(s.Up); to.Write(s.Way); to.Write(s.Height); to.Write(s.Rough); to.Write(s.Flow);
+                    V(U.V(eye)); V(U.V(r)); V(U.V(u)); V(U.V(f)); foreach (float x in new[] { w.L, w.R, w.B, w.T, w.Near, w.Far }) to.Write(x); V(g.ToSun); V(g.Up); V(g.Sun); V(g.High); V(g.Low); to.Write(tile); A(solid);
+                }
+            }
+
             /// <summary>Paints the mist behind the aircraft and the mist in front of it as the camera sees them, and puts the two up behind and in front of it.</summary>
             /// <param name="tall">How many points of the video the aircraft with its mist is high, about.</param>
             /// <param name="world">The aircraft in the world, and the camera there.</param>
@@ -51,7 +66,7 @@ namespace Debrief
                 {
                     if (cuts != null) UnityEngine.Object.Destroy(cuts); cuts = new Texture2D(tile * 2, tile, TextureFormat.RGBAHalf, false, true) { name = "Debrief vapor", hideFlags = HideFlags.HideAndDontSave, wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear }; skin.mainTexture = cuts; paint = new ushort[tile * 2 * tile * 4];
                 }
-                solid = Depth.Of(camera, w, tile, parts, solid); Mist.Shade(glow.ToSun, glow.Up); Mist.March(U.V(eye), U.V(r), U.V(u), U.V(f), w, glow, tile, solid, paint); cuts.SetPixelData(paint, 0); cuts.Apply(false, false);
+                solid = Depth.Of(camera, w, tile, parts, solid); if (Dumps != null && world2 != null) try { Dump(eye, r, u, f, w, glow, tile, solid); } catch (Exception e) { Dumps = null; Plugin.Log.LogWarning("Dump: " + e.Message); } Mist.Shade(glow.ToSun, glow.Up); Mist.March(U.V(eye), U.V(r), U.V(u), U.V(f), w, glow, tile, solid, paint); cuts.SetPixelData(paint, 0); cuts.Apply(false, false);
                 for (int i = 0; i < 8; i++) { float d = i < 4 ? w.Far : w.Near; corners[i] = eye + d * (f + r * ((i & 1) == 0 ? w.L : w.R) + u * ((i & 2) == 0 ? w.B : w.T)); }
                 bool first = Body.vertexCount == 0; Body.vertices = corners; if (first)
                 {
@@ -83,7 +98,7 @@ namespace Debrief
         public static void End()
         {
             if (smog != null) { if (smog.Times > 0) Plugin.Log.LogInfo("Smoke of this video: " + Smoked + ", " + (smog.Took / smog.Times).ToString("0") + " ms each time, of which reading " + (smog.Reading / smog.Times).ToString("0") + ", wakes " + (smog.Winding / smog.Times).ToString("0") + ", shadows " + (smog.Shading / smog.Times).ToString("0") + "."); Plugin.Log.LogInfo("Smoke in each pass: " + (smog.Total / Math.Max(1, smog.Passes)).ToString("0.0") + " ms, " + smog.Passes + " passes, worked out " + smog.Times + " times."); Told += (Told == "" ? "" : "; ") + "smoke " + (smog.Total / Math.Max(1, smog.Passes)).ToString("0.0") + " ms in each pass, worked out " + smog.Times + " times in " + smog.Passes + " passes"; smog.Destroy(); smog = null; }
-            On = false; Stirs = null; foreach (var c in clouds) c.Destroy(); clouds.Clear(); if (look != null) UnityEngine.Object.Destroy(look); look = null; Depth.Destroy(); puppets = null; outlines.Clear(); tries.Clear();
+            On = false; Stirs = null; foreach (var c in clouds) c.Destroy(); clouds.Clear(); if (look != null) UnityEngine.Object.Destroy(look); look = null; Depth.Destroy(); Cover.Destroy(); puppets = null; outlines.Clear(); tries.Clear();
         }
 
         private static string Key(Track k, Rig rig) => k.ModelKey + "/" + (rig != null ? Mathf.RoundToInt(rig.SweepAt * 8f) : 0);
@@ -136,20 +151,19 @@ namespace Debrief
         private static void Put(Cloud c, Track k, Damp d, Rig rig, GameObject body, float t, Vector3 origin, Camera camera)
         {
             var o = OutlineOf(k, rig, body); var p = k.At(t); var turn = U.Q(p.Rot); var at = U.V(p.Pos);
-            var sun = RenderSettings.sun; Vector3 light = sun != null ? -sun.transform.forward : Vector3.up; Color shine = sun != null && sun.isActiveAndEnabled ? sun.color.linear * sun.intensity : Color.black; var probe = RenderSettings.ambientProbe; var sky = new Color[6]; var ways = new[] { Vector3.right, Vector3.left, Vector3.up, Vector3.down, Vector3.forward, Vector3.back }; probe.Evaluate(ways, sky);
-            if (sky[2].maxColorComponent <= 0.0001f) for (int i = 0; i < 6; i++) sky[i] = RenderSettings.ambientLight.linear;
+            var skylight = Skylight.Now(); var light = skylight.ToSun; Cover.Look(t); var shine = skylight.Sun * Cover.Of(at + origin); var sky = skylight.Sky;
             // Shape and light of what sits on the aircraft change slowly. Once for every picture is enough, and it moves with the aircraft in between.
             var eye = camera.transform.position - origin;
             var back = Quaternion.Inverse(turn); var from = back * (eye - at); if (float.IsNaN(c.Made) || t < c.Made || t - c.Made > 0.012f || c.Turned(from))
             {
-                c.Made = t; c.Mist.Make(o, d, t, k.Index, CourseOf(k).At(t)); c.Seen = false;
+                c.Made = t; c.Mist.Make(o, d, t, k.Index, CourseOf(k).At(t)); if (Dumps != null) c.world2 = new object[] { o, d, t, k.Index, CourseOf(k).At(t) }; c.Seen = false;
                 if (c.Mist.Any)
                 {
-                    var side = (sky[0] + sky[1] + sky[4] + sky[5]) * 0.25f; var high = sky[2] * 0.6f + side * 0.4f; var low = sky[3] * 0.6f + side * 0.4f; Vec3 V(Color q) => new Vec3(q.r, q.g, q.b); float room = Mathf.Max(o.Length, 2f * o.X[o.X.Length - 1]);
+                    var high = skylight.High; var low = skylight.Low; Vec3 V(Color q) => new Vec3(q.r, q.g, q.b); float room = Mathf.Max(o.Length, 2f * o.X[o.X.Length - 1]);
                     int lines = camera.targetTexture != null ? camera.targetTexture.height : camera.pixelHeight; c.Seen = c.Cut(from, back * camera.transform.rotation, new Mist.Glow { ToSun = U.V(back * light), Up = U.V(back * Vector3.up), Sun = V(shine), High = V(high), Low = V(low) }, room / Mathf.Max(2f, from.magnitude) * lines / (2f * Mathf.Tan(camera.fieldOfView * 0.5f * Mathf.Deg2Rad)), camera, Solids(c, body));
                 }
             }
-            c.BodyShell.transform.SetPositionAndRotation(at + origin, turn); bool there = c.Mist.Any && c.Seen; if (c.BodyShell.activeSelf != there) c.BodyShell.SetActive(there);
+            c.BodyShell.transform.SetPositionAndRotation(at + origin, turn); bool there = c.Mist.Any && c.Seen && !Blank; if (c.BodyShell.activeSelf != there) c.BodyShell.SetActive(there);
             int last = o.X.Length - 1; var edge = new Vector3(o.X[last], o.Y[last], Mathf.Lerp(o.Rear[last], o.Front[last], 0.35f));
             c.Air.Trail(d, t, k.Index, U.V(eye - at), (side, ago) => { var q = k.At(Mathf.Max(k.Start, t - ago)); return U.V(U.V(q.Pos) + U.Q(q.Rot) * new Vector3(side * edge.x, edge.y, edge.z) - at); });
             Light(c.Air, c.TailPoints, c.TailColors, light, shine, sky); c.Tail.vertices = c.TailPoints; c.Tail.colors = c.TailColors; c.Tail.bounds = new Bounds(Vector3.zero, Vector3.one * 1200f); c.TailShell.transform.SetPositionAndRotation(at + origin, Quaternion.identity); if (!c.TailShell.activeSelf) c.TailShell.SetActive(true);

@@ -35,6 +35,10 @@ namespace Debrief
         public Framing Framing;
         /// <summary>From when to when the director shows this, so that a flyby passes once in the middle of it. NaN without a director.</summary>
         public float ShotFrom = float.NaN, ShotTo = float.NaN;
+        /// <summary>For a camera in the hands of the player, and for shots recorded that way: where it stands, and for how long.</summary>
+        public Core.Angle Angle;
+        /// <summary>For a planned shot: about how long the camera stays at one place before the aircraft is only a dot.</summary>
+        public float PassEvery = 8f;
         /// <summary>The hit that is being shown right now, if any. It takes the place of the chosen camera.</summary>
         public Strike Strike
         {
@@ -81,7 +85,7 @@ namespace Debrief
         public void Snap() { turnedAt = drawnAt = wingDrawnAt = dodgeDrawnAt = -99f; }
 
         /// <summary>True for cameras that get closer when zooming. The others stay where they are and only narrow the view.</summary>
-        private bool Moves => strike == null && (Kind == CameraKind.Chase || Kind == CameraKind.Wing || Kind == CameraKind.Front);
+        private bool Moves => strike == null && (Kind == CameraKind.Chase || Kind == CameraKind.Wing || Kind == CameraKind.Front || Kind == CameraKind.Pair);
         /// <summary>A view of Tactical that looks at a whole situation. It is far more often zoomed out.</summary>
         public bool Overview;
         public void Set(Vector3 at, Quaternion turn, float lens) { Position = at; Rotation = turn; Lens = lens; }
@@ -94,9 +98,15 @@ namespace Debrief
             set { value = Mathf.Clamp(value, Closest, Widest); if (Kind == CameraKind.Mount) mountLens = value * 50f; else if (Kind == CameraKind.Free) Lens = freeLens = value * 50f; else if (strike != null) hitZoom = value; else zoom = value; }
         }
 
-        public void StartFree()
+        private float freeRoll;
+        /// <summary>How far the free camera leans to the side, in degrees.</summary>
+        public float Lean { get => Kind == CameraKind.Free ? freeRoll : 0f; set { freeRoll = Mathf.DeltaAngle(0f, value); if (Kind == CameraKind.Free) Rotation = Quaternion.Euler(freePitch, freeYaw, freeRoll); } }
+        public float Tipped => Mathf.DeltaAngle(0f, Kind == CameraKind.Mount ? mountTurn.eulerAngles.z : freeRoll);
+        public void TipBy(float degrees) { if (Kind == CameraKind.Mount) mountTurn *= Quaternion.AngleAxis(degrees, Vector3.forward); else Lean = freeRoll + degrees; }
+        public void Level() { if (Kind == CameraKind.Mount) LevelMount(); else Lean = 0f; }
+        public void StartFree(bool leans = false)
         {
-            Kind = CameraKind.Free;
+            Kind = CameraKind.Free; freeRoll = leans ? Mathf.DeltaAngle(0f, Rotation.eulerAngles.z) : 0f;
             var e = Rotation.eulerAngles;
             freeYaw = e.y; freePitch = e.x > 180 ? e.x - 360 : e.x; freeLens = Mathf.Clamp(Lens, 10f, 80f);
         }
@@ -112,17 +122,6 @@ namespace Debrief
 
         /// <summary>How the player has turned and zoomed a camera that follows.</summary>
         public (float Yaw, float Pitch, float Zoom) Viewed => (yaw, pitch, zoom);
-        /// <summary>
-        /// The same, for a shot of a cinematic. There the chase camera always flies level behind the aircraft, whatever the player has chosen for flying
-        /// by hand, so the turn is counted from there. Otherwise the picture would jump to another side as soon as the camera is used.
-        /// </summary>
-        public (float Yaw, float Pitch, float Zoom) Planned(float t)
-        {
-            if (Kind != CameraKind.Chase || Subject == null || !Subject.IsFlyer || !float.IsNaN(ShotFrom) || Look != null && Look != Subject && Look.ExistsAt(t) || Hangs(t) > 0f) return Viewed;
-            var away = Position - middleWas; if (away.sqrMagnitude < 1f) return Viewed; away = Quaternion.Inverse(Quaternion.LookRotation(Level(t, Facing(Mathf.Max(Subject.Start, t - Settings.Delay.Value))), Vector3.up)) * away.normalized;
-            float up = Mathf.Asin(Mathf.Clamp(away.y, -1f, 1f)) * Mathf.Rad2Deg - Mathf.Atan(0.15f + Settings.Height.Value * 0.5f) * Mathf.Rad2Deg;
-            return (Mathf.DeltaAngle(0f, Mathf.Atan2(-away.x, -away.z) * Mathf.Rad2Deg - Settings.Side.Value), up, zoom);
-        }
         private Vector3 middleWas;
         public void View(float turned, float raised, float close) { yaw = turned; pitch = raised; zoom = close; }
         /// <summary>The free camera exactly here, for a film that says so.</summary>
@@ -152,6 +151,7 @@ namespace Debrief
             {
                 mountTurn = Quaternion.AngleAxis(dx, Vector3.up) * mountTurn * Quaternion.AngleAxis(-dy, Vector3.right); mountTurn.Normalize();
                 if (UnityEngine.Input.GetKey(KeyCode.LeftControl)) mountLens = Mathf.Clamp(mountLens * Mathf.Pow(0.9f, wheel), 5f, 100f); else if (wheel != 0f) Pace *= Mathf.Pow(1.25f, wheel);
+                float tip = Axis(KeyCode.LeftBracket, KeyCode.RightBracket); if (tip != 0f) mountTurn *= Quaternion.AngleAxis(tip * 45f * dt, Vector3.forward);
                 var step = new Vector3(Axis(KeyCode.D, KeyCode.A), Axis(KeyCode.E, KeyCode.Q), Axis(KeyCode.W, KeyCode.S));
                 mountAt = Vector3.ClampMagnitude(mountAt + mountTurn * step * mountPace * (UnityEngine.Input.GetKey(KeyCode.LeftShift) ? 4f : 1f) * dt, 600f); return;
             }
@@ -168,7 +168,8 @@ namespace Debrief
             if (UnityEngine.Input.GetKey(KeyCode.LeftControl)) freeLens = Mathf.Clamp(freeLens * Mathf.Pow(0.9f, wheel), 5f, 90f);
             else if (wheel != 0f) Pace *= Mathf.Pow(1.25f, wheel);
             var move = new Vector3(Axis(KeyCode.D, KeyCode.A), Axis(KeyCode.E, KeyCode.Q), Axis(KeyCode.W, KeyCode.S));
-            Rotation = Quaternion.Euler(freePitch, freeYaw, 0);
+            float leaned = Axis(KeyCode.LeftBracket, KeyCode.RightBracket); if (leaned != 0f) freeRoll = Mathf.DeltaAngle(0f, freeRoll + leaned * 45f * dt);
+            Rotation = Quaternion.Euler(freePitch, freeYaw, freeRoll);
             Position += Rotation * move * speed * (UnityEngine.Input.GetKey(KeyCode.LeftShift) ? 4f : 1f) * dt;
             Lens = freeLens;
         }
@@ -343,7 +344,7 @@ namespace Debrief
         }
 
         private int undergroundTold;
-        private Telecast.Stand Crewed(float t) => float.IsNaN(ShotFrom) ? Crew.At(Subject, t, Settings.RideMissiles.Value) : Crew.At(Subject, t, ShotFrom, ShotTo, Shown, Group);
+        private Telecast.Stand Crewed(float t) => float.IsNaN(ShotFrom) ? Crew.At(Subject, t, Angle) : Crew.At(Subject, t, ShotFrom, ShotTo, Shown, Group);
 
         /// <summary>Lets the crew look for its next place a little at a time.</summary>
         /// <param name="cut">What the director shows next, if it is in charge.</param>
@@ -352,8 +353,14 @@ namespace Debrief
         {
             if (Crew == null) return true;
             if (cut is Cut c) { if (c.Camera == CameraKind.TV && c.Subject.Samples.Count > 0) { if (!Crew.Prepare(() => Crew.At(c.Subject, c.Start, c.Start, c.End, c.Shot, c.Group), 4)) return false; return Crew.Prepare(() => Crew.At(c.Subject, c.End - 0.1f, c.Start, c.End, c.Shot, c.Group), 4); } }
-            else if (Kind == CameraKind.TV && Subject != null && Subject.Samples.Count > 0) for (float ahead = 0f; ahead <= 9f; ahead += 3f) if (!Crew.Prepare(() => Crew.At(Subject, t + ahead, Settings.RideMissiles.Value), 4)) return false;
+            else if (Kind == CameraKind.TV && Subject != null && Subject.Samples.Count > 0) for (float ahead = 0f; ahead <= 9f; ahead += 3f) if (!Crew.Prepare(() => Crew.At(Subject, t + ahead, Angle), 4)) return false;
             return true;
+        }
+        /// <summary>The same for a shot that was recorded by hand, all of it at once.</summary>
+        public bool Scout(Track k, float from, float to, Core.Angle angle)
+        {
+            if (Crew == null || k == null || k.Samples.Count == 0) return true;
+            for (float t = from; t < to + 3f; t += 3f) { float at = Mathf.Min(t, to); if (!Crew.Prepare(() => Crew.At(k, at, angle), 4)) return false; } return true;
         }
 
         /// <summary>Whether the crew has a view of the hit that the director wants to show, or at least of this moment.</summary>
@@ -443,7 +450,7 @@ namespace Debrief
                     Quaternion late = Facing(Mathf.Max(Subject.Start, t - Settings.Delay.Value));
                     bool looks = Look != null && Look != Subject && Look.ExistsAt(t);
                     // The director turns its own arm. An unlocked camera would keep looking wherever the shot happened to begin.
-                    var style = float.IsNaN(ShotFrom) ? Settings.Chase.Value : ChaseStyle.Level;
+                    var style = float.IsNaN(ShotFrom) ? (ChaseStyle)Angle.Chase : ChaseStyle.Level;
                     if (style != ChaseStyle.Unlocked || looks) bearing = float.NaN;
                     Vector3 up = Vector3.up, ahead = late * Vector3.forward;
                     if (looks) { ahead = U.V(Look.At(t).Pos) - at; if (ahead.sqrMagnitude < 1f) ahead = late * Vector3.forward; }
@@ -509,10 +516,11 @@ namespace Debrief
                 {
                     // Stand beside the path a few seconds ahead and let it come past. The recording knows the future.
                     // A planned shot is one pass, or a few when it is so long that the aircraft would be a dot for most of it.
-                    bool planned = !float.IsNaN(ShotFrom); float window = 7f, first = Subject.Start; int extra = 0;
-                    if (planned) { float all = Mathf.Max(1f, ShotTo - ShotFrom); window = Subject.IsFlyer ? all / Mathf.Max(1f, Mathf.Round(all / 8f)) : all; first = ShotFrom; extra = Mathf.FloorToInt(ShotFrom); }
-                    int n = Mathf.FloorToInt((t - first) / window); float size0 = Mathf.Clamp(Subject.Size, 3f, 300f);
-                    float pass = Mathf.Clamp(first + (n + 0.55f) * window, Subject.Start, Subject.LastSample); n = Mathf.Abs(n + extra);
+                    bool planned = !float.IsNaN(ShotFrom); float window = Angle.Stays ? 7f : Mathf.Min(Angle.Every, 14f), first = 0f; int extra = 0;
+                    if (planned) { float all = Mathf.Max(1f, ShotTo - ShotFrom); window = Subject.IsFlyer ? all / Mathf.Max(1f, Mathf.Round(all / Mathf.Max(8f, PassEvery))) : all; first = ShotFrom; extra = Mathf.FloorToInt(ShotFrom); }
+                    int n; float size0 = Mathf.Clamp(Subject.Size, 3f, 300f), pass;
+                    if (planned) { n = Mathf.FloorToInt((t - first) / window); pass = first + (n + 0.55f) * window; n = Mathf.Abs(n + extra); } else (n, pass) = Angle.At(t);
+                    pass = Mathf.Clamp(pass, Subject.Start, Subject.LastSample);
                     var p = Subject.At(pass);
                     var stands = Whole(pass, U.V(p.Pos), ref size0); Vector3 along = U.V(p.Vel); along = along.sqrMagnitude > 1 ? along.normalized : U.Q(p.Rot) * Vector3.forward;
                     Vector3 right = Vector3.Cross(Vector3.up, along); right = right.sqrMagnitude > 0.01f ? right.normalized : Vector3.right;
@@ -571,6 +579,14 @@ namespace Debrief
                     // Held by an operator and not bolted to the wing: it rolls along late, and sinks a little when the aircraft pulls up.
                     var held = Loose(t, rot); Position = at + held * place - held * Vector3.up * (size * Heave(t) * Mathf.Min(1f, zoom)); Rotation = Quaternion.LookRotation(held * aim, held * Vector3.up) * Quaternion.Euler(pitch, yaw, 0);
                     break;
+                }
+                case CameraKind.Pair:
+                {
+                    // Over the shoulder of one aircraft at the other one. By the time of the recording alone, so that it is the same whenever it is played.
+                    Vec3 From(Track k, float s) => k.At(Mathf.Clamp(s, k.Start, Mathf.Min(k.End, Mathf.Max(k.LastSample, k.Start)))).Pos;
+                    if (Look == null || Look == Subject || Look.Samples.Count == 0) goto case CameraKind.Chase;
+                    var view = Duo.At(Subject.At(t).Pos, From(Look, t), s => From(Look, s) - From(Subject, s), t, size, Mathf.Clamp(Look.Size, 3f, 60f), zoom, yaw, pitch, Settings.Lens.Value, (float)Screen.width / Screen.height);
+                    Position = U.V(view.At); Rotation = U.Q(view.Turn); Lens = view.Lens; break;
                 }
                 case CameraKind.Front:
                 {

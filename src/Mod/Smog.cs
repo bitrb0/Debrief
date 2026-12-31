@@ -49,7 +49,7 @@ namespace Debrief
 
         /// <summary>For comparing: works everything out anew in every pass, as up to 0.15.2.</summary>
         public static bool Always; public int Passes; public double Total;
-        private const float Holds = 0.0019f; private float laid = float.NaN, lensWas; private Vector3 eyeWas, wayWas; private readonly List<ParticleSystem> lit = new List<ParticleSystem>(); private readonly Dictionary<uint, Vec3> homes = new Dictionary<uint, Vec3>(), moved = new Dictionary<uint, Vec3>();
+        public const float Holds = 0.0019f; private float laid = float.NaN, lensWas; private Vector3 eyeWas, wayWas; private readonly List<ParticleSystem> lit = new List<ParticleSystem>(); private readonly Dictionary<uint, Vec3> homes = new Dictionary<uint, Vec3>(), moved = new Dictionary<uint, Vec3>();
 
         /// <summary>
         /// Up to 32 passes make one picture, all within a few thousandths of a second. Smoke hangs in the air and does not change in that time, so it is
@@ -79,7 +79,7 @@ namespace Debrief
 
         private void Renew(Stir air, float t, Vector3 origin, Camera camera)
         {
-            lit.Clear(); homes.Clear(); var watch = System.Diagnostics.Stopwatch.StartNew(); smoke.Clear(); flames.Clear(); burning = 0; { var lamp = RenderSettings.sun; hot = Mathf.Max(0.55f, lamp != null && lamp.isActiveAndEnabled ? (lamp.color.linear * lamp.intensity).maxColorComponent : 0f); } rays = 0; var eye = camera.transform.position; float lens = Mathf.Tan(camera.fieldOfView * 0.5f * Mathf.Deg2Rad) / 0.577f; var use = new List<(float Far, ParticleSystem System, ParticleSystemRenderer Picture)>(); int systems = 0;
+            Cover.Look(t); lit.Clear(); homes.Clear(); var watch = System.Diagnostics.Stopwatch.StartNew(); smoke.Clear(); flames.Clear(); burning = 0; { var lamp = RenderSettings.sun; hot = Mathf.Max(0.55f, lamp != null && lamp.isActiveAndEnabled ? (lamp.color.linear * lamp.intensity).maxColorComponent : 0f); } rays = 0; var eye = camera.transform.position; float lens = Mathf.Tan(camera.fieldOfView * 0.5f * Mathf.Deg2Rad) / 0.577f; var use = new List<(float Far, ParticleSystem System, ParticleSystemRenderer Picture)>(); int systems = 0;
             foreach (var p in UnityEngine.Object.FindObjectsByType<ParticleSystem>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
             {
                 if (p.particleCount == 0) continue; var r = p.GetComponent<ParticleSystemRenderer>(); if (r == null || !r.enabled || (camera.cullingMask & 1 << r.gameObject.layer) == 0 || r.forceRenderingOff && !hidden.Contains(r)) continue; bool flame = IsFlame(r) && r.renderMode != ParticleSystemRenderMode.Mesh; if (!flame && !(smoky && IsSmoke(r))) continue;
@@ -94,8 +94,7 @@ namespace Debrief
             }
             foreach (var r in hidden) if (r != null && !now.Contains(r)) r.forceRenderingOff = false; foreach (var r in now) r.forceRenderingOff = true; hidden.Clear(); hidden.UnionWith(now);
             MostFlames = Math.Max(MostFlames, burning); MostPuffs = Math.Max(MostPuffs, smoke.Count); MostSystems = Math.Max(MostSystems, systems); if (smoke.Count == 0) { if (shell.activeSelf) shell.SetActive(false); return; }
-            var sun = RenderSettings.sun; Vector3 light = sun != null ? -sun.transform.forward : Vector3.up; Color shine = sun != null && sun.isActiveAndEnabled ? sun.color.linear * sun.intensity : Color.black; var sky = new Color[6]; RenderSettings.ambientProbe.Evaluate(new[] { Vector3.right, Vector3.left, Vector3.up, Vector3.down, Vector3.forward, Vector3.back }, sky); if (sky[2].maxColorComponent <= 0.0001f) for (int i = 0; i < 6; i++) sky[i] = RenderSettings.ambientLight.linear;
-            var side = (sky[0] + sky[1] + sky[4] + sky[5]) * 0.25f; var high = sky[2] * 0.6f + side * 0.4f; var low = sky[3] * 0.6f + side * 0.4f; Vec3 V(Color q) => new Vec3(q.r, q.g, q.b); var from = U.V(eye - origin);
+            var skylight = Skylight.Now(); var light = skylight.ToSun; var shine = skylight.Sun; float dusk = 1f + 3.3f * Skylight.Dusk(light.y); var high = skylight.High * dusk; var low = skylight.Low * dusk; Vec3 V(Color q) => new Vec3(q.r, q.g, q.b); var from = U.V(eye - origin);
             double before = watch.Elapsed.TotalMilliseconds; smoke.Wind(air, t); Winding += watch.Elapsed.TotalMilliseconds - before; Reading += before; MostTorn = Math.Max(MostTorn, smoke.Split); double worked = watch.Elapsed.TotalMilliseconds; smoke.Shade(U.V(light), 1f, t); Shading += watch.Elapsed.TotalMilliseconds - worked;
             if (float.IsNaN(made) || t < made || t - made > 0.028f)
             {
@@ -127,7 +126,7 @@ namespace Debrief
         private void Take(ParticleSystem p, ParticleSystemRenderer r, float t, Vector3 origin)
         {
             int n = Read(p), from = smoke.Count; var (turn, scale) = Room3(p); bool ribbon = Ribbon(r, out var m); if (!ribbon) m = r.sharedMaterial; Color own = m != null && m.HasProperty("_BaseColor") ? m.GetColor("_BaseColor").linear : Color.white; var trails = p.trails; var wide = ribbon ? trails.widthOverTrail : default;
-            uint salt = (uint)p.randomSeed * 31u + 7u;
+            uint salt = (uint)p.randomSeed * 31u + 7u; bool still = p.name == Tires.Trail;
             for (int i = 0; i < n; i++)
             {
                 ref var q = ref some[i]; Color c = q.GetCurrentColor(p); if (c.a < 0.004f) continue; float lives = Mathf.Max(0.05f, q.startLifetime), age = Mathf.Clamp(lives - q.remainingLifetime, 0f, lives), size = q.GetCurrentSize(p) * scale; if (ribbon) size *= 0.62f * wide.Evaluate(Mathf.Clamp01(age / lives), 0.5f);   // the ribbon's picture is empty near its edges if (size < 0.02f) continue; c = c.linear;
@@ -136,7 +135,7 @@ namespace Debrief
                 // Smoke that is spread very wide is thin to begin with, and never lumpy.
                 // Black smoke is soot: denser, and it swallows the light that wanders about in white smoke.
                 float soot = 1f - Core.Damp.Rise(0.04f, 0.45f, Mathf.Max(c.r * own.r, Mathf.Max(c.g * own.g, c.b * own.b)));
-                smoke.Add(new Puff { Pos = at, Color = new Vec3(c.r * own.r, c.g * own.g, c.b * own.b) * (0.86f - 0.50f * soot), Size = size, Alpha = 1f - Mathf.Pow(1f - Mathf.Clamp(c.a * own.a, 0f, 0.98f), 1f + 1.2f * soot), Age = age / lives, Lives = lives, Left = t - age, Seed = q.randomSeed * 2654435761u ^ salt, Glow = 0.028f * (1f - Mathf.Exp(-glow * 4f)) });
+                smoke.Add(new Puff { Pos = at, Dim = 1f - Cover.Of(U.V(at) + origin), Color = new Vec3(c.r * own.r, c.g * own.g, c.b * own.b) * (0.86f - 0.50f * soot), Size = size, Alpha = 1f - Mathf.Pow(1f - Mathf.Clamp(c.a * own.a, 0f, 0.98f), 1f + 1.2f * soot), Age = age / lives, Lives = lives, Left = t - age, Seed = q.randomSeed * 2654435761u ^ salt, Still = still, Glow = 0.028f * (1f - Mathf.Exp(-glow * 4f)) });
             }
             smoke.Join(from, !ribbon);
         }
@@ -152,7 +151,7 @@ namespace Debrief
                 // Heat pulls a flame upwards. What flies fast is drawn out along its way instead.
                 var way = Vector3.up * (size * 0.35f) + Vector3.ClampMagnitude(flies * 0.10f, size * 0.9f); float flicker = 0.86f + 0.28f * Core.Grain.At(t * 5f + (seed & 255), (seed >> 8 & 255) * 0.37f, 1.3f); c = c.linear;
                 // The game paints a flame darker and darker until it is soot. Here it cools down as well.
-                homes[seed] = at; float glow = hot * flicker * (0.62f + 0.38f * Mathf.Clamp01(Mathf.Max(c.r, Mathf.Max(c.g, c.b)))) * 1.9f; smoke.Add(new Puff { Pos = at, Size = size * 1.12f, Alpha = Mathf.Clamp(c.a * own * 1.15f, 0f, 0.97f), Age = part, Lives = lives, Left = t - age, Seed = seed, Fire = glow, Ball = ball, Long = U.V(way), Color = new Vec3(1f, 1f, 1f) }); burning++;
+                homes[seed] = at; float glow = hot * flicker * (0.62f + 0.38f * Mathf.Clamp01(Mathf.Max(c.r, Mathf.Max(c.g, c.b)))) * 1.9f; smoke.Add(new Puff { Pos = at, Dim = 1f - Cover.Of(U.V(at) + origin), Size = size * 1.12f, Alpha = Mathf.Clamp(c.a * own * 1.15f, 0f, 0.97f), Age = part, Lives = lives, Left = t - age, Seed = seed, Fire = glow, Ball = ball, Long = U.V(way), Color = new Vec3(1f, 1f, 1f) }); burning++;
             }
         }
 

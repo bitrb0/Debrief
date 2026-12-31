@@ -174,6 +174,10 @@ namespace Debrief
             Vector2[] Stroke(Vector2 a, Vector2 b, float thick) { var d = b - a; var n = new Vector2(-d.y, d.x).normalized * (thick / 2); return new[] { a + n, b + n, b - n, a - n }; }
             Add("play", Tip(0.27f, 0.8f)); Add("reverse", Tip(0.73f, 0.2f)); Add("pause", Box(0.25f, 0.2f, 0.42f, 0.8f), Box(0.58f, 0.2f, 0.75f, 0.8f));
             Add("forward", Tip(0.2f, 0.62f), Box(0.68f, 0.2f, 0.8f, 0.8f)); Add("back", Tip(0.8f, 0.38f), Box(0.2f, 0.2f, 0.32f, 0.8f));
+            Add("first", Tip(0.9f, 0.5f), Tip(0.56f, 0.16f), Box(0.07f, 0.2f, 0.16f, 0.8f)); Add("last", Tip(0.1f, 0.5f), Tip(0.44f, 0.84f), Box(0.84f, 0.2f, 0.93f, 0.8f));
+            Add("cutback", Stroke(P(0.8f, 0.2f), P(0.5f, 0.51f), 0.11f), Stroke(P(0.5f, 0.49f), P(0.8f, 0.8f), 0.11f), Box(0.2f, 0.08f, 0.31f, 0.92f)); Add("cuton", Stroke(P(0.2f, 0.2f), P(0.5f, 0.51f), 0.11f), Stroke(P(0.5f, 0.49f), P(0.2f, 0.8f), 0.11f), Box(0.69f, 0.08f, 0.8f, 0.92f));
+            Add("flag", Box(0f, 0.05f, 0.12f, 1f), new[] { P(0.12f, 0.08f), P(0.95f, 0.32f), P(0.12f, 0.58f) });
+            Add("tipleft", With(Bow(0.55f, 0.62f, 0.34f, 180f, 320f, 0.1f), new[] { P(0.06f, 0.5f), P(0.38f, 0.5f), P(0.22f, 0.82f) })); Add("tipright", With(Bow(0.45f, 0.62f, 0.34f, 220f, 360f, 0.1f), new[] { P(0.62f, 0.5f), P(0.94f, 0.5f), P(0.78f, 0.82f) }));
             Add("next", Tip(0.1f, 0.48f), Tip(0.46f, 0.84f), Box(0.84f, 0.2f, 0.93f, 0.8f));
             Add("plus", Box(0.2f, 0.44f, 0.8f, 0.56f), Box(0.44f, 0.2f, 0.56f, 0.8f)); Add("minus", Box(0.2f, 0.44f, 0.8f, 0.56f));
             Add("check", Stroke(P(0.2f, 0.52f), P(0.44f, 0.76f), 0.13f), Stroke(P(0.4f, 0.76f), P(0.82f, 0.26f), 0.13f));
@@ -195,6 +199,7 @@ namespace Debrief
             Add("film", With(Frame4(0.08f, 0.18f, 0.92f, 0.82f, 0.08f), Box(0.27f, 0.18f, 0.34f, 0.82f), Box(0.66f, 0.18f, 0.73f, 0.82f), Box(0.08f, 0.46f, 0.3f, 0.54f), Box(0.7f, 0.46f, 0.92f, 0.54f)));
             Add("camera", With(Frame4(0.08f, 0.26f, 0.64f, 0.74f, 0.085f), new[] { P(0.68f, 0.44f), P(0.93f, 0.28f), P(0.93f, 0.72f), P(0.68f, 0.56f) }));
             Add("move", With(Bow(0.8f, 0.92f, 0.66f, 180f, 262f, 0.09f), Stroke(P(0.58f, 0.08f), P(0.84f, 0.27f), 0.09f), Stroke(P(0.84f, 0.25f), P(0.62f, 0.48f), 0.09f)));
+            Add("clock", With(Bow(0.5f, 0.5f, 0.36f, 0f, 360f, 0.09f), Stroke(P(0.5f, 0.28f), P(0.5f, 0.52f), 0.08f), Stroke(P(0.5f, 0.52f), P(0.66f, 0.6f), 0.08f)));
             Add("gauge", With(Bow(0.5f, 0.62f, 0.38f, 180f, 360f, 0.09f), Stroke(P(0.5f, 0.64f), P(0.68f, 0.38f), 0.09f), Dot(0.5f, 0.64f, 0.085f)));
             Add("cut", With(Bow(0.24f, 0.26f, 0.13f, 0f, 360f, 0.08f), With(Bow(0.24f, 0.74f, 0.13f, 0f, 360f, 0.08f), Stroke(P(0.33f, 0.36f), P(0.9f, 0.8f), 0.085f), Stroke(P(0.33f, 0.64f), P(0.9f, 0.2f), 0.085f))));
             Add("copy", With(Frame4(0.34f, 0.34f, 0.88f, 0.88f, 0.085f), Box(0.12f, 0.12f, 0.66f, 0.205f), Box(0.12f, 0.12f, 0.205f, 0.66f), Box(0.575f, 0.12f, 0.66f, 0.27f), Box(0.12f, 0.575f, 0.27f, 0.66f)));

@@ -24,6 +24,34 @@ namespace Debrief.Core
             return new View { At = at, Turn = Times(Look(p - at), off).Normalized, Lens = (float)Math.Exp(Math.Log(a.Lens) + (Math.Log(b.Lens) - Math.Log(a.Lens)) * u) };
         }
 
+        /// <summary>The same with more places on the way. The camera goes through every one of them in one swing, without stopping there.</summary>
+        public static View Path(View a, EditShot.Stop[] stops, View b, Follow how, Track k, float from, float to, float t, float u)
+        {
+            bool alone = how == Follow.Off || k == null || k.Samples.Count == 0; int n = stops.Length + 2; var at = new Vec3[n]; var turn = new Quat[n]; var lens = new float[n]; var far = new float[n]; var when = new float[n]; bool round = how == Follow.Along && !alone; u = Math.Max(0f, Math.Min(1f, u));
+            for (int i = 0; i < n; i++)
+            {
+                var v = i == 0 ? a : i == n - 1 ? b : stops[i - 1].View; when[i] = i == 0 ? 0f : i == n - 1 ? 1f : stops[i - 1].U; lens[i] = (float)Math.Log(v.Lens); at[i] = v.At; turn[i] = v.Turn;
+                if (!alone) { var p = Where(k, i == 0 ? from : i == n - 1 ? to : stops[i - 1].T); turn[i] = Times(Back(Look(p - v.At)), v.Turn); if (how == Follow.Along) at[i] = v.At - p; }
+                if (round) { float l = at[i].Length; if (l < 0.5f) round = false; else far[i] = (float)Math.Log(l); }
+                if (i > 0 && turn[i].X * turn[i - 1].X + turn[i].Y * turn[i - 1].Y + turn[i].Z * turn[i - 1].Z + turn[i].W * turn[i - 1].W < 0f) turn[i] = new Quat(-turn[i].X, -turn[i].Y, -turn[i].Z, -turn[i].W);
+            }
+            int s = 0; while (s < n - 2 && u >= when[s + 1]) s++;
+            float Through(Func<int, float> x)
+            {
+                float Slope(int i) { if (i == 0 || i == n - 1) return 0f; float d0 = when[i] - when[i - 1], d1 = when[i + 1] - when[i]; return ((x(i) - x(i - 1)) / d0 * d1 + (x(i + 1) - x(i)) / d1 * d0) / (d0 + d1); }
+                float h = Math.Max(1e-5f, when[s + 1] - when[s]), q = (u - when[s]) / h, q2 = q * q, q3 = q2 * q; return x(s) * (2 * q3 - 3 * q2 + 1) + Slope(s) * h * (q3 - 2 * q2 + q) + x(s + 1) * (3 * q2 - 2 * q3) + Slope(s + 1) * h * (q3 - q2);
+            }
+            Vec3 place;
+            if (round)
+            {
+                // Around the unit and not through it: the way and the distance each on their own.
+                var way = new Vec3(Through(i => at[i].X / at[i].Length), Through(i => at[i].Y / at[i].Length), Through(i => at[i].Z / at[i].Length)); if (way.Length < 0.05f) way = way + new Vec3(0, 0.3f, 0); place = way.Normalized * (float)Math.Exp(Through(i => far[i]));
+            }
+            else place = new Vec3(Through(i => at[i].X), Through(i => at[i].Y), Through(i => at[i].Z));
+            var spin = new Quat(Through(i => turn[i].X), Through(i => turn[i].Y), Through(i => turn[i].Z), Through(i => turn[i].W)).Normalized; float wide = Math.Max(1f, Math.Min(120f, (float)Math.Exp(Through(i => lens[i])))); if (alone) return new View { At = place, Turn = spin, Lens = wide };
+            var here = Where(k, t); if (how == Follow.Along) place = here + place; return new View { At = place, Turn = Times(Look(here - place), spin).Normalized, Lens = wide };
+        }
+
         /// <summary>The camera at the end if nobody moves it: as far from the unit as at the start, and with the unit at the same place in the picture.</summary>
         public static View Same(View a, Follow how, Track k, float from, float to)
         {

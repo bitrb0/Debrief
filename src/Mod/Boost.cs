@@ -11,7 +11,7 @@ namespace Debrief
     {
         private readonly Limiter limiter = new Limiter(); private volatile float gain = 1f;
         private volatile bool stale;
-        public float Gain { set { gain = value; stale = true; bool on = value > 1.01f; if (enabled != on) enabled = on; } }
+        public float Gain { get => gain; set { gain = value; stale = true; bool on = value > 1.01f; if (enabled != on) enabled = on; } }
 
         // Unity calls this by name on the thread that mixes the sound, so there is nothing in here but arithmetic.
         private void OnAudioFilterRead(float[] data, int channels) { float g = gain; if (stale) { stale = false; limiter.Reset(); } if (g > 1.01f) limiter.Work(data, channels, g); }

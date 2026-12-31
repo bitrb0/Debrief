@@ -13,7 +13,7 @@ namespace Debrief
     /// </summary>
     internal sealed class Tires
     {
-        private const float Reach = 5000f, Hangs = 7f, Spin = 100f;
+        private const float Reach = 5000f, Hangs = 10f, Spin = 100f;
         private sealed class Landing { public Track Of; public float T; public bool Tried; public readonly List<Plume> Smoke = new List<Plume>(); }
         private readonly List<Landing> all = new List<Landing>(); private readonly Puppets puppets; private readonly Transform world; private readonly ParticleSystem pattern; private int errors;
         private readonly Dictionary<string, List<(Vector3 At, float Radius)>> wheels = new Dictionary<string, List<(Vector3, float)>>();
@@ -25,6 +25,11 @@ namespace Debrief
             if (pattern == null) { Plugin.Log.LogWarning("The game's tire smoke was not found."); return; }
             foreach (var k in rec.Tracks) if (k.IsFlyer) foreach (float t in Touchdowns.Of(k)) all.Add(new Landing { Of = k, T = t });
         }
+
+        /// <summary>The name of these effects. Our smoke in videos leaves them to themselves: the wake of a landing aircraft would blow them up into domes.</summary>
+        public const string Trail = "Debrief tire smoke";
+        /// <summary>How wide a puff is in the end, in metres. It starts at about a sixth of that.</summary>
+        public static float Width(float radius, float slip) => 1f + radius * 9f + Mathf.Clamp(slip, 0f, 90f) * 0.015f;
 
         public void Destroy() { foreach (var l in all) foreach (var s in l.Smoke) s.Destroy(); }
 
@@ -66,10 +71,14 @@ namespace Debrief
                 if (touches - 1.6f < k.Start || Over(touches - 1.5f, at, out var earlier) && earlier.distance < 2.5f + radius || done.TryGetValue((k, number), out float before) && Mathf.Abs(touches - before) < 6f) continue; done[(k, number)] = touches; float pace = k.At(touches).Vel.Length; if (pace < 24f) continue; float from = touches, slides = Mathf.Max(0.12f, (pace - 20f) / Spin), until = from + slides; int salt = (int)(from * 1000f) + k.Index * 77 + l.Smoke.Count * 7919;
                 var body = new GameObject("Tire smoke of " + k.Label); body.transform.SetParent(puppets.Shelf, false); body.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity); var own = Object.Instantiate(pattern.gameObject, body.transform); Shell.Strip(own);
                 for (int i = own.transform.childCount - 1; i >= 0; i--) Object.DestroyImmediate(own.transform.GetChild(i).gameObject); own.transform.localPosition = at + Vector3.up * radius; own.transform.localRotation = Quaternion.identity; own.transform.localScale = Vector3.one;
-                // Sliding, the wheel lays a short thick streak, which the air takes up behind the aircraft and lets go of.
-                l.Smoke.Add(new Plume(own.GetComponent<ParticleSystem>(), own.transform, body.transform, world, k.At, from, until, salt, 170f, false, true, (t, chance) =>
+                // Sliding, the wheel lays a short thick streak. It leaves the tire no wider than two of them, is dragged along a little, and then stays over the runway,
+                // where it slowly swells and thins out.
+                var smoke = own.GetComponent<ParticleSystem>(); smoke.name = Trail; var grows = smoke.sizeOverLifetime; grows.enabled = true; grows.separateAxes = false; grows.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0f, 0.17f, 0f, 2.6f), new Keyframe(0.12f, 0.40f, 1.3f, 1.3f), new Keyframe(0.45f, 0.72f, 0.7f, 0.7f), new Keyframe(1f, 1f, 0.35f, 0f)));
+                var fades = smoke.colorOverLifetime; fades.enabled = true; var clear = new Gradient(); clear.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) }, new[] { new GradientAlphaKey(0.35f, 0f), new GradientAlphaKey(1f, 0.02f), new GradientAlphaKey(0.62f, 0.25f), new GradientAlphaKey(0.26f, 0.6f), new GradientAlphaKey(0f, 1f) }); fades.color = new ParticleSystem.MinMaxGradient(clear);
+                Core.Pose Dragged(float t) { var p = k.At(t); p.Vel = p.Vel * 0.3f; return p; }
+                l.Smoke.Add(new Plume(smoke, own.transform, body.transform, world, Dragged, from, until, salt, 170f, false, true, (t, chance) =>
                 {
-                    float slip = Mathf.Max(0f, pace - (t - from) * Spin); return new Plume.Puff { Alpha = Mathf.Clamp(slip * 0.011f, 0.25f, 0.85f) * (0.75f + 0.4f * chance), Size = (radius * 20f + slip * 0.12f) * (0.75f + 0.5f * chance), Speed = 3f + pace * 0.05f, Life = Mathf.Max(5f - pace * 0.03f, 1.6f) * (0.8f + 0.5f * chance) };
+                    float slip = Mathf.Max(0f, pace - (t - from) * Spin); return new Plume.Puff { Alpha = Mathf.Clamp(slip * 0.011f, 0.25f, 0.85f) * (0.75f + 0.4f * chance), Size = Width(radius, slip) * (0.75f + 0.5f * chance), Speed = 1.5f + pace * 0.02f, Life = 5f + 4f * chance };
                 }, Hangs)); Object.Destroy(body); Smoked++;
             }
         }

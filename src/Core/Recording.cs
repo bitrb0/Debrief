@@ -364,6 +364,15 @@ namespace Debrief.Core
         }
     }
 
+    /// <summary>What the player wants in the sky instead of what was recorded. What is empty stays as it was.</summary>
+    public struct Mood
+    {
+        public float? Hour, Clouds, Height;
+        public bool Any => Hour.HasValue || Clouds.HasValue || Height.HasValue;
+        /// <summary>An hour of the player's own stands still, so that shots from different times of a battle have the same light.</summary>
+        public Sky Over(Sky s) { if (Hour is float h) s.Hour = (h % 24f + 24f) % 24f; if (Clouds is float c) s.Clouds = Math.Max(0f, Math.Min(1f, c)); if (Height is float y) s.CloudHeight = Math.Max(300f, Math.Min(6000f, y)); return s; }
+    }
+
     public sealed class Recording
     {
         public string Map = "", Mission = "", ModVersion = "", LocalPlayer = "";
@@ -385,7 +394,10 @@ namespace Debrief.Core
         public readonly List<Flare> Flares = new List<Flare>();
         /// <summary>In order of time. Empty for recordings from before 0.7.4.</summary>
         public readonly List<Sky> Skies = new List<Sky>();
-        public Sky SkyAt(float t)
+        /// <summary>Not part of the file: how the sky is shown just now.</summary>
+        public Mood Mood;
+        public Sky SkyAt(float t) => Mood.Over(RecordedSky(t));
+        public Sky RecordedSky(float t)
         {
             int n = Skies.Count, i = Skies.FindIndex(s => s.T > t);
             if (i < 0) return Skies[n - 1];

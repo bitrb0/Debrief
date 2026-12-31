@@ -24,7 +24,7 @@ namespace Debrief
         private static string KeyOf(EditShot s, float at)
         {
             string N(float v) => v.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture); string V(View? v) => v is View w ? N(w.At.X) + " " + N(w.At.Y) + " " + N(w.At.Z) + " " + N(w.Turn.X * 100f) + " " + N(w.Turn.Y * 100f) + " " + N(w.Turn.Z * 100f) + " " + N(w.Lens) : "";
-            return string.Join("|", s.Camera, s.Unit, s.Look, s.Together, N(s.Yaw), N(s.Pitch), N(s.Zoom * 10f), V(s.View), V(s.Goal), s.Follow, s.Tracked, N(Mathf.Round(at * 2f) / 2f));
+            return string.Join("|", s.Camera, s.Unit, s.Look, s.Together, N(s.Yaw), N(s.Pitch), N(s.Zoom * 10f), V(s.View), V(s.Goal), string.Concat(s.Stops.Select(o => V(o.View) + N(o.U * 100f))), s.Follow, s.Tracked, N(Mathf.Round(at * 2f) / 2f));
         }
         private static float Middle(EditShot s) => s.Length * 0.4f;
 
@@ -68,7 +68,8 @@ namespace Debrief
 
         /// <summary>A picture of what is on the screen now, for a shot that is being recorded.</summary>
         private void Snap(EditShot s) => snap = p => { string key = "live " + s.From + " " + s.Camera + " " + s.Unit; Keep(key, p); latest.GetOrCreateValue(s).Key = key; };
-        private void SnapSide(int which) => snap = p => { Drop(Sides[which]); Sides[which] = p; };
+        private void SnapSide(int which) { if (which < 2) SnapEnd(which); }
+        private void SnapEnd(int which) => snap = p => { Drop(Sides[which]); Sides[which] = p; };
 
         private void AskCameras()
         {
@@ -76,7 +77,7 @@ namespace Debrief
             var k = UnitOf(s.Unit) ?? rig.Subject; int at = 0; foreach (var kind in cameras)
             {
                 if (kind == CameraKind.Free || kind == CameraKind.Mount) { if (kind != s.Camera) continue; }
-                var one = s.Copy(); if (kind != s.Camera) { var who = k; if (who != null && who.Kind == UnitKind.Missile && (kind == CameraKind.Cockpit || kind == CameraKind.Canopy || kind == CameraKind.Wing || kind == CameraKind.Front) && who.Owner >= 0) who = UnitOf(who.Owner) ?? who; one.Camera = kind; one.Unit = who != null ? rec.Tracks.IndexOf(who) : -1; one.View = one.Goal = null; one.Yaw = one.Pitch = 0f; one.Zoom = 1f; one.Together = false; one.Follow = Core.Follow.Off; }
+                var one = s.Copy(); if (kind != s.Camera) { var who = k; if (who != null && who.Kind == UnitKind.Missile && (kind == CameraKind.Cockpit || kind == CameraKind.Canopy || kind == CameraKind.Wing || kind == CameraKind.Front) && who.Owner >= 0) who = UnitOf(who.Owner) ?? who; one.Camera = kind; one.Unit = who != null ? rec.Tracks.IndexOf(who) : -1; one.View = one.Goal = null; one.Yaw = one.Pitch = 0f; one.Zoom = 1f; one.Together = false; one.Follow = Core.Follow.Off; if (kind == CameraKind.Pair) one.Look = s.Look >= 0 && s.Look != one.Unit ? s.Look : Mate(k, (s.From + s.To) / 2f) is Track mate ? rec.Tracks.IndexOf(mate) : -1; }
                 var name = kind; wanted.Insert(at++, new Photo { Key = "camera " + kind, Shot = one, Into = into, Done = p => { if (sheet != Sheet.Camera) { Drop(p); return; } Views[name] = p; } });
             }
         }
@@ -131,13 +132,13 @@ namespace Debrief
         private void Resume()
         {
             if (!photographing) return; photographing = false; now = null; posed = null; coverLeft = 3; settling = 3; jumpedAt = Pulse.Now; rolled = -1; rig.ShotFrom = rig.ShotTo = float.NaN; calmSince = Pulse.Now; mouseWas = Input.mousePosition;
-            time = stoodBefore.Time; if (stoodBefore.Fly && draft != null) { time = stoodBefore.Time; rig.Subject = stoodBefore.Subject; var v = stoodBefore.Place; if (draft.Camera == CameraKind.Mount) rig.Fix(U.V(v.At), U.Q(v.Turn), v.Lens); else { rig.Hold(U.V(v.At), U.Q(v.Turn), v.Lens); rig.StartFree(); } rig.View(0f, 0f, 1f); }
+            time = stoodBefore.Time; if (stoodBefore.Fly && draft != null) { time = stoodBefore.Time; rig.Subject = stoodBefore.Subject; var v = stoodBefore.Place; if (draft.Camera == CameraKind.Mount) rig.Fix(U.V(v.At), U.Q(v.Turn), v.Lens); else { rig.Hold(U.V(v.At), U.Q(v.Turn), v.Lens); rig.StartFree(true); } rig.View(0f, 0f, 1f); }
             else if (rolling && edit.Shots.Count > 0) Roll();
         }
         /// <summary>In place of the film or the player: the camera where the next small picture is taken.</summary>
         private void Pose()
         {
-            if (now == null) { Resume(); return; } if (posed != now.Shot) { posed = now.Shot; rolledCut = CutOf(posed); jumpedAt = Pulse.Now; rig.ShotFrom = float.NaN; } Pose(now.Shot, now.Into);
+            if (now == null) { Resume(); return; } if (posed != now.Shot) { posed = now.Shot; rolledCut = CutOf(posed); jumpedAt = Pulse.Now; rig.ShotFrom = float.NaN; liveShown = null; } Pose(now.Shot, now.Into);
         }
     }
 }

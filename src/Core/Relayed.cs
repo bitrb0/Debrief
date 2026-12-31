@@ -14,7 +14,36 @@ namespace Debrief.Core
         private const float Reach = 1.4f, Gap = 0.3f, Slow = 25f;
 
         /// <returns>How many units were steadied.</returns>
-        public static int Smooth(Recording rec) { int n = 0; System.Threading.Tasks.Parallel.ForEach(rec.Tracks, k => { if (k.IsFlyer && Smooth(k)) System.Threading.Interlocked.Increment(ref n); }); return n; }
+        public static int Smooth(Recording rec) { var moved = new bool[rec.Tracks.Count]; System.Threading.Tasks.Parallel.For(0, moved.Length, i => { var k = rec.Tracks[i]; moved[i] = k.IsFlyer && Smooth(k); }); int n = 0; foreach (bool m in moved) if (m) n++; Attach(rec, moved); return n; }
+
+        /// <summary>Seconds after which a missile is back where the recording says it was.</summary>
+        private const float Parts = 1.4f;
+        /// <summary>
+        /// What an aircraft lets go of was seen beside the wrong place of it: a missile appears metres ahead of its rail or behind it, a flare at the nose. To the
+        /// side it is right. How far ahead of the middle of the aircraft it belongs is what most launches of the same kind say. The recording jumps to both sides alike.
+        /// </summary>
+        public static void Attach(Recording rec, bool[] moved)
+        {
+            var all = new Dictionary<string, List<float>>(); void Learn(string kind, float x) { if (!all.TryGetValue(kind, out var l)) all[kind] = l = new List<float>(); l.Add(x); }
+            // Few launches say little. Then it is taken to be near the middle, a little behind it, as on most aircraft.
+            float Usual(string kind) { if (!all.TryGetValue(kind, out var l)) return -0.8f; l.Sort(); int n = l.Count; float middle = (l[(n - 1) / 2] + l[n / 2]) * 0.5f; return (middle * n - 0.8f * 2f) / (n + 2f); }
+            bool From(int owner, float t, out Track k, out Vec3 way) { k = null; way = default; if (owner < 0 || owner >= moved.Length || !rec.Tracks[owner].IsFlyer) return false; k = rec.Tracks[owner]; if (!k.ExistsAt(t)) return false; var p = k.At(t); if (p.Vel.Length < Slow) return false; way = p.Vel.Normalized; return Vec3.Dot(way, p.Rot.Rotate(new Vec3(0, 0, 1))) > 0.92f; }
+            var flares = new List<(int I, string Kind, float Ahead, Vec3 Way)>(); var shots = new List<(Track M, string Kind, float Ahead, Vec3 Way)>();
+            for (int i = 0; i < rec.Flares.Count; i++) { var f = rec.Flares[i]; if (!From(f.Unit, f.T, out var k, out var way)) continue; var off = f.From - k.At(f.T).Pos; float ahead = Vec3.Dot(off, way); if (Math.Abs(ahead) > 40f) continue; string kind = "flare " + k.ModelKey + " " + Math.Round((off - way * ahead).Length / 1.5f); Learn(kind, ahead); flares.Add((i, kind, ahead, way)); }
+            foreach (var m in rec.Tracks)
+            {
+                if (m.Kind != UnitKind.Missile || m.Samples.Count < 2 || !From(m.Owner, m.Samples[0].T, out var k, out var way)) continue; var off = m.Samples[0].Pos - k.At(m.Samples[0].T).Pos; float ahead = Vec3.Dot(off, way); if (off.Length > 40f) continue;
+                string kind = k.ModelKey + " " + m.ModelKey; Learn(kind, ahead); shots.Add((m, kind, ahead, way));
+            }
+            var says = new Dictionary<string, float>(); var even = new HashSet<string>(); foreach (var kind in all.Keys) { says[kind] = Usual(kind); var l = all[kind]; if (l[l.Count * 9 / 10] - l[l.Count / 10] < 1.2f) even.Add(kind); }
+            // Seen on this computer itself it is right already, unless the picture of the own aircraft ran ahead of its place or behind it.
+            foreach (var (i, kind, ahead, way) in flares) { if (!moved[rec.Flares[i].Unit] && even.Contains(kind)) continue; var f = rec.Flares[i]; f.From += way * (says[kind] - ahead); rec.Flares[i] = f; }
+            foreach (var (m, kind, ahead, way) in shots)
+            {
+                if (!moved[m.Owner] && (even.Contains(kind) || Math.Abs(says[kind] - ahead) < 1.2f)) continue; float t0 = m.Samples[0].T; var shift = way * (says[kind] - ahead);
+                for (int i = 0; i < m.Samples.Count; i++) { var s = m.Samples[i]; float u = (s.T - t0) / Parts; if (u >= 1f) break; s.Pos += shift * (1f - u * u * (3f - 2f * u)); m.Samples[i] = s; }
+            }
+        }
 
         public static bool Smooth(Track k)
         {

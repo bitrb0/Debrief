@@ -6,7 +6,8 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 
 | Version | Date (US Eastern) | Recording format | Main change | Result in the game |
 | --- | --- | --- | --- | --- |
-| 0.15.3 | 30 Dec 2026 | 12 | Long videos are saved in pieces and can go on after a crash, much less work for smoke, wing vapor that breaks up and is shaded | See the test report of this version |
+| 0.16.0 | 30 Dec 2026 | 12 | Films play back exactly as they were recorded, time of day and weather, camera paths, a camera for two aircraft, bookmarks, part of a film as video | See the test report of this version |
+| 0.15.3 | 30 Dec 2026 | 12 | Long videos are saved in pieces and can go on after a crash, much less work for smoke, wing vapor that breaks up and is shaded | A whole film of 6,744 pictures was made without a crash, 1 to 2 seconds a picture. Vapor could still be seen through the aircraft from below, tire smoke was far too big, films did not play back the way they were recorded, and the engine sounded unsteady at idle |
 | 0.15.2 | 30 Dec 2026 | 12 | The editor stays at the end of a new shot, speed scale for the free camera, scorched ground at crashes | Automatic tests without errors. The first long video crashed inside the game engine after 7 hours; all of its pictures could be rescued. Missiles in hard turns had two smoke trails, and vapor over the wings was too bright in shadow |
 | 0.15.1 | 29 Dec 2026 | 12 | The Q-4D opens its wings | Played with in multiplayer, no errors. Renaming in the editor and the place of the scrub bar needed a fix |
 | 0.15.0 | 29 Dec 2026 | 12 | A new editor above the main timeline: record while switching cameras, film strip, first draft | Not tested in the game yet |
@@ -50,6 +51,25 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 **Sharing recordings:** a version opens its own recording format and all older ones, but not newer ones. Everyone watching a recording should have the version that made it, or a later one.
 
 ## Versions
+
+### 0.16.0
+- Editor: a recorded shot plays back exactly as it was seen while recording, with the same place, zoom and rides with missiles. "Angle" at the shot says how long a camera stays where it is, and older films have "As I recorded it".
+- Editor: a handle on the timelines to drag them by, and four buttons that jump to the start, the cut before, the cut after and the end.
+- Editor: camera paths with several points. Each point has its own place, view, zoom and roll.
+- New camera "Pair" (P) that keeps two aircraft in the picture.
+- Time of day and weather can be changed for a replay and for a film, also in videos. "Back to recorded" brings back what it really was.
+- Bookmarks: F7 while flying or in the replay puts a flag on the timeline.
+- Free camera: zoom and speed have a scale each, side by side, and the camera can roll.
+- Videos: only a part of a film can be made. The time it will take is worked out with the smoke in it, and says that it is a rough guess.
+- Videos: smoke, vapor and Mach cones take the colors of the sun and the sky.
+- Videos: vapor can not be seen through the aircraft from below, and moves as fast as the air that flows over the wing says.
+- Videos: tire smoke starts at the wheels, is small, and stays for a while.
+- Missiles leave from their rails and flares from their dispensers.
+- Rocket pods have their paint. They were green.
+- Videos: smoke, vapor and Mach cones lie in the shadow of the clouds above them.
+- Sound: jets and explosions many kilometers away are quieter, so they no longer disturb the engine you listen to.
+- TV camera: aircraft high above do not vanish for a moment while it zooms.
+- Render window: titles do not cover each other, shorter texts.
 
 ### 0.15.3
 - Smoke in videos: worked out a few times for every picture and no longer for each of up to 32 passes. In between only flames move on. The way smoke is made and looks is the same.

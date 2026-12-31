@@ -108,6 +108,7 @@ namespace Debrief
             try
             {
                 if (Plugin.OpenKey.Value.IsDown()) { if (Active) Leave(); else if (launch != null) { if (Pulse.Now - launchAt > PatienceS) { launch = null; picker = true; ListFiles(); message = "Stopped waiting for the map."; } } else if (loading == null || !launched) { picker = !picker; message = ""; if (picker) ListFiles(); else GameBridge.RefreshCursor(); } }
+                if (Plugin.Pressed(Plugin.MarkKey.Value) && !Typing && !picker && !Covered) Mark();
                 Launching();
                 if (loading != null && loading.IsCompleted) Loaded();
                 if (exporting != null && exporting.IsCompleted) { message = exporting.IsFaulted ? "Export failed: " + exporting.Exception.GetBaseException().Message : exporting.Result; exporting = null; }
@@ -141,7 +142,8 @@ namespace Debrief
                     time = Mathf.Clamp(time, 0, rec.Duration);
                 }
                 WatchHands(); WatchSides(); if (photographing) Pose(); else if (rolling) Roll(); else if (director) Direct(); else { rig.Framing = default; rig.Group = null; rig.ShotFrom = rig.ShotTo = float.NaN; cutLook = null; }
-                Accompany();
+                rig.PassEvery = rolling && rolled >= 0 && rolled < edit.Shots.Count ? edit.Shots[rolled].Angle.Every : director && !Settings.DynamicShots.Value ? Settings.ShotLength.Value : 8f;
+                Accompany(); if (!rolling && !photographing) WatchAngle();
                 rig.Spare = director ? Spare(rig.Subject) : rig.Kind == CameraKind.TV ? CameraKind.Flyby : CameraKind.Chase;
                 rig.Shown = director || rolling ? showing : null; KeepEdit(); if (shutAt > 0f && Pulse.Now - shutAt > 4f) { shutAt = -99f; message = ""; } rig.Look = LookedAt; rig.Strike = Hit();
                 rig.Launcher = rig.Subject != null && rig.Subject.Kind == UnitKind.Missile && rig.Subject.Owner >= 0 && rig.Subject.Owner < rec.Tracks.Count && time < rig.Subject.Start + 8f ? rec.Tracks[rig.Subject.Owner] : null;
@@ -213,7 +215,7 @@ namespace Debrief
         /// </summary>
         private void Skies()
         {
-            bool clear = Plain; Shell.Plain(clear);
+            bool clear = Plain; Shell.Plain(clear); rec.Mood = Mood;
             if (rec.Skies.Count > 0) { var s = rec.SkyAt(time); if (clear) s.Clouds = 0f; GameBridge.SetSky(s); return; }
             // A recording without weather is shown under the sky of the mission, whose clouds have to come back afterwards.
             if (!(skyBefore is Sky was)) return; if (clear) was.Clouds = 0f; else if (!cleared) return; cleared = clear; GameBridge.SetSky(was);
@@ -530,7 +532,7 @@ namespace Debrief
             if (!director || !playing || reverse || cutNow < 0 || cutNow >= cuts.Count) { blockedAt = float.NaN; return; }
             if (blockedCut != cutNow || !(Mathf.Abs(time - checkedAt) < 0.6f)) { blockedCut = cutNow; blockedAt = float.NaN; checkedAt = time; } else if (time - checkedAt < 0.1f) return;
             checkedAt = time; var c = Swapped(cuts[cutNow]); var k = rig.Subject;
-            bool outside = rig.Kind == CameraKind.TV || rig.Kind == CameraKind.Flyby || rig.Kind == CameraKind.Wing || rig.Kind == CameraKind.Front || rig.Kind == CameraKind.Chase;
+            bool outside = rig.Kind == CameraKind.TV || rig.Kind == CameraKind.Flyby || rig.Kind == CameraKind.Wing || rig.Kind == CameraKind.Front || rig.Kind == CameraKind.Chase || rig.Kind == CameraKind.Pair;
             // Around a hit the camera stands where the hit can be seen, and smoke and fire belong to it.
             bool crew = rig.Televised, busy = c.Shot != null && time > c.Shot.Launch && time < c.Shot.End + 2f;
             if (!outside || rig.Strike != null || k == null || k.Kind == UnitKind.Missile || !k.ExistsAt(time) || busy && (!crew || time > c.Shot.End - 3f)) { blockedAt = float.NaN; return; }
@@ -585,7 +587,7 @@ namespace Debrief
             {
                 if (Recorder.Recording && string.Equals(row.Path, Path.GetFullPath(Recorder.CurrentFile), StringComparison.OrdinalIgnoreCase)) return;
                 if (row.Saved) return;
-                File.Delete(row.Path); message = "Deleted " + row.Title + ".";
+                File.Delete(row.Path); Bookmarks.Forget(row.Path); message = "Deleted " + row.Title + ".";
             }
             catch (Exception e) { message = "Could not delete it: " + e.Message; }
             ListFiles();
@@ -715,7 +717,7 @@ namespace Debrief
             try { sounds = new Sounds(rec, puppets, effects, gates); } catch (Exception e) { Plugin.Log.LogError("This replay has no sound: " + e); }
             proof = new Proof(puppets, home);
             Array.Clear(spent, 0, spent.Length); Array.Clear(frames, 0, 2); Array.Clear(frameTime, 0, 2); Array.Clear(slowest, 0, 2); Array.Clear(trouble, 0, 2); looking = 0; chosen = null; strikes.Clear(); chosenPlaces.Clear(); showing = lastShot = null; anchor = ridesFor = null; livesOf = null; blockedAt = float.NaN; lookOpen = false; PrepareMap(); opened.Clear(); rowsAt = -1f; following = false; mounts = null; mountNow = mountNaming = mountDoomed = null; mountNew = false;
-            Settings.HoldSaving(true); reflectionsAt = 0; mouseMovedAt = Pulse.Now; setup = false;
+            Settings.HoldSaving(true); reflectionsAt = 0; mouseMovedAt = Pulse.Now; setup = skyOpen = false;
             picker = false; time = 0; playing = begun = false; reverse = false; speed = 3; map = false; panels = true;
             rig.Subject = rec.Tracks.Where(k => k.IsFlyer && k.Samples.Count > 1).OrderByDescending(k => k.Player != "" && k.Player == rec.LocalPlayer).ThenByDescending(k => k.Player != "").FirstOrDefault()
                 ?? rec.Tracks.FirstOrDefault(k => k.Samples.Count > 0);
@@ -734,7 +736,7 @@ namespace Debrief
             rig.Obstacles = obstacles; rig.Crew = Crew(); rig.Downs = Downfall.All(Crash.All(rec)); rig.Drops = Cargo.All(rec).ToDictionary(c => c.Unit);
             if (rig.Subject != null) time = Mathf.Max(0, rig.Subject.Start);
             FitMap();
-            message = ""; recordingTitle = loadingRow != null && loadingRow.Path != null ? Path.GetFileNameWithoutExtension(loadingRow.Path) : "";
+            message = ""; recordingTitle = loadingRow != null && loadingRow.Path != null ? Path.GetFileNameWithoutExtension(loadingRow.Path) : ""; LoadMarks(loadingRow?.Path);
             if (rec.Map != "GameWorld" && !string.Equals(ShortMap(rec.Map), ShortMap(GameBridge.MapName), StringComparison.OrdinalIgnoreCase))
                 message = "This was recorded on " + ShortMap(rec.Map) + ", but " + ShortMap(GameBridge.MapName) + " is loaded, so the ground will not match.";
             Plugin.Log.LogInfo("Replay open: " + rec.Tracks.Count + " units, " + rec.Duration.ToString("0") + " s, " + analysis.Shots.Count + " shots, " + (rec.Complete ? "complete" : "cut short") + ".");
@@ -755,7 +757,9 @@ namespace Debrief
                     rec.Skies.Add(start); rec.Skies.Add(end);
                 }
             }
-            if (rec.Skies.Count > 0) GameBridge.SetSky(rec.SkyAt(0));
+            // An old recording gets the sky that is there, so that the player can still change it.
+            if (rec.Skies.Count == 0 && skyBefore is Sky there) { there.T = 0f; rec.Skies.Add(there); }
+            mood = default; if (rec.Skies.Count > 0) GameBridge.SetSky(rec.SkyAt(0));
             Plugin.Log.LogInfo("Cloud quality in the game's graphics menu: " + GameBridge.CloudQuality + ", haze " + Settings.Haze.Value.ToString("0.0") + ".");
             Plugin.Log.LogInfo("Time of day and weather: " + how + (rec.Skies.Count > 0 ? ", " + rec.SkyAt(0).Hour.ToString("0.0") + " h, clouds " + rec.SkyAt(0).Clouds.ToString("0.00") : "") + ".");
         }
@@ -829,6 +833,7 @@ namespace Debrief
             if (Input.GetKeyDown(KeyCode.Alpha8)) Use(CameraKind.TV);
             if (Input.GetKeyDown(KeyCode.Alpha9)) Use(CameraKind.Canopy);
             if (Input.GetKeyDown(KeyCode.K)) Use(CameraKind.Mount);
+            if (Input.GetKeyDown(KeyCode.P)) Use(CameraKind.Pair);
             if (Input.GetKeyDown(KeyCode.Alpha0)) ToggleDirector();
             if (Input.GetKeyDown(KeyCode.F)) following = !following;
             if (Input.GetKeyDown(KeyCode.C)) Mode(!Film);
@@ -876,7 +881,7 @@ namespace Debrief
             if (rolling && edit != null) { if (editing && !scrubbing) only = -1; roll = Mathf.Clamp(roll + to - time, RollFrom, RollTo); jumpedAt = Pulse.Now; return; }
             time = Mathf.Clamp(to, 0, rec.Duration); jumpedAt = Pulse.Now; }
         private static bool Plainly(CameraKind k) => k == CameraKind.Free || k == CameraKind.Chase;
-        private void Use(CameraKind kind) { if (Held()) return; if (editing && rolling && Chosen != null) { SetCamera(kind); return; } if (!Film && !Plainly(kind)) { Tip("Tactical has the Free and the Chase camera. The others are in Cinematic (C)."); return; } tactic = Tactic.None; rig.Overview = false; if (mountsShut && !director && !rolling && kind == rig.Kind && (kind == CameraKind.Free || kind == CameraKind.Mount)) { mountsShut = false; message = ""; return; } Hands(); if (kind == CameraKind.Free) { rig.StartFree(); mountsShut = false; } else if (kind == CameraKind.Mount) UseMount(mountNow ?? OwnCameras.FirstOrDefault()); else { rig.Kind = kind; rig.ResetView(); } }
+        private void Use(CameraKind kind) { if (Held()) return; if (editing && rolling && Chosen != null) { SetCamera(kind); return; } if (!Film && !Plainly(kind)) { Tip("Tactical has the Free and the Chase camera. The others are in Cinematic (C)."); return; } tactic = Tactic.None; rig.Overview = false; if (mountsShut && !director && !rolling && kind == rig.Kind && (kind == CameraKind.Free || kind == CameraKind.Mount)) { mountsShut = false; message = ""; return; } Hands(); if (kind == rig.Kind && kind == CameraKind.Flyby && taking == null) elsewhere = true; if (kind == CameraKind.Free) { rig.StartFree(); mountsShut = false; } else if (kind == CameraKind.Mount) UseMount(mountNow ?? OwnCameras.FirstOrDefault()); else { PairUp(kind); rig.Kind = kind; rig.ResetView(); return; } PairUp(kind); }
 
         private void Follow(Track k)
         {
@@ -890,10 +895,37 @@ namespace Debrief
         }
 
         /// <summary>Only the chase camera can keep something else in sight, so choosing something switches to it.</summary>
+        private readonly List<float> marks = new List<float>(); private string marksOf, marked = ""; private float markedAt = -99f;
+        /// <summary>While flying: a bookmark in the recording that is being made. In a replay: sets one here, or takes away the one that is here.</summary>
+        private void Mark()
+        {
+            markedAt = Pulse.Now;
+            if (!Active) { try { marked = Recorder != null && Recorder.Mark() is float t ? "Bookmark at " + Clock(t) : ""; if (marked == "") markedAt = -99f; } catch (Exception e) { marked = "The bookmark could not be saved"; Plugin.Log.LogWarning("Bookmark: " + e.Message); } return; }
+            markedAt = -99f; if (marksOf == null || run != null) return; int near = marks.FindIndex(m => Mathf.Abs(m - time) < Bookmarks.Apart); if (near >= 0) marks.RemoveAt(near); else { marks.Add(time); marks.Sort(); }
+            try { Bookmarks.Save(marksOf, marks); Tip(near >= 0 ? "The bookmark is gone." : "Bookmark at " + Clock(time) + ". The same key at the same place removes it."); } catch (Exception e) { Tip("The bookmark could not be saved: " + e.Message); }
+        }
+        private void LoadMarks(string recording) { marks.Clear(); marksOf = recording; if (recording != null) try { marks.AddRange(Bookmarks.Load(recording).Where(m => m <= rec.Duration)); } catch (Exception e) { Plugin.Log.LogWarning("Bookmarks: " + e.Message); } }
+
+        private bool paired;
+        /// <summary>Who belongs into a picture with this one: its enemy in a fight, or else whoever flies next to it.</summary>
+        private Track Mate(Track k, float at)
+        {
+            if (k == null) return null; Track best = null; float least = 40000f; var aim = analysis.TargetOf(rec, k, at);
+            foreach (var u in rec.Tracks) { if (u == k || !u.IsFlyer || !u.AliveAt(at) || !k.ExistsAt(at)) continue; float far = Vec3.Distance(u.At(at).Pos, k.At(at).Pos) * (u == aim ? 0.2f : u.Player != "" ? 0.8f : 1f); if (far < least && far > 0.5f) { least = far; best = u; } }
+            return best;
+        }
+        /// <summary>The camera for two needs a second one. Whoever the player has chosen to look at is taken, or else the one that fits best.</summary>
+        private void PairUp(CameraKind kind)
+        {
+            if (kind != CameraKind.Pair) { if (paired) { paired = false; looking = 0; chosen = null; } return; }
+            if (LookedAt != null && looking == 2 && !paired) return; var k = rig.Subject != null && rig.Subject.Kind == UnitKind.Missile && rig.Subject.Owner >= 0 ? rec.Tracks[rig.Subject.Owner] : rig.Subject; var mate = Mate(k, time); if (mate == null) { Tip("There is no second aircraft near enough for a picture of two."); return; }
+            looking = 2; chosen = mate; paired = true; Tip(k.Label + " and " + mate.Label + ". Choose another one with \"Look at\".");
+        }
+
         private void LookAt(int what, Track whom)
         {
-            if (Held()) return; looking = what; chosen = whom;
-            if (what == 0) return;
+            if (Held()) return; looking = what; chosen = whom; paired = false;
+            if (what == 0) return; if (rig.Kind == CameraKind.Pair && !director && !rolling) return;
             Hands(); bool same = rig.Kind == CameraKind.Chase; rig.Kind = CameraKind.Chase; rig.ResetView(same);
         }
 
