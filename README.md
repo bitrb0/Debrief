@@ -8,9 +8,122 @@ Everything we made here was made by AI: the replay system, the cameras, the edit
 
 ## What it does
 
-An in-game replay mode for Nuclear Option with two modes: **Cinematic** (a clean picture with film cameras) and **Tactical** (labels, numbers and lists).
+**Fly the mission. Then watch it like a movie, take it apart like an analyst, or cut it into a film of your own.**
 
-New in 0.18.0: many more breaths for the pilot, and panting after a hard turn. New in 0.17.0: moving parts of modded aircraft and weapons are recorded, rockets leave their own tubes, the first draft is about your own aircraft, small pictures along every shot, a preview for the part to render, distant gunfire sounds distant. New in 0.16.0: films play back exactly as they were recorded, time of day and weather can be changed, camera paths, a camera for two aircraft, bookmarks, and videos of only a part of a film. New in 0.15.3: long videos are saved in pieces and can go on after a crash, videos with much smoke take less work, vapor over the wings breaks up in dry air and lies in the shadow of the wing. New in 0.15.2: scorched ground at crashes, a speed scale for the free camera, and an editor that stays at the end of a new shot. New in 0.15.1: the Q-4D Hammerhead opens its wings. New in 0.15.0: a new editor. It is a toolbar and a film strip above the main timeline, it can record while you switch cameras, and it can make a first draft for you. New in 0.14.2: no dark line around aircraft that roll in their own vapor. New in 0.14.1: Mach cones that belong to the air. They flicker, break up, and no longer roll with the aircraft. New in 0.14.0: six looks for the screens behind a cog in the main menu window, flames, rocket-assisted takeoffs, tire smoke, a shock wave that runs along the ground, and vapor without layers. New in 0.13.2: smoke in videos has light and shadow of its own, and aircraft wind it up into spirals. New in 0.13.1: the vapor and Mach cones of videos are real volumes. New since 0.13.0: Debrief makes videos. It renders a cinematic to an MP4 file, slowly and at a much better quality than the screen can show, up to 4K. Tactical has views of its own, and edits are now called cinematics. `CHANGELOG.md` has the details.
+Debrief records every match by itself and rebuilds the whole battle inside Nuclear Option: every aircraft, missile, explosion and falling building, with the game's own models, sounds and weather. Pause it, rewind it, fly a camera through it, sit in any cockpit, ride a missile to its target, then render the best part to a 4K video. You never have to leave the game.
+
+*Features marked **(beta)** are only in the pre-release for now. Everything else is in the "Latest" download too.*
+
+### Recording
+- **Fully automatic.** Start a mission and it records. There is nothing to press and nothing to set up.
+- **Works in multiplayer,** as host or as guest. It runs on your own computer only, and the other players do not need it.
+- **The whole battle, not only you:** aircraft, helicopters, ships, vehicles, missiles, bombs, gunfire, flares, lasers, damage, ejections, turrets, bay doors, time of day and weather.
+- **Small files.** A huge battle of 67 minutes takes about 25 MB.
+- **Bookmarks.** Press F3 in flight when something great happens, and find the flag on the timeline later.
+- **Modded aircraft and weapons (beta):** their moving parts are recorded and replayed too, without support for each single mod.
+- **A tidy library:** sorted by day, with rename, lock and delete, and automatic clean-up of old recordings that you did not lock.
+
+### Full control over time
+- Play, pause, **play backwards**, step frame by frame, or go from 0.1x slow motion to 16x.
+- Jump from kill to kill, or straight to any event or bookmark on the timeline.
+- **Everything rewinds:** smoke, fire, explosions, wrecks, even a mushroom cloud. Collapsed buildings stand up again.
+- Watch from the main menu, and the right map loads by itself. Or press F9 in a single player mission.
+
+### Cameras for every shot
+- **Ten cameras:** Chase, Nose, Flyby, Free, Wing, Front, Cockpit, TV, Canopy and Pair, which keeps two aircraft in the picture.
+- **Custom cameras:** bolt a camera of your own to any place on an aircraft, like an action camera on a real jet. Save it, name it and use it again.
+- **TV camera:** a camera operator on the ground who finds a clear view, zooms in by hand, follows the launch to the hit, and sometimes has to find the focus.
+- **Ride along** with missiles and bombs, or use **Impact view** to see the hit from the target's side.
+- **Automatic director:** sit back while it films the battle, picks the angles, looks ahead for launches and kills, and cuts between cameras. It can show big moments again from several angles, with slow motion on the hit.
+- **Free camera** with its own zoom, speed and roll.
+
+### In the cockpit
+- **The game's own head-up display and cockpit screens, working in the replay,** with the selected weapon, gunsights, radar and target camera.
+- **Gun camera:** the Nose view has F-16 style symbols, and turns to static when the aircraft is lost.
+- **See what the missile sees:** a TV picture, a heat picture, radar echoes or enemy radar signals, depending on how it is guided.
+- **Warnings and cockpit voice:** missile alarms, radar pings, stall, overspeed, low fuel and engine fire.
+- **A pilot who breathes.** Real recorded breaths follow the g. 112 different breaths, and panting after a brutal turn **(beta)**.
+
+### A battlefield that comes back to life
+- **Nuclear explosions** with fireball, mushroom cloud, a shock wave that races over the ground, burnt land and collapsing buildings.
+- **Aircraft in motion:** landing gear and suspension, swing wings, air brakes, nozzles, rotors, canopies, bay doors and cargo ramps.
+- **Aftermath:** aircraft that break apart, burning wrecks, scorched ground, water splashes, ejection seats and parachutes.
+- **Takeoffs and landings:** rocket-assisted takeoffs, smoke from the tires at touchdown, hangar doors and carrier lifts that move.
+- **Sound with distance:** far explosions arrive late, supersonic jets boom, and an afterburner crackles for kilometres. Distant gunfire turns dull and echoes **(beta)**.
+- **Change the sky:** pick another time of day, anything from a clear sky to a storm, and the height of the clouds. One button brings the real conditions back.
+
+### Tactical mode: find out what really happened
+- **One key** switches from the clean film picture to labels, numbers, lists and flight trails.
+- **A sharp map** drawn from the real terrain, with zoom, icons and trails.
+- **Every shot and every kill in a list,** with who fired at whom and what came of it.
+- **Four views for the big picture:** Dogfight, Top down, Whole fight and Missile shot.
+- **Never lose anybody:** aircraft too far away to see become small 3D models that show which way they fly.
+- **Search, pin and follow** any unit, and see the targets it had selected.
+- **Clear view** takes away clouds and haze, so nothing hides the fight.
+- **Tacview export** for the real Tacview.
+
+### A film editor inside the game
+- **Record like a camera crew:** press R, let the battle run and switch cameras. Every switch becomes a new shot.
+- **Pick a moment** from a list of kills, crashes and ejections, or let Debrief **make a first draft** for you. The draft tells the story of your own aircraft **(beta)**.
+- **A film strip with pictures:** drag shots to reorder them, and pull their ends to trim them. Several pictures along each shot **(beta)**.
+- **Moving cameras:** fly along with an aircraft, turn with it, or sweep the scene on a path with points of your own.
+- **Speed curves:** go from fast to slow motion and back in the middle of a shot.
+- **Undo, redo and automatic saving.** To share a film, send its small file together with the recording.
+
+### Videos that look better than the game can in real time
+- **Renders to MP4 with sound,** from 720p to **4K**, at 24, 30 or 60 pictures per second.
+- **Up to 32 passes for every picture,** for real motion blur and smooth edges.
+- **Effects made only for videos:** vapor with real volume over the wings, Mach cones, rolling flames, and lit smoke that swirls into spirals when an aircraft flies through it.
+- **Six film looks:** Natural, Cinema, Golden, Cold, Noir and Old film. Add background blur, glow, grain, cinema bars or fades, and set brightness, contrast, color and warmth.
+- **Made for long renders:** it estimates the time, saves its progress, and can go on after a crash. You can also render only a part of a film.
+
+### Make it yours
+- **Six designs for the whole interface:** Original, Glass cockpit, Broadcast, Clear glass, Briefing room and Night ops.
+- Sliders for the lens, distance, camera shake, blur, haze, sound and more, and a key that hides everything for a clean screenshot.
+
+What does not work yet is listed under "Known gaps" further down.
+
+## What's new
+
+### 0.18 (beta)
+- 112 different breaths for the pilot instead of 34, louder and more even.
+- The breathing follows the g better: working from about 3 g, straining from about 7 g.
+- After a turn of about 7 g or more, the pilot pants and then calms down.
+
+### 0.17 (beta)
+- Moving parts of modded aircraft and weapons are recorded and replayed.
+- Rockets leave their own tubes, and missiles their own rails.
+- The first draft of a film is about your own aircraft.
+- Several small pictures along every shot in the editor.
+- A preview picture when you choose the part of a film to render.
+- Distant gunfire sounds distant.
+
+### 0.16
+- Films play back exactly as they were recorded.
+- Time of day and weather can be changed.
+- Camera paths with several points, and the Pair camera for two aircraft.
+- Bookmarks, in flight and in the replay.
+- Videos of only a part of a film.
+
+### 0.15
+- A new editor: a toolbar and a film strip, recording while you switch cameras, and a first draft made for you.
+- Long videos are saved in pieces and can go on after a crash. Heavy smoke renders with much less work.
+- Vapor over the wings breaks up in dry air and lies in the shadow of the wing.
+- Scorched ground at crashes, and a speed scale for the free camera.
+- The Q-4D Hammerhead opens its wings.
+
+### 0.14
+- Six designs for the interface.
+- Realistic flames, tire smoke and rocket-assisted takeoffs.
+- A nuclear shock wave that runs along the ground.
+- Mach cones that belong to the air: they flicker, break up and no longer roll with the aircraft.
+
+### 0.13
+- Debrief makes videos: MP4 files up to 4K, in better quality than the screen can show.
+- Vapor and Mach cones with real volume, and smoke with its own light and shadow that aircraft wind into spirals.
+- Tactical has views of its own.
+
+The [changelog](CHANGELOG.md) has every detail, back to the first version.
 
 ## Install
 1. You need BepInEx 5, the mod loader that Nuclear Option mods use. If other mods already work, you have it.
