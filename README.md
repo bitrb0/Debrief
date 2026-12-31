@@ -1,4 +1,4 @@
-# Debrief 0.16.0
+# Debrief 0.16.1
 
 An in-game replay mode for Nuclear Option with two modes: **Cinematic** (a clean picture with film cameras) and **Tactical** (labels, numbers and lists).
 
@@ -72,7 +72,7 @@ Current targets are only recorded from 0.5.0 on. For older files the replay goes
 | V | Camera and director settings |
 | 1 2 3 4 5 6 7 8 9 | Chase, nose, flyby, free, wing, front, cockpit, TV, canopy camera. Tactical only has chase and free |
 | P | Pair: keeps two aircraft in the picture |
-| F7 | Bookmark, while flying and in the replay |
+| F3 | Bookmark, while flying and in the replay |
 | [ and ] | Roll the free camera |
 | K | Custom camera: one of your own, fixed to the aircraft |
 | 0 | Director on or off |
@@ -96,7 +96,7 @@ Current targets are only recorded from 0.5.0 on. For older files the replay goes
 
 The list shows which version made each recording, in red if it is not the one you have. Older recordings still open. Recordings made with 0.12.0 or later only open in 0.12.0 or later. A file that cannot be opened says so and has no "Watch" button.
 
-## Known gaps in 0.16.0
+## Known gaps in 0.16.1
 - Videos of the Cockpit camera show the display drawn by Debrief, not the copy of the game's own one that a replay shows. The Nose camera is the same in both.
 - Crashes: the game lets the middle part of a broken aircraft slide on for hundreds of metres. Debrief slows it down to match the other pieces and adds a blast at the impact. The recording and the Tacview export keep what the game did.
 - Canopy camera: its place is worked out from the size of the aircraft's parts. The first time you pause a replay, this version saves one picture per aircraft in `Debrief Replays/Canopy pictures 0.13.0`, so all of them can be checked. You can delete that folder.

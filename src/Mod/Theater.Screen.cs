@@ -47,7 +47,7 @@ namespace Debrief
                 if (menu) DrawMenuButton(); else if (Covered) DrawCover();
                 else if (picker) DrawPicker();
                 else if (Rendering) { var r = RenderArea; Panel(r, true); DrawRenderSetup(r); }
-                else if (panels)
+                else if (panels && Active)
                 {
                     if (Film)
                     {
