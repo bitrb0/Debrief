@@ -11,17 +11,18 @@ namespace Debrief.Core
     public sealed class Breath
     {
         /// <summary>How hard the pilot has to fight.</summary>
-        public enum Kind { Calm, Work, Strain, Hard }
+        public enum Kind { Calm, Work, Strain, Hard, /* out of breath after a hard turn */ Pant }
         /// <summary>One round: when it begins, for how long it lasts, how loud it is, 0 to 1, and which recording it is.</summary>
         public struct Puff { public float T, Length, Force; public Kind Kind; public int Clip; }
 
         /// <summary>How long the recordings in src/Sound last, "calm1.wav" and so on.</summary>
         public static readonly float[][] Lengths =
         {
-            new[] { 2.55f, 2.7f, 2.45f, 3.5f, 1.95f, 2.05f },
-            new[] { 1.28f, 1.38f, 1.48f, 1.48f, 1.38f, 1.28f, 1.88f, 1.68f, 1.68f, 1.38f },
-            new[] { 2.88f, 1.78f, 2.58f, 2.28f, 1.48f, 1.78f, 1.68f, 2.48f, 1.78f, 1.48f },
-            new[] { 1.38f, 1.58f, 1.48f, 3.08f, 2.18f, 1.28f, 1.38f, 1.58f }
+            new[] { 2.45f, 3.5f, 1.95f, 2.05f, 1.9f, 1.9f, 1.7f, 1.8f, 1.45f, 1.65f, 1.8f, 1.6f, 2.85f, 2.8f, 1.95f, 2.55f, 2.45f, 2.8f, 2.8f, 2.58f, 2.9f, 3.23f, 3.1f },
+            new[] { 1.28f, 2.7f, 1.38f, 1.48f, 1.48f, 1.38f, 1.28f, 1.88f, 1.68f, 1.68f, 1.38f, 1.55f, 1.12f, 1.05f, 1.05f, 1.2f, 1.4f, 1.3f, 1.6f, 1.45f, 1.25f, 1.45f, 1.65f, 1.4f, 1.55f, 1.85f, 1.3f, 1.35f, 1.3f, 1f, 1.05f, 1.15f, 1.1f, 1.75f },
+            new[] { 2.88f, 1.78f, 2.58f, 2.28f, 1.48f, 1.78f, 1.68f, 2.48f, 1.78f, 1.48f, 1.35f, 1.23f, 2.25f, 1.5f, 0.9f, 1.26f, 0.92f, 2f, 1.15f, 2.15f, 1.1f, 0.85f, 1.55f, 2.05f, 2.15f, 1.05f, 1.35f, 1.2f, 1.55f, 1.1f, 1.15f, 1.3f, 0.9f, 1.05f },
+            new[] { 1.38f, 1.58f, 1.48f, 3.08f, 2.18f, 1.28f, 1.38f, 1.58f },
+            new[] { 2.55f, 2.2f, 1.45f, 1.2f, 1.25f, 1.5f, 1.6f, 1.8f, 1.6f, 1.55f, 1.73f, 1.55f, 1.6f }
         };
 
         public readonly List<Puff> Puffs = new List<Puff>();
@@ -30,25 +31,25 @@ namespace Debrief.Core
         public Breath(Track k)
         {
             track = k; if (k.Samples.Count < 2) return;
-            float end = Math.Min(k.LastSample, float.IsNaN(k.DestroyedAt) ? k.LastSample : k.DestroyedAt), t = k.Start + 0.4f, tired = 0f; var last = new[] { -1, -1, -1, -1 };
+            float end = Math.Min(k.LastSample, float.IsNaN(k.DestroyedAt) ? k.LastSample : k.DestroyedAt), t = k.Start + 0.4f, tired = 0f; var last = new[] { -1, -1, -1, -1, -1 };
             while (t < end && Puffs.Count < 20000)
             {
                 float load = Load(t + 0.3f), dice = Chance(Puffs.Count * 3 + k.Index * 31);
-                // Whoever holds on for long gets worse at it, and is out of breath for half a minute afterwards.
-                var kind = load > 6.6f - tired * 1.2f ? Kind.Hard : load > 4.2f ? Kind.Strain : load > 2.9f || tired > 0.34f ? Kind.Work : Kind.Calm;
+                // Whoever holds on for long gets worse at it. Once the turn is over they pant, then breathe quickly for a while, then calmly. The steps between blur into each other.
+                float worn = tired < 0.15f ? 0f : tired + (dice - 0.5f) * 0.14f; var kind = load > 6.6f - tired * 1.2f ? Kind.Hard : load > 4.2f ? Kind.Strain : load > 2.9f ? Kind.Work : worn > 0.42f ? Kind.Pant : worn > 0.2f ? Kind.Work : Kind.Calm;
                 // Nobody pants on the ground or on the way home, whatever a bump in the runway does to the numbers.
-                if (kind == Kind.Work && k.At(t).Vel.Length < 45f) kind = Kind.Calm;
+                if ((kind == Kind.Work || kind == Kind.Pant) && k.At(t).Vel.Length < 45f) kind = Kind.Calm;
                 // Nobody does the same thing ten times in a row: a hard one slips in between, or an easier one.
                 if (kind == Kind.Strain && dice < 0.15f + tired * 0.3f) kind = Kind.Hard; else if (kind == Kind.Hard && dice > 0.8f) kind = Kind.Strain;
-                int n = Lengths[(int)kind].Length, clip = (int)(Chance(Puffs.Count * 7 + k.Index * 13 + 5) * n) % n; if (clip == last[(int)kind]) clip = (clip + 1) % n; last[(int)kind] = clip;
+                bool fights = kind == Kind.Strain || kind == Kind.Hard; int n = Lengths[(int)kind].Length, clip = (int)(Chance(Puffs.Count * 7 + k.Index * 13 + 5) * n) % n; if (clip == last[(int)kind]) clip = (clip + 1) % n; last[(int)kind] = clip;
                 float whole = Lengths[(int)kind][clip], lasts = whole;
                 // A turn that begins in the middle of an easy breath does not wait for the end of it.
-                if (kind < Kind.Strain) for (float u = 0.5f; u < whole; u += 0.1f) if (Load(t + u + 0.3f) > 4.2f) { lasts = u; break; }
+                if (!fights) for (float u = 0.5f; u < whole; u += 0.1f) if (Load(t + u + 0.3f) > 4.2f) { lasts = u; break; }
                 lasts = Math.Min(lasts, end - t);
-                float force = kind == Kind.Calm ? 0.66f + 0.16f * dice : kind == Kind.Work ? 0.66f + 0.34f * Math.Max(tired, Share(load, 2.4f, 4.2f)) : kind == Kind.Strain ? 0.75f + 0.25f * Share(load, 4.2f, 6.6f) : 0.85f + 0.15f * Share(load, 6f, 9f);
+                float force = kind == Kind.Calm ? 0.66f + 0.16f * dice : kind == Kind.Pant ? 0.78f + 0.22f * tired : kind == Kind.Work ? 0.66f + 0.34f * Math.Max(tired, Share(load, 2.4f, 4.2f)) : kind == Kind.Strain ? 0.75f + 0.25f * Share(load, 4.2f, 6.6f) : 0.85f + 0.15f * Share(load, 6f, 9f);
                 Puffs.Add(new Puff { T = t, Length = lasts, Force = force, Kind = kind, Clip = clip });
-                tired = kind >= Kind.Strain ? Math.Min(1f, tired + whole * (kind == Kind.Hard ? 0.09f : 0.05f)) : tired * (float)Math.Exp(-whole / 14f);
-                t += lasts + (lasts < whole || kind >= Kind.Strain ? 0.02f : kind == Kind.Work ? 0.25f * (1f - tired) * dice : 0.7f + 0.9f * dice);
+                tired = fights ? Math.Min(1f, tired + whole * (kind == Kind.Hard ? 0.09f : 0.05f)) : tired * (float)Math.Exp(-whole / 14f);
+                t += lasts + (lasts < whole || fights ? 0.02f : kind == Kind.Pant ? 0.06f + 0.12f * dice : kind == Kind.Work ? 0.25f * (1f - tired) * dice : 0.7f + 0.9f * dice);
             }
         }
 

@@ -1,4 +1,4 @@
-# Debrief 0.17.0
+# Debrief 0.18.0
 
 > **Early access.** Debrief is a work in progress: expect bugs, rough edges and big changes between versions. On the [releases page](https://github.com/bitrb0/Debrief/releases), "Latest" is the version to play with. "Pre-release" is a beta that may not have been tested in the game yet, and older versions may not open its recordings.
 
@@ -10,7 +10,7 @@ Everything we made here was made by AI: the replay system, the cameras, the edit
 
 An in-game replay mode for Nuclear Option with two modes: **Cinematic** (a clean picture with film cameras) and **Tactical** (labels, numbers and lists).
 
-New in 0.17.0: moving parts of modded aircraft and weapons are recorded, rockets leave their own tubes, the first draft is about your own aircraft, small pictures along every shot, a preview for the part to render, distant gunfire sounds distant. New in 0.16.0: films play back exactly as they were recorded, time of day and weather can be changed, camera paths, a camera for two aircraft, bookmarks, and videos of only a part of a film. New in 0.15.3: long videos are saved in pieces and can go on after a crash, videos with much smoke take less work, vapor over the wings breaks up in dry air and lies in the shadow of the wing. New in 0.15.2: scorched ground at crashes, a speed scale for the free camera, and an editor that stays at the end of a new shot. New in 0.15.1: the Q-4D Hammerhead opens its wings. New in 0.15.0: a new editor. It is a toolbar and a film strip above the main timeline, it can record while you switch cameras, and it can make a first draft for you. New in 0.14.2: no dark line around aircraft that roll in their own vapor. New in 0.14.1: Mach cones that belong to the air. They flicker, break up, and no longer roll with the aircraft. New in 0.14.0: six looks for the screens behind a cog in the main menu window, flames, rocket-assisted takeoffs, tire smoke, a shock wave that runs along the ground, and vapor without layers. New in 0.13.2: smoke in videos has light and shadow of its own, and aircraft wind it up into spirals. New in 0.13.1: the vapor and Mach cones of videos are real volumes. New since 0.13.0: Debrief makes videos. It renders a cinematic to an MP4 file, slowly and at a much better quality than the screen can show, up to 4K. Tactical has views of its own, and edits are now called cinematics. `CHANGELOG.md` has the details.
+New in 0.18.0: many more breaths for the pilot, and panting after a hard turn. New in 0.17.0: moving parts of modded aircraft and weapons are recorded, rockets leave their own tubes, the first draft is about your own aircraft, small pictures along every shot, a preview for the part to render, distant gunfire sounds distant. New in 0.16.0: films play back exactly as they were recorded, time of day and weather can be changed, camera paths, a camera for two aircraft, bookmarks, and videos of only a part of a film. New in 0.15.3: long videos are saved in pieces and can go on after a crash, videos with much smoke take less work, vapor over the wings breaks up in dry air and lies in the shadow of the wing. New in 0.15.2: scorched ground at crashes, a speed scale for the free camera, and an editor that stays at the end of a new shot. New in 0.15.1: the Q-4D Hammerhead opens its wings. New in 0.15.0: a new editor. It is a toolbar and a film strip above the main timeline, it can record while you switch cameras, and it can make a first draft for you. New in 0.14.2: no dark line around aircraft that roll in their own vapor. New in 0.14.1: Mach cones that belong to the air. They flicker, break up, and no longer roll with the aircraft. New in 0.14.0: six looks for the screens behind a cog in the main menu window, flames, rocket-assisted takeoffs, tire smoke, a shock wave that runs along the ground, and vapor without layers. New in 0.13.2: smoke in videos has light and shadow of its own, and aircraft wind it up into spirals. New in 0.13.1: the vapor and Mach cones of videos are real volumes. New since 0.13.0: Debrief makes videos. It renders a cinematic to an MP4 file, slowly and at a much better quality than the screen can show, up to 4K. Tactical has views of its own, and edits are now called cinematics. `CHANGELOG.md` has the details.
 
 ## Install
 1. You need BepInEx 5, the mod loader that Nuclear Option mods use. If other mods already work, you have it.
@@ -24,7 +24,8 @@ To remove it, delete `BepInEx/plugins/Debrief`. Recordings are in `Debrief Repla
 2. In the editor, "First draft": it should tell your own flight only.
 3. The film strip: several pictures along each shot.
 4. "Only a part" in the Render window: move the mouse over the bar.
-5. A wreck's large smoke cloud, a landing and hard turns in a video.
+5. Pull a hard turn for 10 seconds or more, level out, and listen in the Nose and Cockpit cameras: the pilot pants, then calms down.
+6. A wreck's large smoke cloud, a landing and hard turns in a video.
 
 Recordings from 0.9.0 on hold every explosion and every fallen house exactly. In older ones, what a nuclear weapon knocked down is worked out by the game's own rules.
 
@@ -103,7 +104,7 @@ Current targets are only recorded from 0.5.0 on. For older files the replay goes
 
 The list shows which version made each recording, in red if it is not the one you have. Older recordings still open. Recordings made with 0.17.0 or later only open in 0.17.0 or later. A file that cannot be opened says so and has no "Watch" button.
 
-## Known gaps in 0.17.0
+## Known gaps in 0.18.0
 - Mods: what moves on a modded aircraft or weapon, and what is hidden or shown, is only in recordings made with 0.17.0 or later. Smoke, light and sound that a mod makes with its own code are not recorded. Of a unit, up to 255 parts are followed.
 - A long recording says how long it is by the times of its file. A copied file may give no warning.
 - Videos of the Cockpit camera show the display drawn by Debrief, not the copy of the game's own one that a replay shows. The Nose camera is the same in both.
