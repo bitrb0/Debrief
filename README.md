@@ -1,5 +1,7 @@
 # Debrief 0.17.0
 
+> **Early access.** Debrief is a work in progress: expect bugs, rough edges and big changes between versions. On the [releases page](https://github.com/bitrb0/Debrief/releases), "Latest" is the version to play with. "Pre-release" is a beta that may not have been tested in the game yet, and older versions may not open its recordings.
+
 ## This mod is 100% AI
 
 Everything we made here was made by AI: the replay system, the cameras, the editor, the video renderer, the smoke and vapor, the interface, the code, even this page. A human decided what a replay mode should be, flew it and complained until it was right. The one exception is the pilot's breathing: those are real recordings, see [Credits](#credits). If that bothers you, feel free to cry about it. Everyone else: have fun.
