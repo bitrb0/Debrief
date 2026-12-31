@@ -22,7 +22,7 @@ namespace Debrief.Core
         public static float At(float x, float y, float z)
         {
             x = x * 4f + 4096f; y = y * 4f + 4096f; z = z * 4f + 4096f; int i = (int)x, j = (int)y, k = (int)z; float u = x - i, v = y - j, w = z - k; int i1 = (i + 1) & M; i &= M; int a = (j & M) * N, b = ((j + 1) & M) * N, c = (k & M) * N * N, d = ((k + 1) & M) * N * N;
-            float p = all[c + a + i], q = all[c + b + i], r = all[d + a + i], s = all[d + b + i]; p += (all[c + a + i1] - p) * u; q += (all[c + b + i1] - q) * u; r += (all[d + a + i1] - r) * u; s += (all[d + b + i1] - s) * u; p += (q - p) * v; r += (s - r) * v; return p + (r - p) * w;
+            var t = all; float p = t[c + a + i], q = t[c + b + i], r = t[d + a + i], s = t[d + b + i]; p += (t[c + a + i1] - p) * u; q += (t[c + b + i1] - q) * u; r += (t[d + a + i1] - r) * u; s += (t[d + b + i1] - s) * u; p += (q - p) * v; r += (s - r) * v; return p + (r - p) * w;
         }
     }
 
