@@ -17,8 +17,6 @@ New in 0.17.0: moving parts of modded aircraft and weapons are recorded, rockets
 2. Open the game's folder (Steam: right-click Nuclear Option, Manage, Browse local files).
 3. Copy the `BepInEx` folder from this zip into it. `Debrief.dll` should end up in `BepInEx/plugins/Debrief`.
 
-Debrief does not start while the mod Particle Effects is active. Only one of the two can run for now, so move the other one out of the `plugins` folder or switch it off in your mod manager.
-
 To remove it, delete `BepInEx/plugins/Debrief`. Recordings are in `Debrief Replays` in the game folder and are yours to delete.
 
 ## What to look at in this version

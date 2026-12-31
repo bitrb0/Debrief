@@ -113,7 +113,7 @@ Recordings and cinematics keep their format.
 A small fix. Recordings and cinematics keep their format, and old recordings show it too.
 
 - **Fixed:** the wings of the Q-4D Hammerhead stayed folded up for the whole replay. It is built that way in the game and opens them in the first two seconds, which Debrief did not know. Its wing tip vapor and lights move along with them.
-- **Changed:** Debrief does not start while the mod Particle Effects is active. Only one of the two runs at a time until both are finished.
+- **Changed:** Debrief does not start while the mod Particle Effects Overhaul is active. Only one of the two runs at a time until both are finished.
 
 ### 0.15.0
 Recordings and saved cinematics keep their format.
