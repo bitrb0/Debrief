@@ -152,7 +152,7 @@ Install the .NET 8 SDK, run `./fetch-libs.sh` once, then `dotnet build Debrief.c
 Tests: `dotnet run --project tests -c Release`. Everything it knows about the game is in `src/Mod/GameBridge.cs`.
 
 ## Credits
-- **Breathing sounds:** cut and stitched together by AI from real, declassified military recordings in the public record.
+- **Breathing sounds:** the breaths and the background noise inside the mask are cut and stitched together by AI from real, declassified military recordings in the public record.
 - **Nuclear Replay** by Talamander (0BSD licence): the first list of game class names came from its [documentation and source](https://github.com/Talamander/nuclear-replay). No code was copied.
 - **Nuclear Option:** the aircraft, the world and most of the sounds you see and hear in a replay are the game's own.
 - **AI:** Claude, by Anthropic.
