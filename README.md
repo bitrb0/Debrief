@@ -259,7 +259,7 @@ A cinematic is a small file that needs its recording to play. To share one, send
 - The TV camera doesn't film aircraft above the clouds when there are more than a few. For flights longer than 20 seconds, it shows the launch and the last 5 to 8 seconds, with the aircraft in between. Where it can't see anything, such as inside a hangar, another camera takes over.
 - Impact view uses a standing camera instead of the TV camera when the target is more than 18,000 ft above the ground.
 - The director only uses a custom camera on the type of aircraft it was made for.
-- The position of the Canopy camera is estimated from the size of the aircraft's parts. To help with checking it, Debrief saves one picture per aircraft in `Debrief Replays/Canopy pictures 0.13.0` the first time you pause a replay. You can delete that folder.
+- The position of the Canopy camera is estimated from the size of the aircraft's parts. To help with checking it, Debrief saves one picture per aircraft in `Debrief Replays`, in a folder named "Canopy pictures" and the version, the first time you pause a replay. You can delete that folder.
 
 **Sound**
 - There are no radio messages.
