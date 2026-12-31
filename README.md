@@ -1,4 +1,4 @@
-# Debrief 0.18.2
+# Debrief 0.18.3
 
 > **Early access.** Debrief is a work in progress, so expect bugs, rough edges and big changes between versions. On the [releases page](https://github.com/bitrb0/Debrief/releases), "Latest" is the version to play with. A "Pre-release" is a beta that may not have been tested in the game yet, and older versions of Debrief may not open its recordings.
 
@@ -89,6 +89,7 @@ What doesn't work yet is listed under "Known gaps" further down.
 - 112 different breaths for the pilot instead of 34, all louder and more even in volume.
 - The breathing matches the g-force better: the pilot works harder from about 3 g and strains from about 7 g.
 - After a turn of about 7 g or more, the pilot pants and then calms down.
+- Two breaths moved from calm flight to medium turns.
 
 ### 0.17 (beta)
 - Moving parts of modded aircraft and weapons are recorded and replayed.
@@ -216,7 +217,7 @@ A cinematic is a small file that needs its recording to play. To share one, send
 5. Check the time estimate at the bottom right. It is a rough guess that gets better with every video you make, and heavy smoke can make a render take much longer.
 6. Press "Start rendering" and leave the game open. Debrief first records the sound at normal speed, which you won't hear, and then renders the film frame by frame. "Stop" cancels the render. A long video that was stopped or crashed can be continued from its last save.
 
-## Known gaps in 0.18.2
+## Known gaps in 0.18.3
 
 **Recordings**
 - Recordings contain what your computer receives. If you join someone else's match, that is only what the host sends you.
