@@ -6,6 +6,7 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 
 | Version | Date (US Eastern) | Recording format | Main change | Result in the game |
 | --- | --- | --- | --- | --- |
+| 0.18.1 | 31 Dec 2026 | 13 | Breaths louder and more even | Not tested in the game yet |
 | 0.18.0 | 31 Dec 2026 | 13 | Many more breaths for the pilot, sorted by ear, and panting after hard turns | Not tested in the game yet |
 | 0.17.0 | 31 Dec 2026 | 13 | Moving parts of modded aircraft and weapons, rockets that leave their own tubes, a first draft about your own aircraft, more pictures in the editor, distant gunfire, fixes from the test of 0.16.0 | Not tested in the game yet |
 | 0.16.1 | 30 Dec 2026 | 12 | Bookmarks in flight cause no error any more, and have a key of their own (F3) | See the test report of 0.16.0 |
@@ -54,6 +55,9 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 **Sharing recordings:** a version opens its own recording format and all older ones, but not newer ones. Everyone watching a recording should have the version that made it, or a later one.
 
 ## Versions
+
+### 0.18.1
+- **Sound:** quiet breaths are louder, and the breaths of each kind are about equally loud. Panting is raised the most.
 
 ### 0.18.0
 - **Sound:** 112 different breaths instead of 34, sorted by ear into calm, working, high load and panting.
