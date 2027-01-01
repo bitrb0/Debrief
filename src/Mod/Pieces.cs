@@ -60,7 +60,7 @@ namespace Debrief
                     string heard = Path.Combine(folder, SoundName), whole = Path.Combine(folder, "whole.mp4"); if (!File.Exists(heard)) { if (sound != null) { Silenced = true; Plugin.Log.LogWarning("Windows did not take the sound: " + sound.Error); } heard = null; }
                     int n = Joiner.Join(names, heard, whole, p => Joined = p); if (n != pictures) throw new InvalidDataException("There are " + n + " pictures instead of " + pictures + "."); if (File.Exists(file)) File.Delete(file); File.Move(whole, file); Clear(folder);
                 }
-                catch (Exception e) { error = "The pieces of the video could not be put together: " + e.Message + " They are still in \"" + folder + "\"."; }
+                catch (Exception e) { error = "The segments of the video could not be put together: " + e.Message + " They are still in \"" + folder + "\"."; }
                 finally { finished = true; }
             }) { IsBackground = true, Name = "Debrief joining" }.Start();
         }

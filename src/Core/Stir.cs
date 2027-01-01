@@ -10,7 +10,8 @@ namespace Debrief.Core
     public sealed class Stir
     {
         /// <summary>One aircraft passing one place.</summary>
-        public struct Pass { public float When, Along, Half, Spin, Sink; public Vec3 Middle, Ahead, Right, Up; public bool Own; }
+        public struct Pass { public float When, Along, Half, Spin, Sink; public Vec3 Middle, Ahead, Right, Up; public bool Own; /// <summary>For smoke on a runway: how high the ground is, seen from the middle. Air cannot go through it, so it runs along it to the sides and curls up there.</summary>
+            public bool Low; public float Floor; }
         private struct Leg { public Track Who; public float From, To, Half, Along; public Vec3 A, B; }
         /// <summary>How long a wake is followed, in seconds.</summary>
         public const float Lasts = 12f;
@@ -89,13 +90,16 @@ namespace Debrief.Core
                 for (int i = 0; i < count; i++)
                 {
                     ref var p = ref passes[i]; float since = mid - p.When; if (since < 0f || since > Lasts) continue; var off = pos - p.Middle; float side = Vec3.Dot(off, p.Right), over = Vec3.Dot(off, p.Up), side0 = side, over0 = over;
-                    float left0 = Vec3.Dot(home - p.Middle, p.Right), high0 = Vec3.Dot(home - p.Middle, p.Up), h = p.Half, fade = (float)Math.Exp(-since / Fades), core = 0.0036f * h * h + 0.10f * since, sway = 0.5f * h * Damp.Rise(0.3f, 7f, since), at = p.Along / (5f * h), sunk = Sunk(p.Sink, since);
+                    float left0 = Vec3.Dot(home - p.Middle, p.Right), high0 = Vec3.Dot(home - p.Middle, p.Up), h = p.Half, fade = (float)Math.Exp(-since / Fades), core = 0.0036f * h * h + 0.10f * since, sway = 0.5f * h * Damp.Rise(0.3f, 7f, since), at = p.Along / (5f * h), sunk = p.Low ? 0f : Sunk(p.Sink, since);
                     // First one whirl, then the other. Turning around each by an angle keeps smoke on its circle, however fast it goes round.
                     for (int w = -1; w <= 1; w += 2)
                     {
                         float cx = w * Apart * h + (Grain.At(at, 3.3f + w, 0.7f) - 0.5f) * 1.6f * sway, cy = -sunk + (Grain.At(at, 8.1f + w, 5.2f) - 0.5f) * 2.4f * sway, x = side - cx, y = over - cy, rr = x * x + y * y;
                         double angle = w * p.Spin * fade / 6.2832f / (rr + core) * step; float c = (float)Math.Cos(angle), s = (float)Math.Sin(angle); side = cx + x * c - y * s; over = cy + x * s + y * c;
+                        // The ground acts like a mirror: a whirl below it that turns the other way keeps the air from going through.
+                        if (!p.Low) continue; cy = 2f * p.Floor - Math.Max(cy, p.Floor + 0.12f * h); x = side - cx; y = over - cy; angle = -w * p.Spin * fade / 6.2832f / (x * x + y * y + core) * step; c = (float)Math.Cos(angle); s = (float)Math.Sin(angle); side = cx + x * c - y * s; over = cy + x * s + y * c;
                     }
+                    if (p.Low) over = Math.Max(over, p.Floor + 0.05f);
                     var move = p.Right * (side - side0) + p.Up * (over - over0); float mine = (float)Math.Exp(-(left0 * left0 + high0 * high0) / (0.5f * h * h));
                     if (!p.Own && since < 2.5f)
                     {

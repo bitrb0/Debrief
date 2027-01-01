@@ -161,7 +161,7 @@ namespace Debrief
         {
             since = 0f; var k = rig.Subject; if (rig.Kind != CameraKind.Nose || rig.Strike != null || k == null || k.Samples.Count == 0) return false;
             float end = Mathf.Min(k.End, k.LastSample); if (!float.IsNaN(k.DestroyedAt)) end = Mathf.Min(end, k.DestroyedAt); else if (end >= rec.Duration - 0.5f) return false;
-            since = time - end; return since > 0f;
+            since = time + sooner - end; return since > 0f;
         }
 
         /// <summary>The camera is bolted to the aircraft, or its pilot looks out of it.</summary>

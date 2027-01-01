@@ -5,8 +5,9 @@ using System.Threading.Tasks;
 namespace Debrief.Core
 {
     /// <summary>One puff of smoke as the game has it.</summary>
-    public struct Puff { public Vec3 Pos, Color; public float Size, Alpha, Age, Lives, Left; public uint Seed; public Vec3 Long; public float Glow; /// <summary>Smoke that wakes leave where it is.</summary>
-        public bool Still; /// <summary>How much of the sun the clouds above take away, 0 to 1.</summary>
+    public struct Puff { public Vec3 Pos, Color; public float Size, Alpha, Age, Lives, Left; public uint Seed; public Vec3 Long; public float Glow; /// <summary>Smoke that lies on the ground, as that of tires does.</summary>
+        public bool Still; /// <summary>How high the ground is under such smoke.</summary>
+        public float Floor; /// <summary>How much of the sun the clouds above take away, 0 to 1.</summary>
         public float Dim; /// <summary>How bright it burns, for a flame. 0 for smoke.</summary>
         public float Fire; /// <summary>A flame that is part of an explosion, not of a fire.</summary>
         public bool Ball; }
@@ -225,6 +226,12 @@ namespace Debrief.Core
             public Known[] Seen = new Known[128]; public int Seens; public void Know(in Known k) { if (Seens == Seen.Length) Array.Resize(ref Seen, Seens * 2); Seen[Seens++] = k; }
             public Stir.Pass[] Near = new Stir.Pass[3]; public Puff[] Out = new Puff[256]; public int N; public int Split; public void Put(in Puff p) { if (N == Out.Length) Array.Resize(ref Out, N * 2); Out[N++] = p; } }
 
+        /// <summary>How much of its usual wake an aircraft still makes while it lands.</summary>
+        public static float Landed = 0.15f;
+        /// <summary>How much of the smoke of its tires it winds up. The rest stays together as a bank, which only drifts.</summary>
+        public static float Loose = 0.7f;
+        private static Vec3 Rest(Vec3 at, float floor, float size) => at.Y >= floor + 0.2f * size ? at : new Vec3(at.X, floor + 0.2f * size, at.Z);
+
         /// <summary>Carries all smoke through the wakes of aircraft. A puff that is caught falls into many small ones, and so lines of smoke wind up into spirals.</summary>
         private float room = 1f;
         public void Wind(Stir air, float t)
@@ -236,26 +243,27 @@ namespace Debrief.Core
                 for (int i = b * 64, end = Math.Min(Count, i + 64); i < end; i++)
                 {
                     var p = Of[i]; int n = air.Passes(p.Pos, p.Size * 0.5f, p.Left, t, near); if (n == 0) { m.Put(p); continue; }
-                    // The smoke of tires lies on the runway, where the ground holds the wake back. The aircraft that made it only curls it a little.
-                    if (p.Still) for (int k = 0; k < n; k++) { near[k].Sink = 0f; if (near[k].Own) near[k].Spin *= 0.3f; }
+                    // The smoke of tires lies on the runway. The wake runs along the ground there and curls up at the sides. A wing that has just landed carries little.
+                    if (p.Still) for (int k = 0; k < n; k++) { near[k].Low = true; near[k].Floor = p.Floor - near[k].Middle.Y; if (near[k].Own || p.Left >= near[k].When - 0.3f && p.Left < near[k].When + 0.4f) near[k].Spin *= Landed; }
                     float half = 0f, first = float.MaxValue; bool own = true; for (int k = 0; k < n; k++) { half = Math.Max(half, near[k].Half); first = Math.Min(first, near[k].When); own &= near[k].Own; }
                     // A cloud much larger than the aircraft falls into more and smaller pieces, or a hole of the size of the aircraft could not show in it.
-                    float big = Damp.Rise(2.5f, 6f, p.Size / half), since = t - Math.Max(first, p.Left), fine = Math.Max(0.075f * half, (0.14f - 0.05f * big) * p.Size); float pieces = own ? 1f : Math.Max(5f, Math.Min(46f + 74f * big, (float)Math.Pow(p.Size / fine, 1.8) * 1.6f) * (0.25f + 0.75f * roomy)); if (p.Fire > 0f) pieces = 1f; int parts = (int)Math.Ceiling(pieces);
+                    float big = Damp.Rise(2.5f, 6f, p.Size / half), since = t - Math.Max(first, p.Left), fine = Math.Max(0.075f * half, (0.14f - 0.05f * big) * p.Size); float pieces = own && !p.Still ? 1f : Math.Max(5f, Math.Min(46f + 74f * big, (float)Math.Pow(p.Size / fine, 1.8) * 1.6f) * (0.25f + 0.75f * roomy)); if (p.Fire > 0f) pieces = 1f; int parts = (int)Math.Ceiling(pieces);
                     // Smoke that the wake only shoves aside a little stays as it is.
                     var gone = Carried(m, Mix(p.Seed + 71u), p.Pos, p.Left, t, near, n, out float torn); float hit = Damp.Rise(0.06f, 0.42f, Vec3.Distance(gone, p.Pos) / p.Size + 0.30f * torn);
                     // The middle of a large cloud may lie far from where the aircraft went through. What counts is the part of it that was hit.
                     if (big > 0f && !own) for (int k = 0; k < n && hit < 1f; k++) { var to = near[k].Middle - p.Pos; float off = to.Length, inside = 0.42f * p.Size; if (off > inside + 0.8f * half) continue; var at = off > inside ? p.Pos + to * (inside / off) : near[k].Middle; at += near[k].Right * (0.5f * half); var there = Carried(m, Mix(p.Seed + 97u + (uint)k), at, p.Left, t, near, n, out float mixed); hit = Math.Max(hit, big * Damp.Rise(0.05f, 0.35f, Vec3.Distance(there, at) / (2f * half) + 0.2f * mixed)); }
+                    if (p.Still && own) hit *= Loose;
                     if (hit > 0f) m.Split++;
-                    if (p.Still && gone.Y != p.Pos.Y) gone = new Vec3(gone.X, Math.Max(p.Pos.Y - 0.1f, p.Pos.Y + (gone.Y - p.Pos.Y) * 0.6f), gone.Z);
+                    if (p.Still) gone = Rest(gone, p.Floor, p.Size);
                     if (parts < 2 || hit <= 0f) { p.Pos = gone; m.Put(p); continue; }
                     if (hit < 1f) { var old = p; old.Pos = gone; old.Alpha *= 1f - hit; m.Put(old); }
                     float small = Math.Max(fine, p.Size / (float)Math.Pow(pieces, 0.45)), over = p.Size * p.Size / (pieces * small * small), thin = 1f - (float)Math.Pow(1f - Math.Min(0.97f, p.Alpha), Math.Min(1f, over * 1.25f));
                     for (int k = 0; k < parts; k++)
                     {
-                        uint seed = Mix(p.Seed + (uint)k * 40503u + 17u); var c = p; c.Seed = seed; var at = p.Pos + Spread(seed) * (p.Size * 0.36f); int which = 0; float close = float.MaxValue; for (int j = 0; j < n; j++) { float d = Vec3.Distance(at, near[j].Middle); if (d < close) { close = d; which = j; } }
+                        uint seed = Mix(p.Seed + (uint)k * 40503u + 17u); var c = p; c.Seed = seed; var at = p.Pos + Spread(seed) * (p.Size * 0.36f); if (p.Still) at = Rest(at, p.Floor, 0.5f); int which = 0; float close = float.MaxValue; for (int j = 0; j < n; j++) { float d = Vec3.Distance(at, near[j].Middle); if (d < close) { close = d; which = j; } }
                         // Two points side by side drift apart where the air turns at different speeds. That is how far this piece is drawn out.
                         ref var w = ref near[which]; float side = Vec3.Dot(at - w.Middle, w.Right), high = Vec3.Dot(at - w.Middle, w.Up), cx = side - (side < 0f ? -0.785f : 0.785f) * w.Half, len = Math.Max(0.01f, (float)Math.Sqrt(cx * cx + high * high)); var outward = (w.Right * (cx / len) + w.Up * (high / len)) * (small * 0.22f);
-                        var end1 = Carried(m, seed, at, p.Left, t, near, n, out float mixed); var end2 = Carried(m, seed ^ 0x55555555u, at + outward, p.Left, t, near, n, out _); var pull = end2 - end1; float grow = 1f + 0.42f * mixed * (float)Math.Sqrt(Math.Min(9f, since)), s = small * grow, draw = Math.Min(2.8f * s, Math.Max(0f, pull.Length - small * 0.22f)); c.Pos = end1; c.Size = s; c.Long = draw > 0.02f * s ? pull.Normalized * draw : new Vec3(0, 0, 0);
+                        var end1 = Carried(m, seed, at, p.Left, t, near, n, out float mixed); var end2 = Carried(m, seed ^ 0x55555555u, at + outward, p.Left, t, near, n, out _); var pull = end2 - end1; float grow = 1f + 0.42f * mixed * (float)Math.Sqrt(Math.Min(9f, since)), s = small * grow, draw = Math.Min(2.8f * s, Math.Max(0f, pull.Length - small * 0.22f)); c.Pos = p.Still ? Rest(end1, p.Floor, s + p.Size * 1.5f * Part(seed, 27)) : end1; c.Size = s; c.Long = draw > 0.02f * s ? pull.Normalized * draw : new Vec3(0, 0, 0);
                         c.Alpha = Math.Min(1f, pieces - k) * hit * thin * (1f - 0.38f * mixed * Damp.Rise(0.05f, 1.2f, since)) * (float)Math.Pow(grow, -1.1) * (float)Math.Pow(s / (s + draw), 0.6) * (1f - 0.35f * mixed * Damp.Rise(1.5f, 9f, since)); c.Age = Math.Max(p.Age, Math.Min(1f, 0.22f * mixed * Math.Min(2.6f, since) + 0.30f)); m.Put(c);
                     }
                 }

@@ -125,7 +125,7 @@ namespace Debrief
             string restKey = renderFolder + "|" + e.Name + "|" + e.Shots.Count; if (restFor != restKey) { restFor = restKey; restDoomed = false; rest = Pieces.Find(renderFolder.Trim().Trim('"'), e); }
             if (rest != null)
             {
-                var strip = new Rect(x, box.yMax + 6, wide, 78); Shape(strip, Skin.Tile, Skin.Card); Write(new Rect(strip.x + 14, strip.y + 5, strip.width - 24, 34), restDoomed ? "Throw away what is finished of this video? The cinematic stays." : "Not finished: " + (rest.Done * 100 / Math.Max(1, rest.Pictures)) + "% of " + (rest.Length > 0 && rest.Length < e.Length - 0.05f ? "a part (" + Exact((float)rest.Start) + " to " + Exact((float)(rest.Start + rest.Length)) + ")" : "a video of this cinematic") + " is saved, from " + rest.When.ToString("d MMM, HH:mm", System.Globalization.CultureInfo.InvariantCulture) + ". It keeps its settings.", Skin.WrapSmall, Color.white);
+                var strip = new Rect(x, box.yMax + 6, wide, 78); Shape(strip, Skin.Tile, Skin.Card); Write(new Rect(strip.x + 14, strip.y + 5, strip.width - 24, 34), restDoomed ? "Throw away what is finished of this video? The cinematic stays." : "Not finished: " + (rest.Done * 100 / Math.Max(1, rest.Pictures)) + "% of " + (rest.Length > 0 && rest.Length < e.Length - 0.05f ? "a part (" + Exact((float)rest.Start) + " to " + Exact((float)(rest.Start + rest.Length)) + ")" : "a video of this cinematic") + " is backed up, from " + rest.When.ToString("d MMM, HH:mm", System.Globalization.CultureInfo.InvariantCulture) + ". It keeps its settings.", Skin.WrapSmall, Color.white);
                 if (Press(new Rect(strip.x + 14, strip.y + 40, 150, 32), restDoomed ? "Throw away" : "Continue it", restDoomed ? Skin.Danger : Skin.Primary)) { if (restDoomed) { Pieces.Clear(rest.Folder); rest = null; restDoomed = false; } else GoOn(); return; }
                 if (Button(new Rect(strip.x + 172, strip.y + 40, 130, 32), restDoomed ? "Keep it" : "Throw away")) restDoomed = !restDoomed;
             }
@@ -315,16 +315,23 @@ namespace Debrief
         }
 
         /// <summary>The instruments are drawn twice, on black and on white. From the difference follows how much they cover.</summary>
+        private float sooner;
+        /// <summary>A picture of a video covers a stretch of time, and the instruments are drawn once, at its start. This is how much of the recording passes until its end.</summary>
+        private float Rest(Run j)
+        {
+            if (edit == null || !rolling) return 0f; float last = (float)Math.Max(0.0, Math.Min(edit.Length, j.Start + j.Shutter.At(j.Picture, j.Passes - 1))); var (i, into) = edit.At(last); return i == edit.At(roll).Shot ? Mathf.Max(0f, edit.Shots[i].Time(into) - time) : 0f;
+        }
+
         private void Glaze()
         {
             var j = run; if (j == null || !Painting || !j.Glass || j.Pane == null) return; var was = RenderTexture.active;
             try
             {
                 if (j.Step == Phase.Test && !j.Turned) { j.Turned = true; Trial(j); return; }
-                if (!j.ArmedGlass || !InCockpit && rig.Kind != CameraKind.Nose) return; j.Panes++;
+                if (!j.ArmedGlass || !InCockpit && rig.Kind != CameraKind.Nose) return; j.Panes++; sooner = Rest(j);   // a camera that is lost during this picture shows its static from the start
                 foreach (bool white in new[] { false, true }) { RenderTexture.active = j.Pane; GL.Clear(true, true, white ? Color.white : Color.black); same = white; DrawHud(); same = false; long no = j.Lab.Number(); var lab = j.Lab; bool w = white; RenderTexture.active = was; var copy = RenderTexture.GetTemporary(j.Pane.descriptor); Graphics.CopyTexture(j.Pane, copy); Fetch(j, copy, b => { lab.Glass(no, b, w); }); borrowed.Add((copy, Time.frameCount)); }
             }
-            finally { same = false; RenderTexture.active = was; for (int i = borrowed.Count - 1; i >= 0; i--) if (Time.frameCount - borrowed[i].Since > 8) { RenderTexture.ReleaseTemporary(borrowed[i].Of); borrowed.RemoveAt(i); } }
+            finally { same = false; sooner = 0f; RenderTexture.active = was; for (int i = borrowed.Count - 1; i >= 0; i--) if (Time.frameCount - borrowed[i].Since > 8) { RenderTexture.ReleaseTemporary(borrowed[i].Of); borrowed.RemoveAt(i); } }
         }
         /// <summary>The second of the two drawings, which has to show exactly what the first one did.</summary>
         private bool same;
@@ -386,11 +393,12 @@ namespace Debrief
             // Until the first picture is there, the last one from before stays, a little darker.
             bool blind = Busy && (j.Step == Phase.Prepare || !j.Seen && (j.Step == Phase.Pictures || j.Step == Phase.Test));
             if (blind && Painting) { if (j.Step == Phase.Prepare && j.Told == 0) Expose(ref cover); j.Told++; if (cover != null) GUI.DrawTexture(new Rect(0, 0, W, viewH), cover); Fill(new Rect(0, 0, W, viewH), new Color(0f, 0f, 0f, 0.45f)); }
-            var r = Busy ? new Rect(W / 2 - 330, viewH - 172, 660, 144) : new Rect(W / 2 - 360, viewH / 2 - 90, 720, 176); Panel(r, true); float x = r.x + 20, w = r.width - 40;
+            bool safe = Busy && j.Pieces != null && j.Pieces.Safe > 0, bare = Busy && !blind && j.Step == Phase.Pictures && j.Glass && (InCockpit || rig.Kind == CameraKind.Nose); float more = (safe ? 42f : 0f) + (bare ? 24f : 0f);
+            var r = Busy ? new Rect(W / 2 - 330, viewH - 172 - more, 660, 144 + more) : new Rect(W / 2 - 360, viewH / 2 - 90, 720, 176); Panel(r, true); float x = r.x + 20, w = r.width - 40;
             if (!Busy)
             {
                 bool good = j.Step == Phase.Done; Write(new Rect(x, r.y + 16, w, 28), good ? "The video is ready" : j.Trouble == "Stopped" ? "Rendering was stopped" : "The video could not be made", title, good ? Color.white : Skin.Amber);
-                Write(new Rect(x, r.y + 48, w, 54), good ? j.File + (j.Note != "" ? "\n" + j.Note : "") : j.Trouble == "Stopped" ? (j.Pieces != null && j.Pieces.Safe > 0 ? "What is finished stays saved. Press Render for the same cinematic to continue it." : "There is no file. The cinematic itself is unchanged.") : j.Trouble + (j.Pieces != null && j.Pieces.Safe > 0 ? " What is finished stays saved." : ""), Skin.WrapSmall, Skin.Muted); float b = x, y = r.yMax - 54;
+                Write(new Rect(x, r.y + 48, w, 54), good ? j.File + (j.Note != "" ? "\n" + j.Note : "") : j.Trouble == "Stopped" ? (j.Pieces != null && j.Pieces.Safe > 0 ? "What is finished stays backed up. Press Render for the same cinematic to continue it." : "There is no file. The cinematic itself is unchanged.") : j.Trouble + (j.Pieces != null && j.Pieces.Safe > 0 ? " What is finished stays backed up." : ""), Skin.WrapSmall, Skin.Muted); float b = x, y = r.yMax - 54;
                 if (good && Press(new Rect(b, y, 170, 36), "Show the folder", Skin.Primary)) try { Application.OpenURL("file:///" + Path.GetDirectoryName(j.File).Replace('\\', '/')); } catch { } if (good) b += 178;
                 if (good && Button(new Rect(b, y, 130, 36), "Play the video")) try { Application.OpenURL("file:///" + j.File.Replace('\\', '/')); } catch { } if (good) b += 138;
                 if (Button(new Rect(r.xMax - 20 - 170, y, 170, 36), j.FromMenu ? "Back to the menu" : "Back to the editor")) { run = null; if (j.FromMenu) { Leave(); GUIUtility.ExitGUI(); } else if (!editing) ToggleEditor(); }
@@ -402,7 +410,9 @@ namespace Debrief
             else if (j.Step == Phase.Closing) { part = j.Pieces.Joined; what = "Putting the file together"; }
             Write(new Rect(x, r.y + 14, w, 26), "Rendering " + Path.GetFileNameWithoutExtension(j.File), title, Color.white); Write(new Rect(x, r.y + 42, w - 220, 22), what, text, Skin.Muted); if (left >= 0) Write(new Rect(x + w - 260, r.y + 42, 260, 22), "about " + Lasts(left) + " left", right, Color.white);
             var bar = new Rect(x, r.y + 74, w - 130, 8); Shape(bar, Skin.Track, Skin.Edge); if (part > 0.01) Shape(new Rect(bar.x, bar.y, bar.width * Mathf.Clamp01((float)part), bar.height), Skin.Track, accent); if (Button(new Rect(x + w - 110, r.y + 66, 110, 36), "Stop")) End("Stopped", null);
-            Write(new Rect(x, r.y + 92, w - 130, 20), "Keep the game open." + (j.Pieces != null && j.Pieces.Safe > 0 ? " " + j.Pieces.Safe + (j.Pieces.Safe == 1 ? " piece saved." : " pieces saved.") : ""), small, Skin.Muted); Write(new Rect(x, r.y + 114, w, 20), RoughGuess, small, Skin.Muted);
+            Write(new Rect(x, r.y + 92, w - 130, 20), "Keep the game open." + (j.Pieces != null && j.Pieces.Safe > 0 ? " " + j.Pieces.Safe + (j.Pieces.Safe == 1 ? " segment backed up." : " segments backed up.") : ""), small, Skin.Muted); Write(new Rect(x, r.y + 114, w, 20), RoughGuess, small, Skin.Muted); float under = r.y + 138;
+            if (safe) { Write(new Rect(x, under, w, 40), "Backed up means these parts of the video are safely on your disk. If the game crashes or you stop, you can continue from there.", Skin.WrapSmall, Skin.Muted); under += 42; }
+            if (bare) Write(new Rect(x, under, w, 20), "The HUD isn't shown here, but it will be in the video.", small, Skin.Muted);
         }
     }
 }

@@ -110,16 +110,18 @@ namespace Debrief
             {
                 // Lines of the same length on the screen, whatever the pitch.
                 float wide = 1f / Mathf.Max(0.15f, Mathf.Cos(a * Mathf.Deg2Rad)), outer = (a == 0 ? 12f : 6.5f) * wide, inner = 2.2f * wide;
-                if (!Seen(Way(a, 0), out var here) || (here - middle).magnitude > reach || Mathf.Abs(here.y - compass) < 42f) continue;
+                if (!Seen(Way(a, 0), out var here)) continue;
+                // Towards the edges the lines fade. Switched on and off there, they flickered whenever the camera shook.
+                float solid = Mathf.Clamp01((reach - (here - middle).magnitude) / 70f) * Mathf.Clamp01((Mathf.Abs(here.y - compass) - 42f) / 36f); if (solid < 0.01f) continue;
                 foreach (int s in new[] { -1, 1 })
                 {
                     if (!Seen(Way(a, inner * s), out var from) || !Seen(Way(a, outer * s), out var to)) continue;
-                    if (a >= 0) Stroked(from, to, a == 0 ? 2.4f : 2f);
-                    else for (int i = 0; i < 4; i++) Stroked(from + (to - from) * (i / 4f), from + (to - from) * ((i + 0.6f) / 4f));
+                    if (a >= 0) Stroked(from, to, a == 0 ? 2.4f : 2f, solid);
+                    else for (int i = 0; i < 4; i++) Stroked(from + (to - from) * (i / 4f), from + (to - from) * ((i + 0.6f) / 4f), 2f, solid);
                     if (a == 0) continue;
                     // A short end that points to the horizon.
-                    if (Seen(Way(a - Mathf.Clamp(a, -1, 1) * 0.9f, outer * s), out var hook)) Stroked(to, hook);
-                    var past = (to - from).normalized * 22f; Say(to.x + past.x, to.y + past.y, Mathf.Abs(a).ToString(), 1);
+                    if (Seen(Way(a - Mathf.Clamp(a, -1, 1) * 0.9f, outer * s), out var hook)) Stroked(to, hook, 2f, solid);
+                    var past = (to - from).normalized * 22f; Say(to.x + past.x, to.y + past.y, Mathf.Abs(a).ToString(), 1, solid);
                 }
             }
         }

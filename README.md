@@ -1,4 +1,4 @@
-# Debrief 0.18.3
+# Debrief 0.18.4
 
 > **Early access.** Debrief is a work in progress, so expect bugs, rough edges and big changes between versions. On the [releases page](https://github.com/bitrb0/Debrief/releases), "Latest" is the version to play with. A "Pre-release" is a beta that may not have been tested in the game yet, and older versions of Debrief may not open its recordings.
 
@@ -86,6 +86,10 @@ What doesn't work yet is listed under "Known gaps" further down.
 ## What's new
 
 ### 0.18 (beta)
+- The smoke of landing tires now swirls in the wake of the aircraft.
+- The lines of the pitch ladder fade in and out instead of flickering at the edges.
+- The picture no longer flashes for one frame when a missile with the Nose camera hits.
+- While rendering, Debrief explains what "backed up" means and when the HUD is missing from the preview.
 - 112 different breaths for the pilot instead of 34, all louder and more even in volume.
 - The breathing matches the g-force better: the pilot works harder from about 3 g and strains from about 7 g.
 - After a turn of about 7 g or more, the pilot pants and then calms down.
@@ -108,7 +112,7 @@ What doesn't work yet is listed under "Known gaps" further down.
 
 ### 0.15
 - A new editor with a toolbar and a film strip. It can record while you switch cameras, and make a first draft for you.
-- Long videos are saved in pieces and can continue after a crash. Heavy smoke renders much faster.
+- Long videos are backed up in segments and can continue after a crash. Heavy smoke renders much faster.
 - Vapor over the wings breaks up in dry air and is shaded by the wing.
 - Scorched ground at crash sites, and a speed scale for the free camera.
 - The Q-4D Hammerhead unfolds its wings.
@@ -215,9 +219,9 @@ A cinematic is a small file that needs its recording to play. To share one, send
 3. Choose a folder if you like. Otherwise, videos are saved in `Debrief Replays/Videos`.
 4. To render just part of the film, use "Only a part".
 5. Check the time estimate at the bottom right. It is a rough guess that gets better with every video you make, and heavy smoke can make a render take much longer.
-6. Press "Start rendering" and leave the game open. Debrief first records the sound at normal speed, which you won't hear, and then renders the film frame by frame. "Stop" cancels the render. A long video that was stopped or crashed can be continued from its last save.
+6. Press "Start rendering" and leave the game open. Debrief first records the sound at normal speed, which you won't hear, and then renders the film frame by frame. "Stop" cancels the render. A long video that was stopped or crashed can be continued from its last backup.
 
-## Known gaps in 0.18.3
+## Known gaps in 0.18.4
 
 **Recordings**
 - Recordings contain what your computer receives. If you join someone else's match, that is only what the host sends you.

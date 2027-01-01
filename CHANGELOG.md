@@ -6,6 +6,7 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 
 | Version | Date (US Eastern) | Recording format | Main change | Result in the game |
 | --- | --- | --- | --- | --- |
+| 0.18.4 | 1 Jan 2027 | 13 | Landing smoke swirls in the wake, steady pitch ladder, no flash when a missile hits, clearer words while rendering | Not tested in the game yet |
 | 0.18.3 | 31 Dec 2026 | 13 | Two breaths moved from calm flight to medium turns | Not tested in the game yet |
 | 0.18.2 | 31 Dec 2026 | 13 | Breathing follows the g better: medium from 3 g, high from about 7 g | Played with: the breathing limits sound right. A video of 19,535 pictures crashed once in the graphics driver, went on from its backup and was finished |
 | 0.18.1 | 31 Dec 2026 | 13 | Breaths louder and more even | Not tested in the game yet |
@@ -57,6 +58,12 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 **Sharing recordings:** a version opens its own recording format and all older ones, but not newer ones. Everyone watching a recording should have the version that made it, or a later one.
 
 ## Versions
+
+### 0.18.4
+- **Videos:** the smoke of landing tires is wound up by the wake of the aircraft. The air runs along the ground to the sides and curls up there. About a third of the smoke stays together as a bank.
+- **Videos:** when a missile with the Nose camera hits, the static starts in the same picture. Before, one picture showed the plain view from inside the target.
+- **HUD:** lines of the pitch ladder fade towards the edges and near the compass instead of switching on and off.
+- **Render window:** "segments" and "backed up" instead of "pieces" and "saved", with a note on what it means. Another note says that the HUD is missing only from the preview.
 
 ### 0.18.3
 - Two breaths now play in medium turns instead of calm flight, raised to the loudness of the other medium ones.

@@ -131,11 +131,11 @@ namespace Debrief
             {
                 ref var q = ref some[i]; Color c = q.GetCurrentColor(p); if (c.a < 0.004f) continue; float lives = Mathf.Max(0.05f, q.startLifetime), age = Mathf.Clamp(lives - q.remainingLifetime, 0f, lives), size = q.GetCurrentSize(p) * scale; if (ribbon) size *= 0.62f * wide.Evaluate(Mathf.Clamp01(age / lives), 0.5f);   // the ribbon's picture is empty near its edges if (size < 0.02f) continue; c = c.linear;
                 var at = U.V(turn.MultiplyPoint3x4(q.position) - origin); float glow = 0f; foreach (var f in flames) { float x = at.X - f.x, y = at.Y - f.y, z = at.Z - f.z, near = f.w * f.w / (x * x + y * y + z * z + f.w * f.w * 0.5f); if (near > 0.02f) glow += near * 0.05f; }
-                at = Smoke.Land(at, U.V(q.velocity), size, q.randomSeed, Ground(at.X, at.Z, origin));
+                float floor = Ground(at.X, at.Z, origin); at = Smoke.Land(at, U.V(q.velocity), size, q.randomSeed, floor);
                 // Smoke that is spread very wide is thin to begin with, and never lumpy.
                 // Black smoke is soot: denser, and it swallows the light that wanders about in white smoke.
                 float soot = 1f - Core.Damp.Rise(0.04f, 0.45f, Mathf.Max(c.r * own.r, Mathf.Max(c.g * own.g, c.b * own.b)));
-                smoke.Add(new Puff { Pos = at, Dim = 1f - Cover.Of(U.V(at) + origin), Color = new Vec3(c.r * own.r, c.g * own.g, c.b * own.b) * (0.86f - 0.50f * soot), Size = size, Alpha = 1f - Mathf.Pow(1f - Mathf.Clamp(c.a * own.a, 0f, 0.98f), 1f + 1.2f * soot), Age = age / lives, Lives = lives, Left = t - age, Seed = q.randomSeed * 2654435761u ^ salt, Still = still, Glow = 0.028f * (1f - Mathf.Exp(-glow * 4f)) });
+                smoke.Add(new Puff { Pos = at, Dim = 1f - Cover.Of(U.V(at) + origin), Color = new Vec3(c.r * own.r, c.g * own.g, c.b * own.b) * (0.86f - 0.50f * soot), Size = size, Alpha = 1f - Mathf.Pow(1f - Mathf.Clamp(c.a * own.a, 0f, 0.98f), 1f + 1.2f * soot), Age = age / lives, Lives = lives, Left = t - age, Seed = q.randomSeed * 2654435761u ^ salt, Still = still && floor > -9000f, Floor = floor, Glow = 0.028f * (1f - Mathf.Exp(-glow * 4f)) });
             }
             smoke.Join(from, !ribbon);
         }
