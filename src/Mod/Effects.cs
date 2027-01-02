@@ -39,7 +39,7 @@ namespace Debrief
         private readonly HashSet<int> told = new HashSet<int>();
         private Vector3 lastEye; private float lastTime = -1;
 
-        public Effects(Recording rec, Puppets puppets)
+        public Effects(Recording rec, Puppets puppets, List<Splash> wet = null, Dictionary<Track, List<float>> landed = null)
         {
             this.puppets = puppets; this.rec = rec;
             lineLook = new Material(U.FlatShader);
@@ -59,9 +59,9 @@ namespace Debrief
             };
             quad.RecalculateBounds();
             guns = new Gunfire(rec, quad, glow); fires = new Fires(rec, puppets, world); beacons = new Beacons(rec, quad, glow, lineLook);
-            try { splashes = new Splashes(rec, puppets, world); if (splashes.Count > 0) Plugin.Log.LogInfo("Water splashes: " + splashes.Count + "."); } catch (System.Exception e) { Plugin.Log.LogWarning("No water splashes: " + e); }
+            try { splashes = new Splashes(rec, puppets, world, wet); if (splashes.Count > 0) Plugin.Log.LogInfo("Water splashes: " + splashes.Count + "."); } catch (System.Exception e) { Plugin.Log.LogWarning("No water splashes: " + e); }
             try { flares = new Flares(rec, puppets, world); if (flares.Count > 0) Plugin.Log.LogInfo("Flares: " + flares.Count + "."); } catch (System.Exception e) { Plugin.Log.LogWarning("No flares: " + e); }
-            try { tires = new Tires(rec, puppets, world); if (tires.Count > 0) Plugin.Log.LogInfo("Landings that may leave tire smoke: " + tires.Count + "."); } catch (System.Exception e) { Plugin.Log.LogWarning("No tire smoke: " + e); }
+            try { tires = new Tires(rec, puppets, world, landed); if (tires.Count > 0) Plugin.Log.LogInfo("Landings that may leave tire smoke: " + tires.Count + "."); } catch (System.Exception e) { Plugin.Log.LogWarning("No tire smoke: " + e); }
             foreach (var b in rec.Fires) told.Add(b.Unit);
             foreach (var k in rec.Tracks)
             {

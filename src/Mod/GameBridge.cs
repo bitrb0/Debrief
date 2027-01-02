@@ -1150,6 +1150,17 @@ namespace Debrief
             if (onWater == null) onWater = (Func<Vector3, Vector3>)Delegate.CreateDelegate(typeof(Func<Vector3, Vector3>), MethodOf("WaterManager", "GetPositionOnWater"));
             return onWater(place).y;
         }
+        /// <summary>All water of the map, for other threads. Null when it cannot be read. Then the game has to be asked for each place.</summary>
+        public static Lakes Lakes()
+        {
+            try
+            {
+                var manager = Read(TypeOf("WaterManager"), null, "i"); if (IsGone(manager) || !(Read(manager, "registeredBlocks") is IEnumerable blocks)) return null; var all = new Lakes(); var origin = Origin;
+                foreach (var o in blocks) if (o is Component c && c != null) { var t = c.transform; all.Add(U.V(t.position - origin), U.V(t.right), U.V(t.up), U.V(t.forward), U.V(t.lossyScale)); }
+                return all;
+            }
+            catch (Exception e) { Plugin.Log.LogWarning("The water of the map cannot be read, so opening takes longer: " + e.Message); return null; }
+        }
         public static float HighestWater
         {
             get

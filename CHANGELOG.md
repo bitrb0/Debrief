@@ -6,6 +6,7 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 
 | Version | Date (US Eastern) | Recording format | Main change | Result in the game |
 | --- | --- | --- | --- | --- |
+| 0.19.1 | 1 Jan 2027 | 13 | Huge recordings open with a much shorter standstill | Not tested in the game yet |
 | 0.19.0 | 1 Jan 2027 | 13 | Videos render faster with the graphics card, and smoke outside the picture costs no time | Not tested in the game yet |
 | 0.18.4 | 1 Jan 2027 | 13 | Landing smoke swirls in the wake, steady pitch ladder, no flash when a missile hits, clearer words while rendering | Not tested in the game yet |
 | 0.18.3 | 31 Dec 2026 | 13 | Two breaths moved from calm flight to medium turns | Not tested in the game yet |
@@ -59,6 +60,10 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 **Sharing recordings:** a version opens its own recording format and all older ones, but not newer ones. Everyone watching a recording should have the version that made it, or a later one.
 
 ## Versions
+
+### 0.19.1
+- **Opening huge recordings:** the game stood still for about 28 seconds with a battle of 4,141 units, and Windows said that it was not responding. Splashes in lakes and the sea, landings and the plan of the director are now worked out beside the game.
+- The log says how long each step of opening a recording took.
 
 ### 0.19.0
 - **Videos are made faster**, and look the same. The graphics card used to wait for the processor most of the time. Now it does nearly all of the work: it puts the pictures together and paints smoke, flames, vapor and Mach cones.

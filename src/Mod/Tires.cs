@@ -19,11 +19,12 @@ namespace Debrief
         private readonly Dictionary<string, List<(Vector3 At, float Radius)>> wheels = new Dictionary<string, List<(Vector3, float)>>();
         private readonly Dictionary<(Track, int), float> done = new Dictionary<(Track, int), float>(); public int Count => all.Count; public int Smoked { get; private set; }
 
-        public Tires(Recording rec, Puppets puppets, Transform world)
+        /// <param name="ready">When each aircraft touched down, found while the recording was read, or null.</param>
+        public Tires(Recording rec, Puppets puppets, Transform world, Dictionary<Track, List<float>> ready)
         {
             this.puppets = puppets; this.world = world; pattern = Resources.FindObjectsOfTypeAll<ParticleSystem>().FirstOrDefault(p => string.Equals(p.name, "tireSmoke", StringComparison.OrdinalIgnoreCase));
             if (pattern == null) { Plugin.Log.LogWarning("The game's tire smoke was not found."); return; }
-            foreach (var k in rec.Tracks) if (k.IsFlyer) foreach (float t in Touchdowns.Of(k)) all.Add(new Landing { Of = k, T = t });
+            foreach (var k in rec.Tracks) if (k.IsFlyer) foreach (float t in ready != null && ready.TryGetValue(k, out var found) ? found : Touchdowns.Of(k)) all.Add(new Landing { Of = k, T = t });
         }
 
         /// <summary>The name of these effects. Our smoke in videos leaves them to themselves: the wake of a landing aircraft would blow them up into domes.</summary>

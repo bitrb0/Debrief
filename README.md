@@ -1,4 +1,4 @@
-# Debrief 0.19.0
+# Debrief 0.19.1
 
 > **Early access.** Debrief is a work in progress, so expect bugs, rough edges and big changes between versions. On the [releases page](https://github.com/bitrb0/Debrief/releases), "Latest" is the version to play with. A "Pre-release" is a beta that may not have been tested in the game yet, and older versions of Debrief may not open its recordings.
 
@@ -86,6 +86,7 @@ What doesn't work yet is listed under "Known gaps" further down.
 ## What's new
 
 ### 0.19 (beta)
+- Huge recordings should open without the long "not responding" moment.
 - Videos render faster and look the same. The graphics card now puts the pictures together and paints the smoke, flames and vapor.
 - Smoke outside the picture no longer costs render time.
 - Before the graphics card helps, Debrief checks that it makes the same pictures as the processor. If not, the processor does the work as before.
@@ -227,7 +228,7 @@ A cinematic is a small file that needs its recording to play. To share one, send
 5. Check the time estimate at the bottom right. "Measure" renders short trials all over the film and then says between which times the render will most likely take. Without it, the time comes from the videos made on your computer so far. A film that takes longer than about four minutes is measured by itself when you start it.
 6. Press "Start rendering" and leave the game open. Debrief first records the sound at normal speed, which you won't hear, and then renders the film frame by frame. "Stop" cancels the render. A long video that was stopped or crashed can be continued from its last backup.
 
-## Known gaps in 0.19.0
+## Known gaps in 0.19.1
 
 **Recordings**
 - Recordings contain what your computer receives. If you join someone else's match, that is only what the host sends you.

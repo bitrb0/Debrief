@@ -24,7 +24,7 @@ namespace Debrief
         private bool picker;
         private List<FileRow> files = new List<FileRow>();
         private string message = "";
-        private Task<(Recording, Analysis, List<Cut>)> loading; private FileRow loadingRow;
+        private sealed class Ready { public Recording Rec; public Analysis About; public List<Cut> Cuts; public List<Splash> Wet; public Dictionary<Track, List<float>> Landed; public string Took; } private Task<Ready> loading; private FileRow loadingRow;
         private Task<string> exporting;
 
         private Recording rec; private Analysis analysis; private List<Cut> cuts;
@@ -112,7 +112,7 @@ namespace Debrief
                 if (Plugin.OpenKey.Value.IsDown()) { if (Active) Leave(); else if (launch != null) { if (Pulse.Now - launchAt > PatienceS) { launch = null; picker = true; ListFiles(); message = "Stopped waiting for the map."; } } else if (loading == null || !launched) { picker = !picker; message = ""; if (picker) ListFiles(); else GameBridge.RefreshCursor(); } }
                 if (Plugin.Pressed(Plugin.MarkKey.Value) && !Typing && !picker && !Covered) Mark();
                 Launching();
-                if (loading != null && loading.IsCompleted) Loaded();
+                if (loading != null && loading.IsCompleted) Loaded(); if (planning != null && planning.IsCompleted) Planned();
                 if (exporting != null && exporting.IsCompleted) { message = exporting.IsFaulted ? "Export failed: " + exporting.Exception.GetBaseException().Message : exporting.Result; exporting = null; }
                 if (Active && photographing && !Calm) Resume(); if (Active) Keys();
             }
@@ -394,9 +394,22 @@ namespace Debrief
 
         private Track cutLook;
         private Track star;   // the unit the director stays with
-        private void Replan() { swaps.Clear(); foreseen.Clear(); scouted.Clear(); blockedAt = float.NaN; cuts = Director.Plan(rec, analysis, Wishes()); }
+        /// <summary>Whom a replay begins with.</summary>
+        private static Track First(Recording rec) => rec.Tracks.Where(k => k.IsFlyer && k.Samples.Count > 1).OrderByDescending(k => k.Player != "" && k.Player == rec.LocalPlayer).ThenByDescending(k => k.Player != "").FirstOrDefault() ?? rec.Tracks.FirstOrDefault(k => k.Samples.Count > 0);
 
-        private DirectorOptions Wishes() { var o = Settings.ForDirector(star); o.Own.AddRange(OwnCameras.Where(m => m.Use)); return o; }
+        private Task<List<Cut>> planning;
+        /// <param name="beside">While a replay opens, the director has a plan already. It only misses where nuclear weapons went off, so the full one may come a moment later.</param>
+        private void Replan(bool beside = false)
+        {
+            planning = null; var (r, a, o) = (rec, analysis, Wishes()); if (beside) { Forget(); planning = Task.Run(() => Director.Plan(r, a, o)); return; } Forget(); cuts = Director.Plan(r, a, o);
+        }
+        private void Forget() { swaps.Clear(); foreseen.Clear(); scouted.Clear(); blockedAt = float.NaN; }
+        private void Planned()
+        {
+            var done = planning; planning = null; if (rec == null) return; if (done.IsFaulted) { Plugin.Log.LogWarning("The director plans again: " + done.Exception.GetBaseException().Message); Replan(); return; } Forget(); cuts = done.Result;
+        }
+
+        private DirectorOptions Wishes() => Wishes(star); private DirectorOptions Wishes(Track star) { var o = Settings.ForDirector(star); o.Own.AddRange(OwnCameras.Where(m => m.Use)); return o; }
 
         private void Choose(Track k)
         {
@@ -619,8 +632,16 @@ namespace Debrief
             if (GameBridge.InMenu) { Launch(row); return; }
             if (!CanWatch(out message)) return;
             loadingRow = row; message = "Loading " + row.Title + "..." + (row.Long ? " " + row.Warning : "");
-            string path = row.Path; var wishes = Settings.ForDirector();
-            loading = Task.Run(() => { var r = ReplayFile.Load(path); int relayed = Relayed.Smooth(r); if (relayed > 0) Plugin.Log.LogInfo("Units whose place came over the network and is steadied: " + relayed + "."); int cargo = Cargo.Smooth(r); if (cargo > 0) Plugin.Log.LogInfo("Dropped cargo that is steadied: " + cargo + "."); Hiccups.Smooth(r); Wreckage.Settle(r); var a = Analysis.Of(r); return (r, a, Director.Plan(r, a, wishes)); });
+            string path = row.Path; var wishes = Wishes(null); bool whole = Settings.WholeBattle.Value; var lakes = GameBridge.Lakes();
+            // Everything that does not need the game is worked out beside it. While the game's own thread is busy, Windows says that the game does not respond.
+            loading = Task.Run(() =>
+            {
+                var clock = System.Diagnostics.Stopwatch.StartNew(); var r = ReplayFile.Load(path); long read = clock.ElapsedMilliseconds; int relayed = Relayed.Smooth(r); if (relayed > 0) Plugin.Log.LogInfo("Units whose place came over the network and is steadied: " + relayed + ".");
+                int cargo = Cargo.Smooth(r); if (cargo > 0) Plugin.Log.LogInfo("Dropped cargo that is steadied: " + cargo + "."); Hiccups.Smooth(r); Wreckage.Settle(r); var a = Analysis.Of(r); long smooth = clock.ElapsedMilliseconds; if (!whole) wishes.Star = First(r);
+                List<Splash> Wet() { if (lakes == null) return null; try { return Splash.Find(r, lakes.Top, lakes.Surface); } catch (Exception e) { Plugin.Log.LogWarning("The splashes are looked for again later: " + e.Message); return null; } }
+                var wet = Task.Run(Wet); var landed = Task.Run(() => { var all = new Dictionary<Track, List<float>>(); foreach (var k in r.Tracks) if (k.IsFlyer) all[k] = Touchdowns.Of(k); return all; });
+                var ready = new Ready { Rec = r, About = a, Cuts = Director.Plan(r, a, wishes), Wet = wet.Result, Landed = landed.Result }; ready.Took = "reading the file " + read + " ms, steadying " + (smooth - read) + ", splashes, landings and plan of the director " + (clock.ElapsedMilliseconds - smooth); return ready;
+            });
         }
 
         // ---- from the main menu ----
@@ -706,7 +727,7 @@ namespace Debrief
             Recorder.Resume();   // recording goes on if the replay does not open
             if (done.IsFaulted) { message = "Could not open it: " + done.Exception.GetBaseException().Message; return; }
             if (!CanWatch(out message)) return;
-            (rec, analysis, cuts) = done.Result;
+            var ready = done.Result; (rec, analysis, cuts) = (ready.Rec, ready.About, ready.Cuts); var steps = new List<string>(); var clock = System.Diagnostics.Stopwatch.StartNew(); long all = 0; void Step(string what) { long ms = clock.ElapsedMilliseconds; all += ms; if (ms > 40) steps.Add(what + " " + ms); clock.Restart(); }
             if (rec.Duration < 1f || rec.Tracks.Count == 0) { message = "That recording is empty."; return; }
             Recorder.Pause();
             home = rec.Tracks.Where(k => k.Player != "" && k.Player == rec.LocalPlayer).Select(k => k.Side).FirstOrDefault(s => s != "") ?? rec.Tracks.Where(k => k.IsFlyer).OrderByDescending(k => k.Player != "").Select(k => k.Side).FirstOrDefault(s => s != "") ?? "";
@@ -715,43 +736,42 @@ namespace Debrief
             Hush(false);   // before the stage remembers how things were
             stage = new Stage(GameBridge.MainCamera);
             stage.Open();
-            Weather(); puppets = new Puppets();
+            Weather(); Step("stage"); puppets = new Puppets(); Step("models");
             // Pipelines, cranes and tunnels stand on the map already, so they need no look-alike. Older recordings do not say so.
             foreach (var k in rec.Tracks) if (k.Kind == UnitKind.Other && puppets.Models.TryGetValue(k.ModelKey, out var m) && GameBridge.KindOf(m) == UnitKind.Building) k.Kind = UnitKind.Building;
-            int absent = puppets.FindAbsent(rec); if (absent > 0) Plugin.Log.LogInfo(absent + " recorded buildings are not on the map now, so they get look-alikes.");
+            int absent = puppets.FindAbsent(rec); if (absent > 0) Plugin.Log.LogInfo(absent + " recorded buildings are not on the map now, so they get look-alikes."); Step("buildings that are missing");
             var whole = rec; var about = analysis; Rig.Aims = k => new Aiming(whole, about, k); Rig.Leaves = k => Descent.LeavesOnGround(whole, k); Rig.Drops = k => whole.Format >= 12 ? null : Bays.Drops(whole, k); Rig.Left = k => Bays.Drops(whole, k); var lit = new Dictionary<Track, Dictionary<int, List<float>>>(); Rig.Boosted = (k, which) => lit.TryGetValue(k, out var times) ? times : lit[k] = Boosts.All(whole, k, which); slowTold = 0;
-            try { gates = new Gates(rec, GameBridge.Origin); puppets.Gates = gates; Laser.Fired = new Lasers(rec); Plugin.Log.LogInfo("Hangar doors that open: " + gates.Count + ". Laser beams: " + (rec.Format < 10 ? "not in this recording (made before 0.9.2)" : rec.Beams.Count + " moments") + "."); } catch (Exception e) { gates = null; Plugin.Log.LogWarning("Hangar doors stay as they are: " + e); }
+            try { gates = new Gates(rec, GameBridge.Origin); puppets.Gates = gates; Laser.Fired = new Lasers(rec); Plugin.Log.LogInfo("Hangar doors that open: " + gates.Count + ". Laser beams: " + (rec.Format < 10 ? "not in this recording (made before 0.9.2)" : rec.Beams.Count + " moments") + "."); } catch (Exception e) { gates = null; Plugin.Log.LogWarning("Hangar doors stay as they are: " + e); } Step("hangar doors");
             // Before anything is prepared: which rail each missile left, so that it slides out of there.
             try { var slots = new Dictionary<string, List<Slot>>(); int left = Salvo.Match(rec, k => { string key = k.ModelKey + "|" + k.Loadout; if (!slots.TryGetValue(key, out var l)) slots[key] = l = puppets.Models.TryGetValue(k.ModelKey, out var m) && m != null ? GameBridge.SlotsOf(m, k.Loadout) : new List<Slot>(); return l; }); Plugin.Log.LogInfo("Missiles that leave their own rail or tube: " + left + "."); }
-            catch (Exception e) { Plugin.Log.LogWarning("Missiles start where the recording has them: " + e); }
-            puppets.Prepare(rec); effects = new Effects(rec, puppets); effects.Tell(analysis); Seeker.Veil = effects.Veil; rig.Quakes = analysis.Shots.Where(s => s.Nuclear).Select(s => Strike.Of(s, s.Yield)).ToList(); settledAt = float.NaN;
+            catch (Exception e) { Plugin.Log.LogWarning("Missiles start where the recording has them: " + e); } Step("rails");
+            puppets.Prepare(rec); Step("pilots and cargo"); effects = new Effects(rec, puppets, ready.Wet, ready.Landed); Step("effects"); effects.Tell(analysis); Seeker.Veil = effects.Veil; rig.Quakes = analysis.Shots.Where(s => s.Nuclear).Select(s => Strike.Of(s, s.Yield)).ToList(); settledAt = float.NaN;
             look = new Look(GameBridge.LookLayer);
-            try { sounds = new Sounds(rec, puppets, effects, gates); } catch (Exception e) { Plugin.Log.LogError("This replay has no sound: " + e); }
+            try { sounds = new Sounds(rec, puppets, effects, gates); } catch (Exception e) { Plugin.Log.LogError("This replay has no sound: " + e); } Step("sounds");
             proof = new Proof(puppets, home);
-            Array.Clear(spent, 0, spent.Length); Array.Clear(frames, 0, 2); Array.Clear(frameTime, 0, 2); Array.Clear(slowest, 0, 2); Array.Clear(trouble, 0, 2); looking = 0; chosen = null; strikes.Clear(); chosenPlaces.Clear(); showing = lastShot = null; anchor = ridesFor = null; livesOf = null; blockedAt = float.NaN; lookOpen = false; PrepareMap(); opened.Clear(); rowsAt = -1f; following = false; mounts = null; mountNow = mountNaming = mountDoomed = null; mountNew = false;
+            Array.Clear(spent, 0, spent.Length); Array.Clear(frames, 0, 2); Array.Clear(frameTime, 0, 2); Array.Clear(slowest, 0, 2); Array.Clear(trouble, 0, 2); looking = 0; chosen = null; strikes.Clear(); chosenPlaces.Clear(); showing = lastShot = null; anchor = ridesFor = null; livesOf = null; blockedAt = float.NaN; lookOpen = false; PrepareMap(); Step("map"); opened.Clear(); rowsAt = -1f; following = false; mounts = null; mountNow = mountNaming = mountDoomed = null; mountNew = false;
             Settings.HoldSaving(true); reflectionsAt = 0; mouseMovedAt = Pulse.Now; setup = skyOpen = false;
             picker = false; time = 0; playing = begun = false; reverse = false; speed = 3; map = false; panels = true;
-            rig.Subject = rec.Tracks.Where(k => k.IsFlyer && k.Samples.Count > 1).OrderByDescending(k => k.Player != "" && k.Player == rec.LocalPlayer).ThenByDescending(k => k.Player != "").FirstOrDefault()
-                ?? rec.Tracks.FirstOrDefault(k => k.Samples.Count > 0);
+            rig.Subject = First(rec);
             rig.Kind = CameraKind.Chase; rig.ResetView();
             // A replay begins with the aircraft and not with its missiles, whatever was switched on in the last one.
             Settings.RideMissiles.Value = Settings.FollowTarget.Value = false;
-            star = rig.Subject; Replan(); director = false; big = null; again = null; seen.Clear(); wasAt = float.NaN;
+            star = rig.Subject; Replan(true); director = false; big = null; again = null; seen.Clear(); wasAt = float.NaN;
             lives = rec.Tracks.Where(k => k.IsFlyer && k.Samples.Count > 0 && k.Player != "" && k.Player == rec.LocalPlayer).OrderBy(k => k.Start).ToList(); if (lives.Count == 0 && rig.Subject != null) lives.Add(rig.Subject); pinned.Clear();
             rig.EyeLens = GameBridge.CockpitLens; haze = -1f;
             try
             {
-                var clock = System.Diagnostics.Stopwatch.StartNew(); obstacles = new Obstacles(rec, GameBridge.Woods()); string how = obstacles.Check(GameBridge.Origin);
-                Plugin.Log.LogInfo("Trees to keep the camera out of: " + obstacles.Trees + how + " (" + clock.ElapsedMilliseconds + " ms).");
+                Step("camera"); var trees = System.Diagnostics.Stopwatch.StartNew(); obstacles = new Obstacles(rec, GameBridge.Woods()); string how = obstacles.Check(GameBridge.Origin);
+                Plugin.Log.LogInfo("Trees to keep the camera out of: " + obstacles.Trees + how + " (" + trees.ElapsedMilliseconds + " ms).");
             }
             catch (Exception e) { obstacles = new Obstacles(rec, new (byte[], Vector3)[0]); Plugin.Log.LogWarning("The camera does not see trees: " + e.Message); }
-            rig.Obstacles = obstacles; rig.Crew = Crew(); rig.Downs = Downfall.All(Crash.All(rec)); rig.Drops = Cargo.All(rec).ToDictionary(c => c.Unit);
+            rig.Obstacles = obstacles; rig.Crew = Crew(); rig.Downs = Downfall.All(Crash.All(rec)); rig.Drops = Cargo.All(rec).ToDictionary(c => c.Unit); Step("crashes");
             if (rig.Subject != null) time = Mathf.Max(0, rig.Subject.Start);
             FitMap();
             message = ""; recordingTitle = loadingRow != null && loadingRow.Path != null ? Path.GetFileNameWithoutExtension(loadingRow.Path) : ""; LoadMarks(loadingRow?.Path);
             if (rec.Map != "GameWorld" && !string.Equals(ShortMap(rec.Map), ShortMap(GameBridge.MapName), StringComparison.OrdinalIgnoreCase))
                 message = "This was recorded on " + ShortMap(rec.Map) + ", but " + ShortMap(GameBridge.MapName) + " is loaded, so the ground will not match.";
-            Plugin.Log.LogInfo("Replay open: " + rec.Tracks.Count + " units, " + rec.Duration.ToString("0") + " s, " + analysis.Shots.Count + " shots, " + (rec.Complete ? "complete" : "cut short") + ".");
+            Plugin.Log.LogInfo("Replay open: " + rec.Tracks.Count + " units, " + rec.Duration.ToString("0") + " s, " + analysis.Shots.Count + " shots, " + (rec.Complete ? "complete" : "cut short") + "."); Step("the rest"); Plugin.Log.LogInfo("Beside the game: " + ready.Took + ". Then the game stood still for " + all + " ms" + (steps.Count > 0 ? ": " + string.Join(", ", steps) : "") + ".");
             StartWaiting();
         }
 
@@ -796,7 +816,7 @@ namespace Debrief
             if (skyBefore is Sky sky) try { GameBridge.SetSky(sky); } catch (Exception e) { Plugin.Log.LogError(e); }
             skyBefore = null; HazeBack(); obstacles = null; rig.Obstacles = null; rig.Crew = null; U.Closer = 1f; radarAt = -1f; tracked.Clear();
             try { stage?.Close(); } catch (Exception e) { Plugin.Log.LogError(e); Time.timeScale = 1f; }
-            DropPhotos(); Rig.Aims = null; Patches.Clock = float.NaN; Seeker.Veil = null; effects = null; look = null; sounds = null; puppets = null; stage = null; rec = null; analysis = null; cuts = null;
+            DropPhotos(); Rig.Aims = null; Patches.Clock = float.NaN; Seeker.Veil = null; planning = null; effects = null; look = null; sounds = null; puppets = null; stage = null; rec = null; analysis = null; cuts = null;
             if (Recorder != null) Recorder.Resume();
         }
 

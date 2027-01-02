@@ -72,6 +72,17 @@ static class Tests
             float off = 0; for (int i = 0; i < Math.Min(once.Count, film.Count); i++) off += Vec3.Distance(once.Of[i].Pos, film.Of[i].Pos) / once.Count; Check(once.Count == film.Count && off < 0.6f, $"smoke followed from picture to picture ends where it does in one go ({off:0.000} m off)");
         }
         var puff = new Smoke(); for (int i = 0; i < 40; i++) puff.Add(new Puff { Pos = new Vec3(0, 1000, i - 20), Size = 2, Alpha = .8f, Age = .2f, Lives = 8, Left = 29, Seed = (uint)i * 77u, Color = new Vec3(.8f, .8f, .8f) }); int whole0 = puff.Count; puff.Wind(air, 29.9f); Check(puff.Count == whole0 && puff.Split == 0, "nothing torn before the aircraft comes"); puff.Wind(air, 31.2f); Check(puff.Count > whole0 * 3 && puff.Split > 5, $"then lines of smoke fall into many pieces ({puff.Count})"); Check(puff.Of.Take(puff.Count).All(q => q.Pos.IsFinite && q.Long.IsFinite && q.Size > 0 && q.Alpha >= 0 && q.Alpha <= 1), "all of them in order");
+        // The water of a map. The game's own rule is compared with the quick way.
+        {
+            var lakes = new Lakes(); var luck = new Random(3); float Any(float a, float b) => a + (float)luck.NextDouble() * (b - a); var pools = new List<(Vec3 At, Vec3 R, Vec3 U, Vec3 F, Vec3 S)>();
+            for (int i = 0; i < 60; i++) { double turn = Any(0, 6), tilt = i % 7 == 0 ? .05 : 0; var r = new Vec3((float)Math.Cos(turn), 0, -(float)Math.Sin(turn)); var f0 = new Vec3((float)Math.Sin(turn), 0, (float)Math.Cos(turn)); var u = (new Vec3(0, 1, 0) * (float)Math.Cos(tilt) + f0 * (float)Math.Sin(tilt)).Normalized; var f = Vec3.Cross(r, u).Normalized; var b = (new Vec3(Any(-20000, 20000), Any(0, 400), Any(-20000, 20000)), r, u, f, new Vec3(i == 5 ? 60000 : Any(20, 3000), Any(2, 60), i == 5 ? 60000 : Any(20, 3000))); pools.Add(b); lakes.Add(b.Item1, r, u, f, b.Item5); }
+            double apart = 0; int wet = 0; for (int i = 0; i < 20000; i++)
+            {
+                var near = pools[i % pools.Count]; var p = i % 2 == 0 ? new Vec3(Any(-21000, 21000), Any(-20, 450), Any(-21000, 21000)) : near.At + new Vec3(Any(-900, 900), Any(-40, 40), Any(-900, 900)); double deep = -p.Y;
+                foreach (var b in pools) { var off = p - b.At; double x = Vec3.Dot(off, b.R) / b.S.X, y = Vec3.Dot(off, b.U) / b.S.Y, z = Vec3.Dot(off, b.F) / b.S.Z; if (Math.Abs(x) < .5 && Math.Abs(y) < .5 && Math.Abs(z) < .5) { wet++; deep = Math.Max(deep, (.5 - y) * b.S.Y); } } apart = Math.Max(apart, Math.Abs(p.Y + deep - lakes.Surface(p)));
+            }
+            Check(wet > 500 && apart < .02, $"lakes are where the game has them ({wet} places in a lake, {apart:0.0000} m apart at most)"); Check(new Lakes().Surface(new Vec3(5, 700, 9)) == 0 && new Lakes().Top == 0, "without lakes there is only the sea");
+        }
         // Nobody sees the smoke outside of the picture, so less is done for it. What is in the picture must not change by that.
         {
             var sun = new Vec3(.4f, .8f, .45f).Normalized; var shadeOf = typeof(Smoke).GetField("shade", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);

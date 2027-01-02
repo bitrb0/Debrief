@@ -17,13 +17,14 @@ namespace Debrief
         private readonly HashSet<Spray> shown = new HashSet<Spray>();
         private readonly Transform world, shelf;
 
-        public Splashes(Recording rec, Puppets puppets, Transform world)
+        /// <param name="ready">Found while the recording was read, or null.</param>
+        public Splashes(Recording rec, Puppets puppets, Transform world, List<Splash> ready)
         {
             this.world = world; shelf = puppets.Shelf;
             GameObject big = GameBridge.Splash, small = GameBridge.SmallSplash;
             if (big == null) return;
             var origin = GameBridge.Origin; float top = GameBridge.HighestWater;
-            foreach (var s in Splash.Find(rec, top, p => p.Y < top ? GameBridge.Water(U.V(p) + origin) - origin.y : 0f))
+            foreach (var s in ready ?? Splash.Find(rec, top, p => p.Y < top ? GameBridge.Water(U.V(p) + origin) - origin.y : 0f))
                 all.Add(new Spray { What = s, Effect = s.Small && small != null ? small : big });
         }
 
