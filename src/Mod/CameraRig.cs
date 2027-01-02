@@ -29,6 +29,34 @@ namespace Debrief
         public Vector3 World(Vector3 origin) => bolted ? bolt + origin + arm : Position + origin;
         private void Bolt(Vector3 at, Vector3 from) { bolted = true; bolt = at; arm = from; Position = at + from; }
 
+        /// <summary>
+        /// Seconds between the clock and the moment that is being worked out. A video works out several moments in one frame, always in their order, and each
+        /// time whatever swings or glides goes on by just the time since the one before.
+        /// </summary>
+        public float Off;
+        private float Clock => Pulse.Now + Off;
+
+        /// <summary>Everything that a moment decides about the picture of the camera.</summary>
+        internal struct Stance
+        {
+            public Vector3 Position, Bolt, Arm; public Quaternion Rotation; public float Lens, Reach, Soft; public bool Bolted, Televised; public (Vector3 At, float Size) Filmed;
+
+            /// <summary>Half way between two that follow right after each other.</summary>
+            public static Stance Between(in Stance a, in Stance b)
+            {
+                var s = a; s.Position = Vector3.Lerp(a.Position, b.Position, 0.5f); s.Bolt = Vector3.Lerp(a.Bolt, b.Bolt, 0.5f); s.Arm = Vector3.Lerp(a.Arm, b.Arm, 0.5f); s.Rotation = Quaternion.Slerp(a.Rotation, b.Rotation, 0.5f);
+                s.Lens = (a.Lens + b.Lens) * 0.5f; s.Reach = (a.Reach + b.Reach) * 0.5f; s.Soft = (a.Soft + b.Soft) * 0.5f; s.Filmed.At = Vector3.Lerp(a.Filmed.At, b.Filmed.At, 0.5f); return s;
+            }
+            /// <summary>Whether the camera went to another place, and did not just move on.</summary>
+            public static bool Leaps(in Stance a, in Stance b, float seconds) => a.Bolted != b.Bolted || a.Televised != b.Televised || (b.Position - a.Position).magnitude > 1f + 4000f * seconds || Quaternion.Angle(a.Rotation, b.Rotation) > 3f || Mathf.Abs(b.Lens - a.Lens) > 0.1f * a.Lens;
+        }
+        /// <summary>How the camera stands now. Setting it changes nothing about how it goes on from its last moment.</summary>
+        public Stance Seen
+        {
+            get => new Stance { Position = Position, Bolt = bolt, Arm = arm, Rotation = Rotation, Lens = Lens, Reach = Reach, Soft = Soft, Bolted = bolted, Televised = Televised, Filmed = Filmed };
+            set { Position = value.Position; bolt = value.Bolt; arm = value.Arm; Rotation = value.Rotation; Lens = value.Lens; Reach = value.Reach; Soft = value.Soft; bolted = value.Bolted; Televised = value.Televised; Filmed = value.Filmed; }
+        }
+
         /// <summary>What the chase camera keeps in sight behind the subject, or nothing.</summary>
         public Track Look;
         /// <summary>The composition the director asks for. The player's own settings come on top.</summary>
@@ -226,7 +254,7 @@ namespace Debrief
         /// </summary>
         private void Dodge(float t, Vector3 middle, Vector3 origin)
         {
-            float real = Pulse.Now, passed = Mathf.Clamp(real - dodgeDrawnAt, 0f, 0.1f); Vector3 offset = Position - middle, lift = middle - U.V(Subject.At(t).Pos);
+            float real = Clock, passed = Mathf.Clamp(real - dodgeDrawnAt, 0f, 0.1f); Vector3 offset = Position - middle, lift = middle - U.V(Subject.At(t).Pos);
             bool fresh = dodgeOf != Subject || dodgeKind != Kind || real - dodgeDrawnAt > 0.25f || !dodgeShot.Equals(ShotFrom);
             dodgeOf = Subject; dodgeKind = Kind; dodgeShot = ShotFrom; dodgeDrawnAt = real;
             float last = Mathf.Max(Subject.Start, Mathf.Min(Subject.LastSample, Subject.End)); var rot = U.Q(Subject.At(t).Rot);
@@ -473,7 +501,7 @@ namespace Debrief
                         view = Quaternion.LookRotation(Vector3.RotateTowards(own, there, Mathf.Min(Lens, 90f) * 0.36f * Mathf.Deg2Rad, 0f));
                     }
                     // Something new to look at: swing over to it, do not jump.
-                    float real = Pulse.Now; var seen = looks ? Look : null;
+                    float real = Clock; var seen = looks ? Look : null;
                     if (lookedFrom != Subject || real - drawnAt > 0.25f) turnedAt = -99f;
                     else if (seen != lookedAt) { armWas = armNow; viewWas = viewNow; turnedAt = real; }
                     lookedAt = seen; lookedFrom = Subject; drawnAt = real;
@@ -547,7 +575,7 @@ namespace Debrief
                 case CameraKind.Wing:
                 {
                     zoom = Arm(zoom, 0.45f);
-                    var seen = Look != null && Look != Subject && Look.ExistsAt(t) ? Look : null; float real = Pulse.Now;
+                    var seen = Look != null && Look != Subject && Look.ExistsAt(t) ? Look : null; float real = Clock;
                     // It keeps to one wing: a new shot or another aircraft may start on the other one, nothing else.
                     bool fresh = wingOf != Subject || real - wingDrawnAt > 0.25f || !wingShot.Equals(ShotFrom); float passed = Mathf.Clamp(real - wingDrawnAt, 0f, 0.1f);
                     if (fresh) wingSide = seen != null && Beside(seen, t) > 0f ? -1f : 1f;

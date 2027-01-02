@@ -41,7 +41,7 @@ namespace Debrief
         public byte[] Sheet() => spare.TryTake(out var b) ? b : new byte[width * height * 3 / 2];
 
         /// <summary>The next picture. Waits when the encoder is behind.</summary>
-        public void Picture(byte[] nv12) { if (error == null) Give(() => { Write(video, nv12, nv12.Length, frames * 10000000L / fps, (frames + 1) * 10000000L / fps); frames++; spare.Add(nv12); }); }
+        public void Picture(byte[] nv12) { if (error == null) Give(() => { long since = Bench.Now; Write(video, nv12, nv12.Length, frames * 10000000L / fps, (frames + 1) * 10000000L / fps); Bench.Beside(Bench.Stage.Encoding, since); frames++; spare.Add(nv12); }); }
 
         /// <summary>The next piece of sound, both sides in turn.</summary>
         public void Sound(short[] both, int count)
@@ -66,14 +66,14 @@ namespace Debrief
             try
             {
                 com = CoInitializeEx(IntPtr.Zero, 0) >= 0; Try(MFStartup(0x00020070, 0), "starting Windows' video encoder"); up = true;
-                // Windows' own encoder first, because it is the same on every PC. The one of the graphics card is there for what that refuses.
+                // Windows' own encoder first, because its pictures are the ones everybody knows, and next to drawing it costs hardly any time. The one of the graphics card is there for what that refuses.
                 Exception first = null;
                 bool wanted = hasSound;
                 for (int i = 0; i < 8 && !started; i++)
                 {
                     // A film without sound is better than none. It says so in the end.
                     if (i == 4) { if (!wanted || width == 0) break; hasSound = false; }
-                    try { Open(i % 2 == 1, i % 4 >= 2); Hardware = i % 2 == 1; Silenced = wanted && !hasSound; } catch (Exception e) when (!(e is DllNotFoundException)) { first = first ?? e; Story += "[" + i + "] " + e.Message + " "; Shut(); }
+                    try { bool card = i % 2 == 1; Open(card, i % 4 >= 2); Hardware = card; Silenced = wanted && !hasSound; } catch (Exception e) when (!(e is DllNotFoundException)) { first = first ?? e; Story += "[" + i + "] " + e.Message + " "; Shut(); }
                 }
                 if (!started) throw first;
                 foreach (var job in jobs.GetConsumingEnumerable()) { if (dropped) break; job(); }

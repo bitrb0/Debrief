@@ -16,11 +16,13 @@ namespace Debrief.Core
             /* One after the other: other threads would wait for this class, and this class for them. */ for (int z = 0; z < N; z++) { for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) { float a = S(x * 0.25f, y * 0.25f, z * 0.25f, 16), b = S(x * 0.5f, y * 0.5f, z * 0.5f, 32); o[(z * N + y) * N + x] = Math.Max(0f, Math.Min(1f, 0.5f + (a * 0.68f + b * 0.32f - 0.5f) * 1.45f)); } }
             return o;
         }
+        /// <summary>The whole table, for the graphics card. Only to be read.</summary>
+        internal static float[] Table => all;
         /// <summary>0 to 1. One lump is about one long.</summary>
         public static float At(float x, float y, float z)
         {
             x = x * 4f + 4096f; y = y * 4f + 4096f; z = z * 4f + 4096f; int i = (int)x, j = (int)y, k = (int)z; float u = x - i, v = y - j, w = z - k; int i1 = (i + 1) & M; i &= M; int a = (j & M) * N, b = ((j + 1) & M) * N, c = (k & M) * N * N, d = ((k + 1) & M) * N * N;
-            float p = all[c + a + i], q = all[c + b + i], r = all[d + a + i], s = all[d + b + i]; p += (all[c + a + i1] - p) * u; q += (all[c + b + i1] - q) * u; r += (all[d + a + i1] - r) * u; s += (all[d + b + i1] - s) * u; p += (q - p) * v; r += (s - r) * v; return p + (r - p) * w;
+            var t = all; float p = t[c + a + i], q = t[c + b + i], r = t[d + a + i], s = t[d + b + i]; p += (t[c + a + i1] - p) * u; q += (t[c + b + i1] - q) * u; r += (t[d + a + i1] - r) * u; s += (t[d + b + i1] - s) * u; p += (q - p) * v; r += (s - r) * v; return p + (r - p) * w;
         }
     }
 
@@ -354,6 +356,29 @@ namespace Debrief.Core
         }
         /// <summary>How far above the wing a place is, or a huge number when no wing is there.</summary>
         private float Over(float x, float y, float z) { float ax = Math.Abs(x); if (sheet <= 0f || ax >= x1) return 1e9f; float f = ax / x1 * (Wide - 1); int i = Math.Min(Wide - 2, (int)f); return y - (floor[i] + (floor[i + 1] - floor[i]) * (f - i)); }
+
+        /// <summary>
+        /// What the graphics card has to know to do the work of Shade and March itself, see shaders/Assets/Mist.compute. The two tables are this mist's own ones and only
+        /// there to be looked at. What belongs to a part of the mist that is off means nothing.
+        /// </summary>
+        internal struct Facts
+        {
+            /// <summary>For both wings, <see cref="Spots"/> numbers each: how strong it is, and its grain.</summary>
+            public float[] Strong, Grain;
+            public float Half, Front, Back, Sheet, Rope, Cone, RopeFrom, RopeFar, RopeSkin, RopeTail, Moment, Own, Size, Thick, Rear, Egg, Tail, TailAt, TailSize, Wet, Layer, LayerWay, LumpWay, WispWay, Tear, Lift, Most, Cold; public Slipstream Air;
+        }
+        internal Facts State => new Facts
+        {
+            Strong = strong, Grain = grain, Half = x1, Front = za, Back = zb, Sheet = sheet, Rope = rope, Cone = cone, RopeFrom = ropeFrom, RopeFar = ropeFar, RopeSkin = ropeSkin, RopeTail = ropeTail, Moment = t, Own = own, Size = size, Thick = thick, Rear = rear, Egg = egg,
+            Tail = tail, TailAt = tailAt, TailSize = tailSize, Wet = wet, Layer = air.Height % 880f / 55f, LayerWay = layerWay, LumpWay = lumpWay, WispWay = wispWay, Tear = tear, Lift = lift, Most = most, Cold = cold, Air = air
+        };
+        /// <summary>How many numbers there are in the tables: on the wings, along the wings and ropes, and in the volume of light.</summary>
+        internal const int Spots = 2 * Wide * Deep, Lengths = 5 * Wide + 7 * 2 * Along, Cells = Lx * Ly * Lz;
+        /// <summary>Everything along the wings and along the ropes in one row, in the order in which the shader looks it up.</summary>
+        internal void Lines(float[] into)
+        {
+            int at = 0; void Add(float[] of) { Array.Copy(of, 0, into, at, of.Length); at += of.Length; } Add(tall); Add(floor); Add(lead); Add(trail); Add(under); Add(rx); Add(ry); Add(rr); Add(rs); Add(rc); Add(rn); Add(rb);
+        }
 
         /// <summary>A number in 16 bits, for the graphics card. Only for numbers from 0 to 65000.</summary>
         public static ushort Half(float v) { if (!(v > 6.2e-5f)) return 0; if (v > 65000f) v = 65000f; var b = new Bits { F = v }; int i = b.I; return (ushort)(((i >> 13) & 0x3FF) | ((((i >> 23) & 0xFF) - 112) << 10)); }

@@ -1,4 +1,4 @@
-# Debrief 0.18.4
+# Debrief 0.19.0
 
 > **Early access.** Debrief is a work in progress, so expect bugs, rough edges and big changes between versions. On the [releases page](https://github.com/bitrb0/Debrief/releases), "Latest" is the version to play with. A "Pre-release" is a beta that may not have been tested in the game yet, and older versions of Debrief may not open its recordings.
 
@@ -84,6 +84,12 @@ Debrief automatically records every match and rebuilds the whole battle inside N
 What doesn't work yet is listed under "Known gaps" further down.
 
 ## What's new
+
+### 0.19 (beta)
+- Videos render faster and look the same. The graphics card now puts the pictures together and paints the smoke, flames and vapor.
+- Smoke outside the picture no longer costs render time.
+- Before the graphics card helps, Debrief checks that it makes the same pictures as the processor. If not, the processor does the work as before.
+- "Measure" in the Render window tries out the film and tells you between which times the render will most likely take.
 
 ### 0.18 (beta)
 - The smoke of landing tires now swirls in the wake of the aircraft.
@@ -218,10 +224,10 @@ A cinematic is a small file that needs its recording to play. To share one, send
 2. Choose the size, frame rate, quality and look. Under "Only in videos" are the effects that normal replays don't have: realistic vapor, Mach cones, smoke and flames, and sharper textures.
 3. Choose a folder if you like. Otherwise, videos are saved in `Debrief Replays/Videos`.
 4. To render just part of the film, use "Only a part".
-5. Check the time estimate at the bottom right. It is a rough guess that gets better with every video you make, and heavy smoke can make a render take much longer.
+5. Check the time estimate at the bottom right. "Measure" renders short trials all over the film and then says between which times the render will most likely take. Without it, the time comes from the videos made on your computer so far. A film that takes longer than about four minutes is measured by itself when you start it.
 6. Press "Start rendering" and leave the game open. Debrief first records the sound at normal speed, which you won't hear, and then renders the film frame by frame. "Stop" cancels the render. A long video that was stopped or crashed can be continued from its last backup.
 
-## Known gaps in 0.18.4
+## Known gaps in 0.19.0
 
 **Recordings**
 - Recordings contain what your computer receives. If you join someone else's match, that is only what the host sends you.
@@ -282,11 +288,12 @@ A cinematic is a small file that needs its recording to play. To share one, send
 **Settings**
 - After the first start, you'll find all settings in `BepInEx/config/debrief.replay.cfg`. The brightness of the cabin lamp, for example, is `CabinLight`.
 - Cloud quality follows the game's own graphics settings.
+- Videos are drawn and put together by the graphics card. When it cannot do a part of that, or makes a different picture, the processor does it, which is slower, and the log says why. `GraphicsCard = false` in the settings file leaves all of it but the drawing to the processor.
 
 The game also has its own Tacview recorder, which you can find in its settings. It makes files for the real Tacview and has nothing to do with this mod.
 
 ## Building it from source
-Install the .NET 8 SDK, run `./fetch-libs.sh` once, then run `dotnet build Debrief.csproj -c Release`. To run the tests, use `dotnet run --project tests -c Release`. Most of the code that talks to the game is in `src/Mod/GameBridge.cs`.
+Install the .NET 8 SDK, run `./fetch-libs.sh` once, then run `dotnet build Debrief.csproj -c Release`. The shaders are packed already, in `src/Shaders`. After changing one in `shaders/Assets`, run `./build-shaders.sh`, which needs the game's version of Unity (6000.3.28f1). To run the tests, use `dotnet run --project tests -c Release`. Most of the code that talks to the game is in `src/Mod/GameBridge.cs`.
 
 ## Credits
 - **Breathing sounds:** the breaths and the background noise inside the mask were cut and stitched together by AI from real, declassified military recordings in the public record.

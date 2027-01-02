@@ -6,6 +6,7 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 
 | Version | Date (US Eastern) | Recording format | Main change | Result in the game |
 | --- | --- | --- | --- | --- |
+| 0.19.0 | 1 Jan 2027 | 13 | Videos render faster with the graphics card, and smoke outside the picture costs no time | Not tested in the game yet |
 | 0.18.4 | 1 Jan 2027 | 13 | Landing smoke swirls in the wake, steady pitch ladder, no flash when a missile hits, clearer words while rendering | Not tested in the game yet |
 | 0.18.3 | 31 Dec 2026 | 13 | Two breaths moved from calm flight to medium turns | Not tested in the game yet |
 | 0.18.2 | 31 Dec 2026 | 13 | Breathing follows the g better: medium from 3 g, high from about 7 g | Played with: the breathing limits sound right. A video of 19,535 pictures crashed once in the graphics driver, went on from its backup and was finished |
@@ -58,6 +59,18 @@ Debrief is an in-game replay mode for Nuclear Option. It combines film-style rep
 **Sharing recordings:** a version opens its own recording format and all older ones, but not newer ones. Everyone watching a recording should have the version that made it, or a later one.
 
 ## Versions
+
+### 0.19.0
+- **Videos are made faster**, and look the same. The graphics card used to wait for the processor most of the time. Now it does nearly all of the work: it puts the pictures together and paints smoke, flames, vapor and Mach cones.
+- In the higher qualities several passes of a picture are drawn each time the game's world is brought up to date, instead of one. The camera and everything that flies near it are still at the exact moment of each pass.
+- **The time a video takes is measured.** "Measure" in the Render window tries the film out at up to 12 places and says between which times it will most likely be. Longer films are measured by themselves before they begin. While rendering, the time that is left goes by what the pictures really take.
+- **Heavy smoke takes about a third of the time to work out**, and looks the same. That goes for smoke torn up by aircraft, its shadows and its layout in the picture.
+- **Smoke outside the picture costs next to no time.** It is no longer torn up, shaded and laid out. Smoke whose shadow falls into the picture still is, so what you see is the same.
+- **The graphics card is checked first.** Before it helps for the first time, it and the processor make the same small pictures. If they differ, the processor does that part alone, and the log says why.
+- The shaders are packed for Vulkan too, besides Direct3D 11 and 12.
+- "GraphicsCard" in the settings file, under Render, turns the new way off.
+- The log says at the end of a video how much time each part of the work took.
+- The work on the graphics card, the measured time estimate and the faster smoke come from a contribution on GitHub (pull request 1).
 
 ### 0.18.4
 - **Videos:** the smoke of landing tires is wound up by the wake of the aircraft. The air runs along the ground to the sides and curls up there. About a third of the smoke stays together as a bank.

@@ -32,7 +32,7 @@ namespace Debrief
             private readonly List<string> wanted = new List<string>(); private readonly List<Look> looks = new List<Look>();
             private sealed class Ride { public Look Of; public float To; }
             private readonly List<Ride> rides = new List<Ride>();
-            private bool quit = true, record = true, full = true, nuclear, sound, background; private float minutes = 25f, began, volume;
+            private bool quit = true, record = true, full = true, nuclear, sound, background, firm; private float minutes = 25f, began, volume;
             private readonly Queue<(string Name, IEnumerator Work)> jobs = new Queue<(string, IEnumerator)>(); private readonly Stack<IEnumerator> stack = new Stack<IEnumerator>();
             private int passed, failed, pictures; private bool over, stopping, bare; private readonly List<string> failures = new List<string>();
             private readonly object gate = new object(); private readonly List<(bool Ours, string Text)> errors = new List<(bool, string)>();
@@ -69,6 +69,7 @@ namespace Debrief
                     else if (key == "quit") quit = yes;
                     else if (key == "record") record = yes;
                     else if (key == "full") full = yes;
+                    else if (key == "firm") firm = yes;   // only Escape stops it, so that the PC can be used meanwhile
                     else if (key == "nuclear") nuclear = yes;
                     else if (key == "sound") sound = yes;
                     else if (key == "minutes") minutes = Mathf.Clamp(float.Parse(value, CultureInfo.InvariantCulture), 1f, 60f);
@@ -108,7 +109,7 @@ namespace Debrief
                 Application.runInBackground = true; if (!sound && !Rendering) AudioListener.volume = 0f;
                 if (Time.realtimeSinceStartup - began < 5f && stack.Count == 0) return;
                 if (!stopping && Time.frameCount % 60 == 0 && File.Exists(Path.Combine(Path.GetDirectoryName(folder.TrimEnd('\\', '/')), "stop.txt"))) { Say("STOPPED by a file during: " + step); stopping = true; jobs.Clear(); stack.Clear(); stack.Push(Tidy()); }
-                if (!stopping && Input.anyKeyDown) { Say("STOPPED by a key or mouse button during: " + step); quit = false; stopping = true; jobs.Clear(); stack.Clear(); stack.Push(Tidy()); }
+                if (!stopping && (firm ? Input.GetKeyDown(KeyCode.Escape) : Input.anyKeyDown)) { Say("STOPPED by a key or mouse button during: " + step); quit = firm && quit; stopping = true; jobs.Clear(); stack.Clear(); stack.Push(Tidy()); }
                 if (!stopping && Time.realtimeSinceStartup - began > minutes * 60f) { Check(false, "The test ends in time", "it took more than " + minutes + " minutes, during: " + step); stopping = true; jobs.Clear(); stack.Clear(); stack.Push(Tidy()); }
                 // Even the tidying may hang.
                 if (stopping && Time.realtimeSinceStartup - began > minutes * 60f + 120f) { Finish(); return; }
@@ -147,7 +148,7 @@ namespace Debrief
             {
                 if (over || bare || Event.current.type != EventType.Repaint) return;
                 var r = new Rect(Screen.width / 2f - 330f, 6f, 660f, 26f); var old = GUI.color; GUI.color = new Color(0f, 0f, 0f, 0.7f); GUI.DrawTexture(r, Texture2D.whiteTexture); GUI.color = Color.white;
-                GUI.Label(new Rect(r.x + 10f, r.y + 3f, r.width - 20f, 22f), "Debrief is testing itself: " + step + ". Press any key to stop."); GUI.color = old;
+                GUI.Label(new Rect(r.x + 10f, r.y + 3f, r.width - 20f, 22f), "Debrief is testing itself: " + step + (firm ? ". Press Escape to stop." : ". Press any key to stop.")); GUI.color = old;
             }
 
             private void Finish()

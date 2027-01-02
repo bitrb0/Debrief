@@ -1,0 +1,371 @@
+// What Mist.Shade and Mist.March in src/Core/Mist.cs do on the processor, done by the graphics card. Both have to give the same picture, so a change in one
+// belongs in the other. Where the droplets are is still worked out by Mist.Make, and arrives here as tables. Haar.cs calls this.
+//
+// Which way up: row 0 of everything in here is the bottom of the picture, also of the finished one, just as with the bytes that the processor hands over.
+// Only the picture of distances may arrive upside down. Two marks in its lower corners tell.
+
+#pragma kernel Metres
+#pragma kernel Facing
+#pragma kernel Rows
+#pragma kernel Columns
+#pragma kernel Shade
+#pragma kernel March
+
+// The sizes of the tables, the same as at the top of Mist.
+static const int Wide = 112, Deep = 176, Along = 128, Lx = 44, Ly = 22, Lz = 44;
+static const int Tall = 0, Floor = Wide, Lead = 2 * Wide, Trail = 3 * Wide, Under = 4 * Wide, Ropes = 5 * Wide, Both = 2 * Along;
+static const int Rx = Ropes, Ry = Ropes + Both, Rr = Ropes + 2 * Both, Rs = Ropes + 3 * Both, Rc = Ropes + 4 * Both, Rn = Ropes + 5 * Both, Rb = Ropes + 6 * Both;
+static const float None = 1e8, Huge = 1e9;
+
+int Tile, Rim, Band;                  // points across, how far around the aircraft the mist is parted, and the first row of this call
+uint Known, Layered, Tell;            // yes or no: the distance of the aircraft is known, there is mist on the wing, the marks are written down
+float One, Two, End;                  // how far away the two marks are, and from where on nothing counts any more
+
+float X1, Za, Zb, Sheet, Rope, Cone, RopeFrom, RopeFar, RopeSkin, RopeTail, Moment, Own;
+float Size, Thickness, Rear, Egg, Tail, TailAt, TailSize, Wet, Layer, LayerWay, LumpWay, WispWay, Tear, Lift, Most, Cold;
+float4 Low, High;                     // the box around it
+float4 Ahead, Side, Over, Up;         // the air
+float4 Eye, ToRight, ToTop, ToFront;  // the camera
+float4 Frame;                         // left and bottom on one metre ahead, and the size of a point there
+float4 ToSun, ToSky, SunLight, HighLight, LowLight;
+
+struct Strip { float Close, Off, Sum; uint Count, Open; };   // what is around a point in its row: nearest distance, how many points away, how the skin faces, and whether there is a gap
+struct Cut { float At, Share, Face; uint Open; };            // where the mist is parted, how much of the front stays in front, how the skin faces, and whether mist behind may show
+
+Texture2D<float> Distance;
+StructuredBuffer<float> Noise;        // Grain.Table
+StructuredBuffer<float> Skin;         // how strong it is on both wings, and then the grain of both
+StructuredBuffer<float> Lines;        // along the wing: tall, floor, lead, trail, under. Along the ropes: rx, ry, rr, rs, rc, rn, rb
+RWStructuredBuffer<float> Metre;      // how far ahead the aircraft is, Huge where it is not, below 0 when that could not be read
+StructuredBuffer<float> Far;          // the same, only to look at
+RWStructuredBuffer<uint> Word;        // how many points the aircraft has, whether the marks could be read, and the four numbers there
+RWStructuredBuffer<float> Faces;
+StructuredBuffer<float> Faced;
+RWStructuredBuffer<Strip> Strips;
+StructuredBuffer<Strip> Stripped;
+RWStructuredBuffer<Cut> Cuts;
+StructuredBuffer<Cut> Parting;
+RWStructuredBuffer<float2> Shadows;   // mist towards the sun, and towards the sky
+StructuredBuffer<float2> Shadowed;
+RWTexture2D<float4> Paint;            // on the left the mist behind the aircraft, on the right the mist in front of it
+
+float Rise(float a, float b, float x) { x = saturate((x - a) / (b - a)); return x * x * (3.0 - 2.0 * x); }
+
+// ---- how far away the aircraft is, from Depth ----
+
+float Seen(int x, int y) { return Distance.Load(int3(x, y, 0)); }
+bool Fits(float2 m) { return abs(m.x - m.y) > 0.05 && all(m >= 0.0) && all(m <= 1.0); }
+
+// The picture holds one number for very near, another for very far, and in between it goes with one over the distance. Two marks tell which numbers.
+[numthreads(8, 8, 1)]
+void Metres(uint3 id : SV_DispatchThreadID)
+{
+    int x = int(id.x), y = int(id.y); if (x >= Tile || y >= Tile) return;
+    float2 first = float2(Seen(2, 2), Seen(Tile - 3, 2)), last = float2(Seen(2, Tile - 3), Seen(Tile - 3, Tile - 3)); bool plain = Fits(first), turned = Fits(last), hit = false; float metres = -1.0;
+    [branch] if (plain || turned)
+    {
+        float2 m = plain ? first : last; float slope = (m.x - m.y) / (1.0 / One - 1.0 / Two), rest = m.x - slope / One, over = (Seen(x, plain ? y : Tile - 1 - y) - rest) / slope;
+        metres = over > 1e-5 ? 1.0 / over : Huge; hit = metres < End && !(y < 6 && (x < 6 || x > Tile - 7)); if (!hit) metres = Huge;
+    }
+    Metre[y * Tile + x] = metres;
+    [branch] if (Tell != 0)
+    {
+        if (hit) InterlockedAdd(Word[0], 1u);
+        if (id.x == 0 && id.y == 0) { Word[1] = plain || turned ? 1u : 0u; Word[2] = asuint(first.x); Word[3] = asuint(first.y); Word[4] = asuint(last.x); Word[5] = asuint(last.y); }
+    }
+}
+
+// ---- parting the mist around the outline ----
+
+float3 Place(int x, int y) { return (ToFront.xyz + ToRight.xyz * (Frame.x + (x + 0.5) * Frame.z) + ToTop.xyz * (Frame.y + (y + 0.5) * Frame.w)) * Far[y * Tile + x]; }
+
+// Which way the skin faces: from -1 for straight down to 1 for straight up, and 2 where that cannot be told.
+[numthreads(8, 8, 1)]
+void Facing(uint3 id : SV_DispatchThreadID)
+{
+    int x = int(id.x), y = int(id.y); if (x >= Tile || y >= Tile) return;
+    int n = y * Tile + x; float d = Far[n], face = 2.0;
+    [branch] if (d >= 0.0 && d < None)
+    {
+        float most = d * (Frame.z + Frame.w) * 6.0 + 0.12;
+        int a = x >= 2 && abs(Far[max(0, n - 2)] - d) < most ? -2 : 0, b = x < Tile - 2 && abs(Far[n + 2] - d) < most ? 2 : 0, c = y >= 2 && abs(Far[max(0, n - 2 * Tile)] - d) < most ? -2 : 0, e = y < Tile - 2 && abs(Far[n + 2 * Tile] - d) < most ? 2 : 0;
+        [branch] if (a != b && c != e)
+        {
+            float3 q = cross(Place(x + b, y) - Place(x + a, y), Place(x, y + e) - Place(x, y + c)); float len = length(q);
+            if (len >= 1e-9) { if (dot(q, Place(x, y)) > 0.0) len = -len; face = q.y / len; }
+        }
+    }
+    Faces[n] = face;
+}
+
+// First along the rows, then along the columns.
+[numthreads(8, 8, 1)]
+void Rows(uint3 id : SV_DispatchThreadID)
+{
+    int x = int(id.x), y = int(id.y); if (x >= Tile || y >= Tile) return;
+    Strip s; s.Close = Huge; s.Off = Huge; s.Sum = 0.0; s.Count = 0; s.Open = 0; int stop = min(Tile - 1, x + Rim);
+    [loop] for (int i = max(0, x - Rim); i <= stop; i++)
+    {
+        float q = Far[y * Tile + i]; if (q >= None) s.Open = 1; else { s.Close = min(s.Close, q); s.Off = min(s.Off, abs(float(i - x))); }
+        [branch] if (Layered != 0) { float f = Faced[y * Tile + i]; if (f <= 1.0) { s.Sum += f; s.Count++; } }
+    }
+    Strips[y * Tile + x] = s;
+}
+
+// Mist.Parted
+float Parted(float off) { float t = (off - Rim * 0.45) / (Rim * 0.55 + 1.0); return t <= 0.0 ? 1.0 : t >= 1.0 ? 0.0 : 1.0 - t * t * (3.0 - 2.0 * t); }
+
+[numthreads(8, 8, 1)]
+void Columns(uint3 id : SV_DispatchThreadID)
+{
+    int x = int(id.x), y = int(id.y); if (x >= Tile || y >= Tile) return;
+    int n = y * Tile + x, stop = min(Tile - 1, y + Rim); float d = Far[n]; bool sky = d >= None; float off = sky ? Huge : 0.0, sum = 0.0; uint count = 0, open = sky ? 1 : 0;
+    [loop] for (int v = max(0, y - Rim); v <= stop; v++)
+    {
+        Strip s = Stripped[v * Tile + x]; open |= s.Open; sum += s.Sum; count += s.Count;
+        if (sky && s.Close < None) { d = min(d, s.Close); off = min(off, sqrt(s.Off * s.Off + float((v - y) * (v - y)))); }
+    }
+    Cut c; c.Open = open; c.Share = off <= 0.0 ? 1.0 : Parted(off); c.At = c.Share <= 0.0 ? None : d; c.Face = count > 0 ? sum / float(max(count, 1u)) : 1.0;
+    // On the aircraft itself a small neighbourhood counts, so that single edges and panels make no specks.
+    [branch] if (Layered != 0 && !sky)
+    {
+        float some = 0.0; uint many = 0; int2 low = max(int2(x, y) - 2, 0), top = min(int2(x, y) + 2, Tile - 1);
+        [loop] for (int j = low.y; j <= top.y; j++) [loop] for (int i = low.x; i <= top.x; i++) { float f = Faced[j * Tile + i]; if (f <= 1.0) { some += f; many++; } }
+        if (many > 2) c.Face = some / float(max(many, 1u));
+    }
+    Cuts[n] = c;
+}
+
+// ---- how thick the mist is ----
+
+// Grain.At
+float Grain(float x, float y, float z)
+{
+    float3 p = float3(x, y, z) * 4.0 + 4096.0; int3 i = int3(p); float3 f = p - float3(i); int3 j = (i + 1) & 63; i &= 63; int a = i.y * 64, b = j.y * 64, c = i.z * 4096, d = j.z * 4096;
+    float4 near4 = float4(Noise[c + a + i.x], Noise[c + b + i.x], Noise[d + a + i.x], Noise[d + b + i.x]), next4 = float4(Noise[c + a + j.x], Noise[c + b + j.x], Noise[d + a + j.x], Noise[d + b + j.x]);
+    near4 += (next4 - near4) * f.x; float2 q = near4.xz + (near4.yw - near4.xz) * f.y; return q.x + (q.y - q.x) * f.z;
+}
+
+float Between(int from, int i, float f) { float a = Lines[from + i]; return a + (Lines[from + i + 1] - a) * f; }
+float OnSkin(int n, float u, float v) { float a = Skin[n], b = Skin[n + Deep]; a += (Skin[n + 1] - a) * v; b += (Skin[n + Deep + 1] - b) * v; return a + (b - a) * u; }
+
+// 1 above the wing, 0 below it. Behind the aircraft nothing is in the way any more.
+float Topside(float y, float z) { float up = Rise(0.0, 0.32, y - RopeSkin); return z > RopeTail ? up : up + (1.0 - up) * Rise(0.0, 4.0, RopeTail - z); }
+
+// Mist.Cloud: the cloud in front of one shock.
+float Cloud(float3 at, float wide, float deep, float cold, float much, bool fine)
+{
+    float solid = 0.0, a = dot(at, Ahead.xyz);
+    [branch] if (a >= -0.16 * wide && a <= deep * 1.1)
+    {
+        float v = sqrt(max(0.0, dot(at, at) - a * a)) / wide, bowl = (0.14 * Egg * v - 0.035) * wide * v * v;
+        [branch] if (v < 1.0 && a - bowl >= -0.04 * wide)
+        {
+            float power = cold * pow(max(0.0, 1.0 - v), 1.05 - 0.42 * Egg) + Lift * at.y / wide * (1.0 - v) - 0.88 * max(0.0, a - bowl) / deep + Wet - 0.18;
+            [branch] if (power + Most > 0.0)
+            {
+                float p = dot(at, Side.xyz), q = dot(at, Over.xyz), high = dot(at, Up.xyz), lump = Grain(p / 4.2 + Own, q / 4.2, LumpWay + a / 4.2) - 0.5;
+                power += 1.05 * (Grain(p / 17.0 + Own, high / 9.0 + Layer, LayerWay) - 0.5); power += 0.24 * Tear * lump;
+                [branch] if (fine) power += 0.10 * Tear * (Grain(p / 1.5, q / 1.5 + Own, WispWay + a / 1.5) - 0.5);
+                if (power > 0.0) solid = much * Rise(0.0, (0.030 + 0.03 * v) * wide, a - bowl + 0.035 * wide * Tear * lump) * Rise(0.0, 0.30, 1.0 - v) * power * power / (power * power + 0.11) * (0.25 + 0.75 * min(1.0, power * 1.8));
+            }
+        }
+    }
+    return solid;
+}
+
+// Mist.Thick: how much light is lost on one metre at a place.
+float Thick(float3 at, bool fine, bool bare)
+{
+    float sum = 0.0, ax = abs(at.x); int s = at.x < 0.0 ? 0 : 1;
+    [branch] if (Sheet > 0.0 && !bare && ax < X1 && at.z > Zb && at.z < Za)
+    {
+        float fx = ax / X1 * float(Wide - 1), fz = (at.z - Zb) / (Za - Zb) * float(Deep - 1); int i = min(int(fx), Wide - 2), j = min(int(fz), Deep - 2); float u = fx - i, v = fz - j, high = at.y - Between(Floor, i, u), scale = Between(Tall, i, u);
+        [branch] if (high > 0.0 && high < scale * 1.75 && at.y > Lines[Under + i])
+        {
+            int n = (s * Wide + i) * Deep + j; float power = OnSkin(n, u, v);
+            [branch] if (power > 0.9)
+            {
+                // The pressure comes back with the distance from the wing. Right on the skin the air is slowed down and warm.
+                float need = 1.0; [branch] if (fine) need += 0.42 * (Grain(at.x * 0.95 + Own, high * 1.5 - Moment * 0.8, at.z * 0.42 + Moment * 1.7) - 0.5) + 0.30 * (Grain(at.x * 3.1, high * 3.6 + Own, at.z * 1.05 + Moment * 4.1) - 0.5);
+                float extra = power * exp(-high / scale) - need;
+                [branch] if (extra > 0.0) sum += 1.75 * min(1.0, extra * 1.35) * OnSkin(n + 2 * Wide * Deep, u, v) * Rise(0.01, 0.10, high) * (0.55 + 0.45 * Sheet);
+            }
+        }
+    }
+    // The ropes lie on top as well.
+    [branch] if (Rope > 0.0 && !(bare && at.z > RopeTail))
+    {
+        float f = (RopeFrom - at.z) / RopeFar * float(Along - 1);
+        [branch] if (f > 0.0 && f < float(Along - 1))
+        {
+            int i = int(f), n = s * Along + i; f -= i; float dx = ax - Between(Rx, n, f), dy = at.y - Between(Ry, n, f), r = Between(Rr, n, f), q = (dx * dx + dy * dy) / (r * r);
+            [branch] if (q < 5.0)
+            {
+                float body = exp(-q * 1.1), whole = Lines[Rb + n];
+                [branch] if (fine) { float c = Lines[Rc + n], d = Lines[Rs + n], a = (dx * c + dy * d) / r, b = (dy * c - dx * d) / r; body *= max(0.0, 0.15 + 1.7 * Grain(a * 1.1 + Own, b * 1.1, at.z * 0.35 + Moment * 3.0) - 0.35 * (1.0 - whole)); }
+                sum += Between(Rn, n, f) * (2.6 * body + 5.5 * whole * exp(-q * 11.0)) * min(1.6, 0.45 / (0.12 + r)) * Topside(at.y, at.z);
+            }
+        }
+    }
+    [branch] if (Cone > 0.0)
+    {
+        sum += Cloud(at - float3(0.0, 0.0, Rear), Size, Thickness, Cold, 0.50, fine);
+        [branch] if (Tail > 0.0 && at.z < TailAt + TailSize) sum += Cloud(at - float3(0.0, 0.0, TailAt), TailSize, TailSize * 0.8, 0.8, 0.75 * Tail, fine);
+    }
+    return sum;
+}
+
+// ---- light ----
+
+// How much mist lies between every place and the sun, and between it and the sky.
+[numthreads(4, 4, 4)]
+void Shade(uint3 id : SV_DispatchThreadID)
+{
+    int3 i = int3(id); if (i.x >= Lx || i.y >= Ly || i.z >= Lz) return;
+    float3 from = Low.xyz + float3(i) * ((High.xyz - Low.xyz) / float3(Lx - 1, Ly - 1, Lz - 1)); float a = 0.0, b = 0.0, at = 0.1, wide = 0.16;
+    [loop] for (int n = 0; n < 9; n++)
+    {
+        float m = at + wide * 0.5; a += wide * Thick(from + ToSun.xyz * m, false, false);
+        [branch] if ((n & 1) == 0) b += 2.0 * wide * Thick(from + ToSky.xyz * m, false, false);
+        at += wide; wide *= 1.42;
+    }
+    Shadows[(i.z * Ly + i.y) * Lx + i.x] = float2(a, b);
+}
+
+float2 Shaded(float3 at)
+{
+    float3 last = float3(Lx - 1, Ly - 1, Lz - 1), f = clamp((at - Low.xyz) / (High.xyz - Low.xyz) * last, 0.0, last - 0.001); int3 i = int3(f); int n = (i.z * Ly + i.y) * Lx + i.x, up = Lx, on = Lx * Ly; f -= float3(i);
+    float2 a = lerp(Shadowed[n], Shadowed[n + 1], f.x), b = lerp(Shadowed[n + up], Shadowed[n + up + 1], f.x), c = lerp(Shadowed[n + on], Shadowed[n + on + 1], f.x), d = lerp(Shadowed[n + on + up], Shadowed[n + on + up + 1], f.x);
+    return lerp(lerp(a, b, f.y), lerp(c, d, f.y), f.z);
+}
+
+// How far above the wing a place is, or a huge number when no wing is there.
+float OverWing(float3 at)
+{
+    float ax = abs(at.x), high = Huge; [branch] if (Sheet > 0.0 && ax < X1) { float f = ax / X1 * float(Wide - 1); int i = min(Wide - 2, int(f)); high = at.y - Between(Floor, i, f - i); } return high;
+}
+
+// How much of a place on the wing's plane is wing, from 0 beside it to 1.
+float Wing(float x, float z, float soft)
+{
+    float ax = abs(x), much = 0.0;
+    [branch] if (Sheet > 0.0 && ax < X1) { float f = ax / X1 * float(Wide - 1); int i = min(Wide - 2, int(f)); f -= i; much = Rise(-soft, soft, min(Between(Lead, i, f) - z, z - Between(Trail, i, f))) * Rise(0.0, soft, X1 - 0.5 + soft - ax); }
+    return much;
+}
+
+// How much sun reaches a place in the layer on top of the wing. With the sun on the other side of the wing it lies in its shadow.
+float Lit(float3 at)
+{
+    float much = 1.0;
+    [branch] if (Sheet > 0.0 && ToSun.y < -0.01)
+    {
+        float high = OverWing(at);
+        [branch] if (high <= None) { float way = max(0.0, high) / -ToSun.y, scale = Lines[Tall + min(Wide - 1, int(abs(at.x) / X1 * float(Wide - 1)))]; much = 1.0 - 0.95 * Wing(at.x + ToSun.x * way, at.z + ToSun.z * way, 0.12 + 0.06 * way) * (1.0 - Rise(2.2, 5.0, high / scale)); }
+    }
+    return much;
+}
+
+// Whether a line of sight from below goes through the wing. What the aircraft's drawn parts leave open there, the wing's outline still closes.
+bool Through(float3 way)
+{
+    bool goes = false;
+    [branch] if (Sheet > 0.0 && way.y > 1e-4)
+    {
+        float level = Lines[Floor]; bool on = true;
+        [loop] for (int n = 0; n < 3; n++)
+        {
+            [branch] if (on)
+            {
+                float d = (level - Eye.y) / way.y; float2 at = Eye.xz + way.xz * d;
+                if (d <= 0.0) on = false; else if (n == 2) goes = Wing(at.x, at.y, 0.02) > 0.5; else if (abs(at.x) >= X1) on = false; else level = Lines[Floor + min(Wide - 1, int(abs(at.x) / X1 * float(Wide - 1)))];
+            }
+        }
+    }
+    return goes;
+}
+
+// ---- following the lines of sight ----
+
+void Clip(float at, float way, float low, float high, inout float a, inout float b)
+{
+    [branch] if (abs(way) < 1e-7) { if (at < low || at > high) b = -1.0; } else { float p = (low - at) / way, q = (high - at) / way; a = max(a, min(p, q)); b = min(b, max(p, q)); }
+}
+
+float4 Put(float3 c, float solid, float toward, float4 empty)
+{
+    float4 made = empty;
+    [branch] if (solid >= 0.002)
+    {
+        c /= solid;
+        // Thin and even droplets near the sun split the light into faint colors.
+        float play = 0.10 * Rise(0.80, 0.97, toward) * (1.0 - solid); if (play > 0.002) c *= 1.0 + play * sin(solid * 5.0 + toward * 26.0 + float3(0.0, 2.1, 4.2));
+        made = float4(clamp(c, 0.0, 65000.0), solid);
+    }
+    return made;
+}
+
+// Mist.March, which also tells why things are as they are.
+[numthreads(8, 8, 1)]
+void March(uint3 id : SV_DispatchThreadID)
+{
+    int x = int(id.x), y = int(id.y) + Band; if (x >= Tile || y >= Tile) return;
+    float4 empty = float4(HighLight.rgb * 0.6 + SunLight.rgb * 0.3, 0.0), back = empty, front = empty;
+    float3 eye = Eye.xyz, way = ToFront.xyz + ToTop.xyz * (Frame.y + (y + 0.5) * Frame.w) + ToRight.xyz * (Frame.x + (x + 0.5) * Frame.z); float a = 0.2, b = Huge;
+    Clip(eye.x, way.x, Low.x, High.x, a, b); Clip(eye.y, way.y, Low.y, High.y, a, b); Clip(eye.z, way.z, Low.z, High.z, a, b);
+    bool known = false, sky = true; Cut part; part.At = None; part.Share = 1.0; part.Face = 1.0; part.Open = 1;
+    [branch] if (Known != 0) { float d = Far[y * Tile + x]; known = d >= 0.0; sky = d >= None; if (known) part = Parting[y * Tile + x]; }
+    float cut = part.At; bool open = part.Open != 0; if (!open) b = min(b, cut);
+    [branch] if (x > 0 && y > 0 && x < Tile - 1 && y < Tile - 1 && b > a)
+    {
+        float len = length(way), toward = dot(way, ToSun.xyz) / len;
+        // Droplets throw most light onward, so mist glows against the sun.
+        float glow = 0.47 * (0.62 + 0.38 * min(5.0, 0.64 / pow(max(0.0, 1.36 - 1.2 * toward), 1.5)));
+        // Seen from below, the wing hides what lies on it.
+        bool below = false, hidden = Through(way);
+        [branch] if (cut < None)
+        {
+            float high = OverWing(eye + way * cut), rising = way.y / len; below = way.y > 0.0 && high < 0.45;
+            if (Layered != 0) below = below || part.Face < -0.2 || rising > 0.25 && part.Face < 0.35 && high < 1.6;
+        }
+        // Right beside the aircraft nothing hides the mist, so it must reach all the way to the outline, behind the aircraft.
+        if (known && sky && (below || hidden)) { below = hidden = false; if (cut < None) cut = 0.0; }
+        // A different start for every line, or all lines would have their steps at the same places.
+        float start = frac(52.9829189 * frac(0.06711056 * x + 0.00583715 * y)), fine = (Sheet > 0.0 ? 0.055 : Rope > 0.0 ? 0.07 : 0.12) / len, coarse = fine * 3.0, s = a - start * coarse, left = 1.0, before = 1.0; float3 c = 0.0, ahead = 0.0;
+        if ((b - a) / fine > 420.0) { fine = (b - a) / 420.0; coarse = fine * 3.0; }
+        int none = 0; bool parted = cut <= 0.0, dense = false, done = false;
+        [loop] for (int limit = 0; limit < 900 && s < b && !done; limit++)
+        {
+            float to = s + (dense ? fine : coarse); if (!parted && to >= cut) to = cut; if (to > b) to = b; float mid = max(a, (s + to) * 0.5), piece = (to - max(s, a)) * len; bool again = false;
+            [branch] if (piece > 0.0)
+            {
+                float3 at = eye + way * mid; float q = Thick(at, true, hidden || below && !parted);
+                [branch] if (q > 0.0)
+                {
+                    none = 0;
+                    [branch] if (!dense) { dense = true; again = true; s = max(s - coarse + fine, a - fine); if (parted && s < cut) s = cut; }
+                    else
+                    {
+                        float2 shade = Shaded(at); float sun = glow * Lit(at) * (0.58 * exp(-0.9 * shade.x) + 0.28 * exp(-0.30 * shade.x) + 0.14 * exp(-0.09 * shade.x)), free = exp(-0.55 * shade.y), take = left * (1.0 - exp(-q * piece));
+                        c += take * (SunLight.rgb * sun + HighLight.rgb * (0.34 + 0.44 * free) + LowLight.rgb * (0.34 * (1.0 - 0.6 * free))); left -= take; done = left < 0.004 && !open;
+                    }
+                }
+                else if (dense) { none++; if (none > 5) dense = false; }
+            }
+            if (!again && !done) { s = to; if (!parted && s >= cut) { ahead = c; before = left; c = 0.0; left = 1.0; parted = true; } }
+        }
+        [branch] if (cut >= None) back = Put(c, 1.0 - left, toward, empty);
+        else
+        {
+            if (!parted) { ahead = c; before = left; c = 0.0; left = 1.0; }
+            // Away from the aircraft the front half hands over to the back half little by little.
+            [branch] if (part.Share < 1.0 && before < 0.999)
+            {
+                float whole = max(before, 1e-4), now = pow(whole, part.Share), given = (1.0 - now) / (1.0 - whole), rest = 1.0 - given;
+                c = (ahead * rest + whole * c) / now; left = whole * left / now; ahead *= given; before = now;
+            }
+            front = Put(ahead, 1.0 - before, toward, empty); back = Put(c, 1.0 - left, toward, empty);
+        }
+    }
+    Paint[uint2(x, y)] = back; Paint[uint2(x + Tile, y)] = front;
+}

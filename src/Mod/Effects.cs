@@ -114,11 +114,11 @@ namespace Debrief
 
         public void Show(Recording rec, float t, Vector3 origin, Camera cam, bool film)
         {
-            world.position = origin; Cost.Begin();
+            Settle(); world.position = origin; Cost.Begin();
             Vector3 eye = cam.transform.position - origin; float gone = Mathf.Abs(t - lastTime);
-            Vector3 pace = gone > 0.001f && gone < 0.2f ? (eye - lastEye) / (t - lastTime) : Vector3.zero;
+            Vector3 pace = gone > (Rides ? 1e-4f : 0.001f) && gone < 0.2f ? (eye - lastEye) / (t - lastTime) : Vector3.zero;
             lastEye = eye; lastTime = t;
-            guns.Show(rec, t, origin, cam, pace.sqrMagnitude < 4e6f ? pace : Vector3.zero); Cost.Was("guns");
+            if (pace.sqrMagnitude >= 4e6f) pace = Vector3.zero; eyeSpeed = pace; guns.Show(rec, t, origin, cam, pace); Cost.Was("guns");
             fires.Show(t, eye, cam.transform.forward, cam.fieldOfView); Cost.Was("fires"); splashes?.Show(t, eye); Cost.Was("splashes"); flares?.Show(t, eye); Cost.Was("flares"); tires?.Show(t, eye); Cost.Was("tires");
             foreach (var k in rec.Tracks)
             {
@@ -190,7 +190,41 @@ namespace Debrief
             }
             Cost.Was("blasts"); if (recorder) beacons.Show(t); beacons.End(); Cost.Was("beacons");
             if (open.Count > 0 || holed) { holed = open.Count > 0; try { GameBridge.SetHoles(open); } catch (System.Exception e) { if (scarred++ < 3) Plugin.Log.LogWarning("Holes in the clouds: " + e.Message); } }
+            if (Rides) Watch(t, eye);
         }
+
+        // ---- several passes of a video in one frame ----
+
+        /// <summary>Whether what flies has to go on between the passes of this frame.</summary>
+        public bool Rides;
+        private struct Mover { public Transform Body; public Vector3 At, Speed; public ParticleSystem[] Flames; }
+        private readonly List<Mover> movers = new List<Mover>(); private Dictionary<Transform, Vector3> places = new Dictionary<Transform, Vector3>(), placesWere = new Dictionary<Transform, Vector3>(); private float placesAt = float.NaN; private Vector3 eyeSpeed;
+        private readonly Dictionary<Transform, ParticleSystem[]> flamesOf = new Dictionary<Transform, ParticleSystem[]>();
+
+        /// <summary>Finds what flies: fires on aircraft, flares. How fast follows from where each was in the frame before.</summary>
+        private void Watch(float t, Vector3 eye)
+        {
+            float passed = t - placesAt; if (passed >= 0f && passed < 1e-5f) return; bool sure = passed > 0f && passed < 0.05f; (places, placesWere) = (placesWere, places); places.Clear(); placesAt = t;
+            for (int i = 0, n = world.childCount; i < n; i++)
+            {
+                var c = world.GetChild(i); if (!c.gameObject.activeSelf) continue; var at = c.localPosition; places[c] = at; if (!sure || !placesWere.TryGetValue(c, out var was) || was == at) continue;
+                var speed = (at - was) / passed; float fast = speed.sqrMagnitude; if (fast < 25f || fast > 4e6f || !Puppets.Matters(at - eye, U.Looks(at - eye), fast)) continue;
+                if (!flamesOf.TryGetValue(c, out var flames)) flamesOf[c] = flames = System.Array.FindAll(c.GetComponentsInChildren<ParticleSystem>(true), p => p.main.simulationSpace == ParticleSystemSimulationSpace.Local);
+                movers.Add(new Mover { Body = c, At = at, Speed = speed, Flames = flames });
+            }
+        }
+
+        /// <summary>Between passes that are drawn in the same frame: moves on what flies. Smoke and explosions stay where they are.</summary>
+        public void Ride(float t, Vector3 origin, Camera cam)
+        {
+            float on = t - lastTime;
+            foreach (var m in movers) { if (m.Body == null) continue; m.Body.localPosition = m.At + m.Speed * on; foreach (var p in m.Flames) if (p != null && p.particleCount > 0 && p.gameObject.activeInHierarchy) p.Simulate(0f, false, false, false); }
+            if (rec.Tracers.Count > 0) guns.Show(rec, t, origin, cam, eyeSpeed);
+        }
+
+        private void Settle() { foreach (var m in movers) if (m.Body != null) m.Body.localPosition = m.At; movers.Clear(); }
+        /// <summary>The video is done.</summary>
+        public void Rest() { Rides = false; Settle(); places.Clear(); placesWere.Clear(); flamesOf.Clear(); placesAt = float.NaN; }
 
         /// <summary>Builds one explosion that is about to be seen, so that the picture does not stop when it goes off.</summary>
         public bool Ahead(float t)

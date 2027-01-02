@@ -24,10 +24,14 @@ namespace Debrief
         public static string Dumps; public static bool Blank; private static int dumped;
         public static bool Hides(Veil v) => On && (v == Veil.Wing && Settings.RenderVapor.Value || v == Veil.Cone && Settings.RenderCone.Value);
 
+        private static Haar card; private static bool noCard; private static int byCard, byHand; private static double cardTook, handTook;
+        /// <summary>What paints the mist on the graphics card, made when it is first needed. Nothing when the processor has to do it.</summary>
+        private static Haar Card { get { if (noCard || !Settings.RenderCard.Value) return null; if (card == null) { card = Referee.Of("vapor", Haar.Fault) ? Haar.Create() : null; noCard = card == null; } return card; } }
+
         private sealed class Cloud
         {
             public readonly Vapor Air = new Vapor(); public readonly Mist Mist = new Mist(); public readonly Mesh Body, Tail; public readonly GameObject BodyShell, TailShell; public readonly Vector3[] TailPoints; public readonly Color[] TailColors; public Track Of; public bool Seen; public readonly List<Renderer> Parts = new List<Renderer>(); public float Made = float.NaN; public int Used;
-            private readonly Material skin; private Texture2D cuts; private ushort[] paint; private float[] solid; private readonly Vector3[] corners = new Vector3[8]; private Vector3 seen;
+            private readonly Material skin; private Texture2D cuts; private RenderTexture cast; private ushort[] paint; private float[] solid; private readonly Vector3[] corners = new Vector3[8]; private Vector3 seen;
             /// <summary>Whether the camera sees the mist from another side than when it was painted.</summary>
             public bool Turned(Vector3 eye) => Vector3.Angle(eye, seen) > 0.35f || Mathf.Abs(eye.magnitude / Mathf.Max(0.1f, seen.magnitude) - 1f) > 0.02f;
 
@@ -55,6 +59,31 @@ namespace Debrief
                 }
             }
 
+            /// <summary>Lets the graphics card paint the mist.</summary>
+            /// <returns>False when it cannot. Then the processor has to.</returns>
+            private bool Cast(Vector3 eye, Vector3 r, Vector3 u, Vector3 f, Mist.Window w, Mist.Glow glow, int tile, Camera camera, List<Renderer> parts)
+            {
+                // What the test writes down are the distances as the processor has them.
+                var by = Dumps != null ? null : Card; if (by == null) return false;
+                try
+                {
+                    if (cast == null || cast.height != tile) { Drop(); cast = Haar.Picture(tile); }
+                    bool known = Depth.Of(by, camera, w, tile, parts); by.Paint(Mist, U.V(eye), U.V(r), U.V(u), U.V(f), w, glow, tile, known, cast); skin.mainTexture = cast; return true;
+                }
+                catch (Exception e) { noCard = true; card = null; by.Dispose(); Plugin.Log.LogWarning("The graphics card cannot paint the vapor, so the processor does: " + e.Message); return false; }
+            }
+            private void Drop() { if (cast == null) return; cast.Release(); UnityEngine.Object.Destroy(cast); cast = null; }
+
+            /// <summary>The same by the processor.</summary>
+            private void Draw(Vector3 eye, Vector3 r, Vector3 u, Vector3 f, Mist.Window w, Mist.Glow glow, int tile, Camera camera, List<Renderer> parts)
+            {
+                if (cuts == null || cuts.height != tile)
+                {
+                    if (cuts != null) UnityEngine.Object.Destroy(cuts); cuts = new Texture2D(tile * 2, tile, TextureFormat.RGBAHalf, false, true) { name = "Debrief vapor", hideFlags = HideFlags.HideAndDontSave, wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear }; paint = new ushort[tile * 2 * tile * 4];
+                }
+                solid = Depth.Of(camera, w, tile, parts, solid); if (Dumps != null && world2 != null) try { Dump(eye, r, u, f, w, glow, tile, solid); } catch (Exception e) { Dumps = null; Plugin.Log.LogWarning("Dump: " + e.Message); } Mist.Shade(glow.ToSun, glow.Up); Mist.March(U.V(eye), U.V(r), U.V(u), U.V(f), w, glow, tile, solid, paint); cuts.SetPixelData(paint, 0); cuts.Apply(false, false); skin.mainTexture = cuts;
+            }
+
             /// <summary>Paints the mist behind the aircraft and the mist in front of it as the camera sees them, and puts the two up behind and in front of it.</summary>
             /// <param name="tall">How many points of the video the aircraft with its mist is high, about.</param>
             /// <param name="world">The aircraft in the world, and the camera there.</param>
@@ -62,11 +91,8 @@ namespace Debrief
             {
                 seen = eye; float high = Mathf.Tan(camera.fieldOfView * 0.5f * Mathf.Deg2Rad); Vector3 r = view * Vector3.right, u = view * Vector3.up, f = view * Vector3.forward; if (!Mist.Frame(U.V(eye), U.V(r), U.V(u), U.V(f), high * camera.aspect, high, out var w)) return false;
                 int tile = tall > 900f ? 768 : tall > 420f ? 512 : tall > 200f ? 320 : tall > 90f ? 192 : 96;
-                if (cuts == null || cuts.height != tile)
-                {
-                    if (cuts != null) UnityEngine.Object.Destroy(cuts); cuts = new Texture2D(tile * 2, tile, TextureFormat.RGBAHalf, false, true) { name = "Debrief vapor", hideFlags = HideFlags.HideAndDontSave, wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear }; skin.mainTexture = cuts; paint = new ushort[tile * 2 * tile * 4];
-                }
-                solid = Depth.Of(camera, w, tile, parts, solid); if (Dumps != null && world2 != null) try { Dump(eye, r, u, f, w, glow, tile, solid); } catch (Exception e) { Dumps = null; Plugin.Log.LogWarning("Dump: " + e.Message); } Mist.Shade(glow.ToSun, glow.Up); Mist.March(U.V(eye), U.V(r), U.V(u), U.V(f), w, glow, tile, solid, paint); cuts.SetPixelData(paint, 0); cuts.Apply(false, false);
+                long since = System.Diagnostics.Stopwatch.GetTimestamp(); bool onCard = Cast(eye, r, u, f, w, glow, tile, camera, parts); if (!onCard) Draw(eye, r, u, f, w, glow, tile, camera, parts);
+                double took = (System.Diagnostics.Stopwatch.GetTimestamp() - since) * 1000.0 / System.Diagnostics.Stopwatch.Frequency; if (onCard) { byCard++; cardTook += took; } else { byHand++; handTook += took; }
                 for (int i = 0; i < 8; i++) { float d = i < 4 ? w.Far : w.Near; corners[i] = eye + d * (f + r * ((i & 1) == 0 ? w.L : w.R) + u * ((i & 2) == 0 ? w.B : w.T)); }
                 bool first = Body.vertexCount == 0; Body.vertices = corners; if (first)
                 {
@@ -76,7 +102,7 @@ namespace Debrief
                 Body.bounds = new Bounds(Vector3.zero, Vector3.one * 160f); return true;
             }
             public void Hide() { if (BodyShell.activeSelf) BodyShell.SetActive(false); if (TailShell.activeSelf) TailShell.SetActive(false); }
-            public void Destroy() { UnityEngine.Object.Destroy(Body); UnityEngine.Object.Destroy(Tail); UnityEngine.Object.Destroy(BodyShell); UnityEngine.Object.Destroy(TailShell); UnityEngine.Object.Destroy(skin); if (cuts != null) UnityEngine.Object.Destroy(cuts); }
+            public void Destroy() { UnityEngine.Object.Destroy(Body); UnityEngine.Object.Destroy(Tail); UnityEngine.Object.Destroy(BodyShell); UnityEngine.Object.Destroy(TailShell); UnityEngine.Object.Destroy(skin); if (cuts != null) UnityEngine.Object.Destroy(cuts); Drop(); }
         }
 
         private static readonly List<Cloud> clouds = new List<Cloud>(); private static readonly Dictionary<string, Outline> outlines = new Dictionary<string, Outline>(); private static Material look; private static Puppets puppets; private static int number; private static bool failed;
@@ -97,8 +123,9 @@ namespace Debrief
 
         public static void End()
         {
-            if (smog != null) { if (smog.Times > 0) Plugin.Log.LogInfo("Smoke of this video: " + Smoked + ", " + (smog.Took / smog.Times).ToString("0") + " ms each time, of which reading " + (smog.Reading / smog.Times).ToString("0") + ", wakes " + (smog.Winding / smog.Times).ToString("0") + ", shadows " + (smog.Shading / smog.Times).ToString("0") + "."); Plugin.Log.LogInfo("Smoke in each pass: " + (smog.Total / Math.Max(1, smog.Passes)).ToString("0.0") + " ms, " + smog.Passes + " passes, worked out " + smog.Times + " times."); Told += (Told == "" ? "" : "; ") + "smoke " + (smog.Total / Math.Max(1, smog.Passes)).ToString("0.0") + " ms in each pass, worked out " + smog.Times + " times in " + smog.Passes + " passes"; smog.Destroy(); smog = null; }
-            On = false; Stirs = null; foreach (var c in clouds) c.Destroy(); clouds.Clear(); if (look != null) UnityEngine.Object.Destroy(look); look = null; Depth.Destroy(); Cover.Destroy(); puppets = null; outlines.Clear(); tries.Clear();
+            if (smog != null) { if (smog.Times > 0) Plugin.Log.LogInfo("Smoke of this video: " + Smoked + ", " + (smog.Took / smog.Times).ToString("0") + " ms each time, of which reading " + (smog.Reading / smog.Times).ToString("0") + ", wakes " + (smog.Winding / smog.Times).ToString("0") + ", shadows " + (smog.Shading / smog.Times).ToString("0") + ", painting " + (smog.Painting / smog.Times).ToString("0") + ", laying " + (smog.Laying / smog.Times).ToString("0") + "."); Plugin.Log.LogInfo("Smoke in each frame: " + (smog.Total / Math.Max(1, smog.Passes)).ToString("0.0") + " ms, " + smog.Passes + " frames, worked out " + smog.Times + " times."); Told += (Told == "" ? "" : "; ") + "smoke " + (smog.Total / Math.Max(1, smog.Passes)).ToString("0.0") + " ms in each frame, worked out " + smog.Times + " times in " + smog.Passes + " frames"; smog.Destroy(); smog = null; }
+            if (byCard + byHand > 0) { string said = "vapor painted " + byCard + " times by the graphics card, for which the game waited " + (cardTook / Math.Max(1, byCard)).ToString("0.0") + " ms each time, and " + byHand + " times by the processor, " + (handTook / Math.Max(1, byHand)).ToString("0.0") + " ms each time"; Plugin.Log.LogInfo("Vapor of this video: " + said + "."); Told += (Told == "" ? "" : "; ") + said; }
+            On = false; Stirs = null; foreach (var c in clouds) c.Destroy(); clouds.Clear(); card?.Dispose(); card = null; noCard = false; byCard = byHand = 0; cardTook = handTook = 0; if (look != null) UnityEngine.Object.Destroy(look); look = null; Depth.Destroy(); Cover.Destroy(); puppets = null; outlines.Clear(); tries.Clear();
         }
 
         private static string Key(Track k, Rig rig) => k.ModelKey + "/" + (rig != null ? Mathf.RoundToInt(rig.SweepAt * 8f) : 0);
@@ -106,7 +133,7 @@ namespace Debrief
         public static void Show(Recording rec, float t, Vector3 origin, Camera camera)
         {
             if (camera != null && Smokes) try { smog.Show(Stirs, t, origin, camera); Smoked = smog.MostPuffs + " puffs of " + smog.MostSystems + " sources, " + smog.MostTorn + " torn by aircraft, " + smog.MostFlames + " flames"; Puffs = smog.MostPuffs; Torn = smog.MostTorn; Flames = smog.MostFlames; } catch (Exception e) { smogFailed = true; smog.Destroy(); smog = null; Plugin.Log.LogError("The smoke of videos is off: " + e); }
-            if (failed || camera == null) return; number++;
+            Bench.Was(Bench.Stage.Smoke); if (failed || camera == null) return; number++;
             try
             {
                 if (!Settings.RenderVapor.Value && !Settings.RenderCone.Value) return; var eye = camera.transform.position; var near = new List<(float Far, Track Who, Damp Air, Rig Rig, GameObject Body)>();
@@ -123,6 +150,17 @@ namespace Debrief
                 if (Strongest > most) Told = "at " + t.ToString("0.00") + " s " + Shown; foreach (var c in clouds) if (c.Used != number) c.Hide();
             }
             catch (Exception e) { failed = true; foreach (var c in clouds) c.Hide(); Plugin.Log.LogError("The vapor of videos is off: " + e); }
+            Bench.Was(Bench.Stage.Vapor);
+        }
+
+        /// <summary>
+        /// Between passes that are drawn in the same frame: what sits on an aircraft goes along with it. Its picture stays. The lines behind the wing tips hang
+        /// in the air, so they stay as well.
+        /// </summary>
+        public static void Ride(float t, Vector3 origin, Vector3 eye)
+        {
+            if (!On) return; if (!failed) foreach (var c in clouds) if (c.Used == number && c.Of.ExistsAt(t)) { var p = c.Of.At(t); c.BodyShell.transform.SetPositionAndRotation(U.V(p.Pos) + origin, U.Q(p.Rot)); }
+            if (Smokes) smog.Ride(origin, eye);
         }
 
         /// <summary>Whether a line behind the wing tips still hangs in the air, though none is made any more.</summary>
